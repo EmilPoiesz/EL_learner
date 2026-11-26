@@ -160,6 +160,16 @@ OPTIONS: tuple[Option, ...] = (
                     (True, "After a \"no\" the part is asked again: a second \"no\" refutes it, after a "
                            "\"yes\" a third answer decides (a majority of 3). About 1.3 more questions per "
                            "\"no\": 3-4% of an animals run on Qwen3-14B."))),
+    Option("learner.repair_at_once", "Repair: during the EQ", "bool",
+           "With repair: whether a proposal that follows from H is repaired from at once, during the EQ. "
+           "Added 2026-11-26: after the EQ, the model works against the unrepaired H for the rest of the EQ "
+           "(2-3 attempts on average in cex53-54, about 2 such proposals per EQ) and is told its proposal "
+           "could not be used.",
+           flag="--repair-at-once", default=False, env="REPAIR_AT_ONCE", see=("cex53", "cex54"),
+           choices=((False, "The proposals are collected; the repair runs after the EQ, whatever its outcome."),
+                    (True, "The repair runs at the proposal; if it changes H, the EQ ends and the next round's EQ "
+                           "shows the repaired H (more rounds, which count towards the EQ cap); if not, the "
+                           "attempts go on."))),
     Option("learner.saturation", "Saturation", "choice",
            "How the learner saturates a right side (most of a run's model calls: cex44 animals ~3/4, ~7 in 8 "
            "of its fresh answers a no). Added 2026-11-23; in the simulation (scripts/explore_saturation.py) the "

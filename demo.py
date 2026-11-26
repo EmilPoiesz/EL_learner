@@ -124,7 +124,7 @@ def _run_reasoner_demo(
 
 
 # The order counterexample attempts are reported in (LLMOracle.eq_outcomes).
-OUTCOMES = ("none", "unusable", "follows from H", "true accepted", "true rejected",
+OUTCOMES = ("none", "unusable", "follows from H", "repaired H", "true accepted", "true rejected",
             "false rejected", "false accepted", "accepted", "rejected")
 
 
@@ -165,7 +165,8 @@ def _run_and_report(oracle: Oracle, verbose: bool, output: str | None = None, ju
                     info: OntologyInfo | None = None, max_eqs: int | None = None,
                     precomputation: bool = True, max_failed_eqs: int = 0,
                     reuse_counterexamples: bool = False, saturation: str = "paper",
-                    repair: bool = False, repair_majority: bool = False) -> None:
+                    repair: bool = False, repair_majority: bool = False,
+                    repair_at_once: bool = False) -> None:
     """Run the learner and print a comparison report against oracle.axioms.
     ``info``: the ontology as the OWL API reads it, whose classes (with owl:Thing
     when the file mentions it) and roles the paper metric is computed over.
@@ -188,7 +189,8 @@ def _run_and_report(oracle: Oracle, verbose: bool, output: str | None = None, ju
         H = learn_el_terminology(oracle, max_iterations=max_iterations, precomputation=precomputation,
                                  max_failed_eqs=max_failed_eqs,
                                  reuse_counterexamples=reuse_counterexamples, saturation=saturation,
-                                 repair=repair, repair_majority=repair_majority)
+                                 repair=repair, repair_majority=repair_majority,
+                                 repair_at_once=repair_at_once)
     finally:
         logging.disable(logging.NOTSET)
     # Before scoring, which may ask the oracle again.
@@ -316,6 +318,7 @@ def _run_grounded_llm_demo(
     thinking: bool = True,
     repair_temperature: float = 0.0,
     repair_majority: bool = False,
+    repair_at_once: bool = False,
 ) -> bool:
     """
     LLM oracle over an ontology file, scored against it.  ``include_axioms``:
@@ -355,7 +358,8 @@ def _run_grounded_llm_demo(
         print("  Repair   : proposals that follow from H are used to find and weaken wrong GCIs"
               + (f"; its questions sampled afresh at temperature {repair_temperature} (never from the cache)"
                  if repair_temperature > 0 else "")
-              + ("; a denied part is asked again, refuted by a majority of 3" if repair_majority else ""))
+              + ("; a denied part is asked again, refuted by a majority of 3" if repair_majority else "")
+              + ("; run at once, during the EQ (an EQ that changed H ends)" if repair_at_once else ""))
     if not thinking:
         print("  Thinking : off (enable_thinking=False in the chat template)")
     if mq_asked_as != "paper":
@@ -401,7 +405,8 @@ def _run_grounded_llm_demo(
                                 max_eqs=max_eqs, precomputation=precomputation,
                                 max_failed_eqs=max_failed_eqs,
                                 reuse_counterexamples=reuse_counterexamples,
-                                saturation=saturation, repair=repair, repair_majority=repair_majority)
+                                saturation=saturation, repair=repair, repair_majority=repair_majority,
+                                repair_at_once=repair_at_once)
     except Exception as exc:
         print(f"\n  ✗  Failed: {exc}")
         return False
@@ -582,6 +587,11 @@ def build_parser() -> argparse.ArgumentParser:
              "don't count towards --max-eqs.",
     )
     parser.add_argument(
+        "--repair-at-once", action=argparse.BooleanOptionalAction, default=False,
+        help="With --repair: repair from a proposal that follows from H at once, during the EQ; "
+             "if that changes H, the EQ ends and the next one shows the repaired H.",
+    )
+    parser.add_argument(
         "--repair-majority", action=argparse.BooleanOptionalAction, default=False,
         help="With --repair: a part the model denies is asked again before it is refuted; a "
              "second no refutes it, after a yes a third answer decides. Needs --repair-temperature "
@@ -698,6 +708,8 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -
                      "with --eq oracle): ELK and PAC sampling never propose a statement H already implies")
     if args.repair_majority and not args.repair:
         parser.error("--repair-majority needs --repair")
+    if args.repair_at_once and not args.repair:
+        parser.error("--repair-at-once needs --repair")
     if args.repair_majority and args.oracle in ("axioms", "signature") and not args.repair_temperature > 0:
         parser.error("--repair-majority needs --repair-temperature above 0: at 0 the second question "
                      "replays the first answer from the cache")
@@ -798,6 +810,7 @@ if __name__ == "__main__":
             thinking=not args.no_thinking,
             repair_temperature=args.repair_temperature,
             repair_majority=args.repair_majority,
+            repair_at_once=args.repair_at_once,
             mq_asked_as=args.mq_asked_as,
         )
 

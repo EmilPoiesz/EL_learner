@@ -21,7 +21,7 @@ from typing import Callable, Optional, TypeVar
 from transformers import pipeline, GenerationConfig, set_seed
 
 from learner.cache.cache import LLMCache
-from learner.el_algorithm import (Oracle, OracleError, ELConcept, GCI, current_step, gci_implies,
+from learner.el_algorithm import (Oracle, OracleError, HRepaired, ELConcept, GCI, current_step, gci_implies,
                                   subsumed_without_axioms)
 from learner.el_syntax import (IS_A_PATTERN, NAME_PATTERN, gci_names, gci_to_manchester, gci_to_nl,
                                parse_manchester_gci, parse_nl_gci, without_brackets)
@@ -1092,6 +1092,13 @@ class LLMOracle(Oracle):
                 # For the learner's repair step (learner.repair): a proposal that follows
                 # from H points at a wrong GCI in it.
                 self.__dict__.setdefault("followed_from_H", []).append(counterexample)
+                # repair_at_once: repair now; if H changed, the EQ ends and the next one
+                # shows the repaired H (else the attempts go on, as without the option).
+                if self.repair_now is not None and self.repair_now():
+                    self._outcome("repaired H")
+                    self._eq_log(f"attempt {attempt}: the repair changed H; this EQ ends, the next shows it")
+                    self._failed, self._failed_eqs = (), 0
+                    raise HRepaired()
                 continue
             if self._check_counterexample(counterexample):
                 truth = self._label(counterexample, "accepted")

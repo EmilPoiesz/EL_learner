@@ -83,6 +83,7 @@ Test catalogue
 63  learn_el_terminology    — repair: the no-progress guard forgets a counterexample once the repair changed H
 64  learn_el_terminology    — repair: a counterexample's part refuted in the same EQ never enters H
 65  repair                  — repair_majority: a denied part is asked again; refuted only when "no" has 2 of 3
+66  learn_el_terminology    — repair_at_once: an EQ whose proposal repaired H ends; learning goes on, H right
 """
 
 from __future__ import annotations
@@ -1410,3 +1411,38 @@ def test_65_repair_majority_filler_part_by_part():
     assert _dispute(oracle, [GCI(_BIRD, _lays("Animal", "Egg"))], event, majority=True)
     assert oracle.refuted == [GCI(_BIRD, _lays("Animal"))] and oracle.calls == 7
     assert len(event["second_opinion"]) == 3
+
+
+@pytest.mark.parametrize("at_once", [False, True])
+def test_66_repair_at_once(at_once):
+    # EQ 1 teaches Bird ⊑ Animal, saturated with the wrong belief to Bird ⊑ Animal ⊓ Backbone.
+    # EQ 2's first proposal, Bird ⊑ Animal, follows from H.  At once: the repair runs during
+    # the EQ, changes H, and the EQ ends before its counterexample; after: the EQ goes on,
+    # returns Bird ⊑ Egg, and the repair runs afterwards.  Both end with H right.
+    from learner.el_algorithm import HRepaired
+
+    class Proposes(_BeliefOracle):
+        ended_early = 0
+        hook_seen = []
+
+        def _EQ(self, H):
+            self.hook_seen.append(self.repair_now is not None)
+            if self.eq_count == 2:
+                self.__dict__.setdefault("followed_from_H", []).append(GCI(_BIRD, _ANIMAL))
+                if self.repair_now is not None and self.repair_now():
+                    self.ended_early += 1
+                    raise HRepaired()
+            for gci in sorted(self.O, key=str):
+                if not _entails(H, gci):
+                    return gci
+            return None
+
+    O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, _EGG)}
+    oracle = Proposes(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird", "Egg"})
+    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=True,
+                             repair_at_once=at_once)
+    assert all(_entails(H, ax) for ax in O) and not _entails(H, GCI(_BIRD, _BACKBONE))
+    assert GCI(_BIRD, _BACKBONE) in oracle.refuted
+    assert oracle.ended_early == (1 if at_once else 0)
+    assert set(oracle.hook_seen) == {at_once}
+    assert oracle.repair_now is None                    # the hook is gone after learning

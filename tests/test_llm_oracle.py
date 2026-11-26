@@ -39,6 +39,7 @@ is replaced by a stub that returns scripted responses.
 65 natural-language answers: roles written with spaces are rejoined in a fixed order, whatever the hash seed
 66 a failed EQ the repair turned into progress: the next EQ does not say an EQ failed, nor repeat its reasons
 67 judge off: no judge prompt, straight to the counterexample prompt; only "none" ends the EQ; needs none
+68 repair_at_once: a proposal that follows from H calls the repair at once; if H changed, the EQ ends
 """
 
 from __future__ import annotations
@@ -1127,3 +1128,25 @@ def test_67_judge_off(tmp_path):
     assert "no judge" not in EQSettings().describe()
     with pytest.raises(ValueError, match="judge off needs none"):
         EQSettings(judge=False)
+
+
+def test_68_repair_now_ends_the_eq_when_h_changed(tmp_path):
+    from learner.el_algorithm import HRepaired
+    other = GCI(ELConcept({"B"}), ELConcept({"A"}))
+    # The repair changed H: the EQ ends after the proposal, as a success for the next EQ.
+    (tmp_path / "changed").mkdir()
+    oracle = _oracle(tmp_path / "changed", ["no", "B SubClassOf A"])
+    oracle._h_reasoner = lambda gci: gci == other
+    oracle.repair_now = lambda: True
+    with pytest.raises(HRepaired):
+        oracle.EQ({other})
+    assert oracle._pipe.calls == 2 and oracle.eq_outcomes["repaired H"] == 1
+    assert oracle._failed == () and oracle._failed_eqs == 0
+    # The repair changed nothing: the attempts go on, as without the option.
+    (tmp_path / "same").mkdir()
+    oracle = _oracle(tmp_path / "same", ["no", "B SubClassOf A", "A SubClassOf B", "True"])
+    oracle._h_reasoner = lambda gci: gci == other
+    asked = []
+    oracle.repair_now = lambda: asked.append(1) or False
+    assert oracle.EQ({other}) == _GCI
+    assert asked == [1] and oracle.eq_outcomes["repaired H"] == 0

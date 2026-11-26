@@ -18,6 +18,7 @@ Tests for learner/run_config.py and demo.py --config.
 13 every bool a config can set, the command line can undo: --no-repair, --thinking (finding 22)
 14 --repair-majority needs --repair, and with an LLM oracle a repair temperature above 0
 15 to_argv: a bool on by default and off in the config is passed as --no-<flag> (oracle.eq.judge)
+16 --repair-at-once needs --repair
 """
 
 from __future__ import annotations
@@ -295,3 +296,11 @@ def test_15_default_on_bool_turned_off(tmp_path):
                                                   "ontologies/animals.owl", "--seed", "0"])
     assert args.eq_judge is False and args.eq_none
     assert "--eq-judge" not in run_config.to_argv(STANDARD)       # on, the default: no flag
+
+
+def test_16_repair_at_once_needs_repair(capsys):
+    parser = demo.build_parser()
+    with pytest.raises(SystemExit):
+        demo.parse_args(parser, ["--oracle", "signature", "--repair-at-once"])
+    assert "--repair-at-once needs --repair" in capsys.readouterr().err
+    assert demo.parse_args(parser, ["--oracle", "signature", "--repair", "--repair-at-once"]).repair_at_once

@@ -146,6 +146,12 @@ class OracleError(ValueError):
     """
 
 
+class HRepaired(Exception):
+    """Raised by an EQ that ended because a proposal followed from H and the repair
+    step, run at once (``repair_at_once``, through ``Oracle.repair_now``), changed H.
+    The learner goes on with the next round, whose EQ shows the repaired H."""
+
+
 class Oracle(ABC):
     """
     Abstract base class defining the interface that any oracle must implement.
@@ -231,6 +237,11 @@ class Oracle(ABC):
             return bool(self.make_H_MQ(axioms)(gci))
         finally:
             self.on_H_replace(H)
+
+    # With repair_at_once, the learner sets this to a callable that repairs H from the
+    # proposals that followed from H so far and says whether H changed; an oracle that
+    # makes such proposals calls it at once and, on True, ends the EQ with HRepaired.
+    repair_now: Optional[Callable[[], bool]] = None
 
     def failed_eq_repaired(self) -> None:
         """Called when an EQ gave no usable counterexample but the repair step changed H
@@ -956,7 +967,7 @@ def normalise_counterexample(
 def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputation: bool = True,
                          max_failed_eqs: int = 0, reuse_counterexamples: bool = False,
                          saturation: str = "paper", repair: bool = False,
-                         repair_majority: bool = False) -> set[GCI]:
+                         repair_majority: bool = False, repair_at_once: bool = False) -> set[GCI]:
     """
     Algorithm 1: Learn an EL terminology from an equivalence oracle.
 
@@ -1032,23 +1043,30 @@ def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputat
     decides (``_denied``).  A refutation is permanent, and one sampled "no" can be
     wrong (simulation 2026-11-26: a model that doubts true statements refuted several
     per run); this costs about 1.3 more questions per "no".
+    ``repair_at_once`` (with repair): a proposal that follows from H is repaired
+    from during the EQ, not after it; if that changes H, the EQ ends (``HRepaired``)
+    and the next round's EQ shows the repaired H.  Otherwise the model works against
+    the unrepaired H for the rest of the EQ (2-3 attempts on average in cex53-54) and
+    is told its proposal could not be used.
     """
     H: set[GCI] = set()
     try:
         _learn(oracle, H, max_iterations, precomputation, max_failed_eqs, reuse_counterexamples, saturation,
-               repair, repair_majority)
+               repair, repair_majority, repair_at_once)
     except OracleError as exc:
         logger.warning(
             "Stopping: the oracle could not give a usable answer (%s). "
             "Returning the %d GCI(s) learned so far; H may not be equivalent to O.",
             exc, len(H),
         )
+    finally:
+        oracle.__dict__.pop("repair_now", None)     # the hook belongs to this learning run
     return _minimise(H)
 
 
 def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: bool = True,
            max_failed_eqs: int = 0, reuse_counterexamples: bool = False, saturation: str = "paper",
-           repair: bool = False, repair_majority: bool = False) -> None:
+           repair: bool = False, repair_majority: bool = False, repair_at_once: bool = False) -> None:
     """Phase 1 and the refinement loop of ``learn_el_terminology``, adding to *H*
     in place, so that what was learned survives an ``OracleError``."""
 
@@ -1095,6 +1113,9 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
     pending: Optional[GCI] = None
     iteration = 0    # EQs asked so far; reused rounds don't count
     repaired: list[GCI] = []   # with repair: confirmed proposals H misses after a repair
+    if repair and repair_at_once:
+        # Called by the oracle during an EQ (the EQ about to be asked is iteration + 1).
+        oracle.repair_now = lambda: _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority)
     while True:
 
         if repair:
@@ -1122,6 +1143,12 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
             try:
                 with step("EQ"):   # the EQ's own MQs: the check, PAC sampling
                     counterexample = oracle.EQ(H)
+            except HRepaired:
+                # repair_at_once: a proposal repaired H during the EQ; the next EQ shows it.
+                iteration += 1
+                failed_eqs = 0
+                unproductive_counterexample = None
+                continue
             except OracleError as exc:
                 if repair and _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority):
                     # No usable answer, but its proposals repaired H: not a failed EQ, for
