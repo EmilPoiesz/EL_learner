@@ -515,6 +515,12 @@ def build_parser() -> argparse.ArgumentParser:
              "show an empty H and leave the concepts H is about out of scope (default 0: off).",
     )
     parser.add_argument(
+        "--eq-judge", action=argparse.BooleanOptionalAction, default=True,
+        help="With an LLM's own equivalence queries: start each EQ with the judge's yes/no "
+             "question (default). --no-eq-judge goes straight to the counterexample prompt; "
+             "it needs --eq-none.",
+    )
+    parser.add_argument(
         "--eq-none", action=argparse.BooleanOptionalAction, default=False,
         help="With an LLM's own equivalence queries (mode judge): the counterexample prompt "
              "allows the one-word answer 'none' when the model knows nothing true that H "
@@ -760,6 +766,7 @@ if __name__ == "__main__":
                 explain_form=args.eq_explain_form,
                 mask=args.eq_mask,
                 none=args.eq_none,
+                judge=args.eq_judge,
                 temperature=args.eq_temperature,
                 generation=args.eq_generation,
                 attempts=args.eq_attempts,

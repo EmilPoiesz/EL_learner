@@ -180,6 +180,13 @@ class EQSettings:
         from H" and the learner use the real H.  Added 2026-11-16 against
         fixation, after shuffling alone did not move animals off Bird (note
         fixation-probe).
+    judge : bool
+        True (default): every EQ outside the masked phase starts with the judge's
+        yes/no question.  False: no judge; the EQ goes straight to the counterexample
+        prompt, and only "none" (which it then needs) ends it with H complete.  Added
+        2026-11-26: in cex53-54 the judge said no 157 times in 159, cost 4-14% of a
+        run, and its one university "yes" (cex54 seed 2, EQ 5) ended learning early,
+        while "none" covers the same answer in the counterexample prompt.
     none : bool
         False (default): the counterexample prompt asks for one statement and nothing
         else.  True (mode judge only): it also allows the one-word answer "none" when
@@ -191,6 +198,7 @@ class EQSettings:
     """
 
     mode: str = "judge"
+    judge: bool = True
     check: str = "nl"
     check_system: str = "s1"
     check_question: str = "paper"
@@ -220,6 +228,8 @@ class EQSettings:
         if self.check_domain not in CHECK_DOMAINS:
             raise ValueError(f"check_domain must be one of {CHECK_DOMAINS}, "
                              f"not {self.check_domain!r}")
+        if not self.judge and not self.none:
+            raise ValueError("judge off needs none: without either, no EQ can end with H complete")
         if self.mask < 0:
             raise ValueError(f"mask must be at least 0, not {self.mask}")
         if self.attempts < 1:
@@ -242,6 +252,7 @@ class EQSettings:
                 + (" (also '¬', inverse roles, 'Nothing')" if self.explain_form else "")
                 + (f", masked phase of {self.mask} counterexamples after the first (empty H shown, "
                    f"H's concepts out of scope)" if self.mask else "")
+                + (", no judge" if not self.judge else "")
                 + (", 'none' allowed as a counterexample answer" if self.none else "")
                 + (f", counterexamples sampled at temperature {self.temperature}, seed {seed}"
                    if self.temperature > 0 else "")
@@ -1022,7 +1033,7 @@ class LLMOracle(Oracle):
         # Not in the masked phase: it would ask whether the empty H shown is complete, and
         # a yes would end learning with the real H (code review 2026-11-26; 'none' is not
         # offered there for the same reason).
-        if not masked:
+        if settings.judge and not masked:
             try:
                 equivalent = self._query(
                     prompts.eq_judge_prompt(sig, self._roles, shown, language, again),

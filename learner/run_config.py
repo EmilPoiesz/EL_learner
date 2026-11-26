@@ -283,6 +283,15 @@ OPTIONS: tuple[Option, ...] = (
            "2026-11-16 against fixation, after shuffling alone did not move animals off Bird (note "
            "fixation-probe).",
            flag="--eq-mask", default=0, env="EQ_MASK", minimum=0, see=()),
+    Option("oracle.eq.judge", "The judge", "bool",
+           "Whether each EQ starts with the judge's yes/no question, \"Does H capture everything true in "
+           "O?\". Added 2026-11-26 to test it off: in cex53-54 it said no 157 times in 159 and cost 4-14% of "
+           "a run, and its one university \"yes\" ended a run early; the counterexample prompt's \"none\" "
+           "covers the same answer. Off needs oracle.eq.counterexample.none.",
+           flag="--eq-judge", default=True, env="EQ_JUDGE", see=("cex51", "cex54"),
+           choices=((True, "The judge first (not in the masked phase); a yes ends the EQ with H complete."),
+                    (False, "No judge: straight to the counterexample prompt; only \"none\" ends the EQ "
+                            "with H complete."))),
     Option("oracle.eq.counterexample.none", "'none' as an answer", "bool",
            "Whether the counterexample prompt lets the model answer 'none' when it knows nothing true in O "
            "that H misses; a 'none' ends learning like the judge's yes. Mode judge only; not offered in the "

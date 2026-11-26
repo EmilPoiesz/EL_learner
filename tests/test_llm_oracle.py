@@ -38,6 +38,7 @@ is replaced by a stub that returns scripted responses.
 64 token counts: the prompt's length whether the chat template returns the ids (4.x) or a mapping (5.x)
 65 natural-language answers: roles written with spaces are rejoined in a fixed order, whatever the hash seed
 66 a failed EQ the repair turned into progress: the next EQ does not say an EQ failed, nor repeat its reasons
+67 judge off: no judge prompt, straight to the counterexample prompt; only "none" ends the EQ; needs none
 """
 
 from __future__ import annotations
@@ -1104,3 +1105,25 @@ def test_66_failed_eq_repaired_starts_the_next_eq_clean(tmp_path):
         judge, counterexample = oracle._pipe.prompts[2:4]
         assert ("in a row gave no usable answer" in judge) is not repaired
         assert ("'B SubClassOf A' already follows from H" in counterexample) is not repaired
+
+
+def test_67_judge_off(tmp_path):
+    from learner.llm_prompts import NONE_LINE
+    # "none" ends the EQ: one prompt, the counterexample prompt, offering "none".
+    (tmp_path / "none").mkdir()
+    oracle = _oracle(tmp_path / "none", ["none"])
+    oracle._eq = EQSettings(judge=False, none=True)
+    assert oracle.EQ(set()) is None
+    assert oracle._pipe.calls == 1 and NONE_LINE in oracle._pipe.prompts[0]
+    assert "Does H capture" not in oracle._pipe.prompts[0]
+    assert oracle.eq_outcomes["none"] == 1
+    # A counterexample: the attempt, then the check, as with the judge.
+    (tmp_path / "cx").mkdir()
+    oracle = _oracle(tmp_path / "cx", ["A SubClassOf B", "True"])
+    oracle._eq = EQSettings(judge=False, none=True)
+    assert oracle.EQ(set()) == _GCI
+    assert oracle._pipe.calls == 2
+    assert "no judge" in EQSettings(judge=False, none=True).describe()
+    assert "no judge" not in EQSettings().describe()
+    with pytest.raises(ValueError, match="judge off needs none"):
+        EQSettings(judge=False)
