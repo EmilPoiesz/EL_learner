@@ -9,12 +9,6 @@ Usage
   python demo.py --ontology ontologies/medical.ttl
   python demo.py -v
 
-  # LLMOracle on a fixed kinship signature (the model's own knowledge)
-  python demo.py --oracle llm
-  python demo.py --oracle llm --device mps
-  python demo.py --oracle llm --dry-run
-  python demo.py --oracle llm -v
-
   # LLMOracle with the ontology's axioms in the system prompt (--oracle axioms)
   python demo.py --oracle axioms --ontology ontologies/medical.ttl
   python demo.py --oracle axioms --ontology ontologies/medical.ttl --model <hf-model> --device mps
