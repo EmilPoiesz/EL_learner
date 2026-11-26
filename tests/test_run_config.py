@@ -17,6 +17,7 @@ Tests for learner/run_config.py and demo.py --config.
 12 --repair needs an LLM's own EQs: with the reasoner or PAC sampling it is an error (finding 23)
 13 every bool a config can set, the command line can undo: --no-repair, --thinking (finding 22)
 14 --repair-majority needs --repair, and with an LLM oracle a repair temperature above 0
+15 to_argv: a bool on by default and off in the config is passed as --no-<flag> (oracle.eq.judge)
 """
 
 from __future__ import annotations
@@ -282,3 +283,15 @@ def test_14_repair_majority_needs_repair_and_fresh_samples(capsys):
     args = demo.parse_args(parser, ["--oracle", "signature", "--repair", "--repair-temperature", "0.6",
                                     "--repair-majority"])
     assert args.repair_majority
+
+
+def test_15_default_on_bool_turned_off(tmp_path):
+    off = {**STANDARD, "oracle": {**STANDARD["oracle"],
+                                  "eq": {**STANDARD["oracle"]["eq"], "judge": False,
+                                         "counterexample": {**STANDARD["oracle"]["eq"]["counterexample"], "none": True}}}}
+    argv = run_config.to_argv(off)
+    assert "--no-eq-judge" in argv and "--eq-judge" not in argv
+    args = demo.parse_args(demo.build_parser(), ["--config", _write(tmp_path, off), "--ontology",
+                                                  "ontologies/animals.owl", "--seed", "0"])
+    assert args.eq_judge is False and args.eq_none
+    assert "--eq-judge" not in run_config.to_argv(STANDARD)       # on, the default: no flag

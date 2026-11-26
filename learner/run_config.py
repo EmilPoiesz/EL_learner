@@ -520,6 +520,8 @@ def to_argv(config: dict) -> list[str]:
         elif opt.kind == "bool":
             if v != opt.default and (v is False) == opt.invert:
                 argv.append(opt.flag)
+            elif v != opt.default and v is False and not opt.flag.startswith("--no-"):
+                argv.append("--no-" + opt.flag[2:])    # on by default, off here (--no-eq-judge)
             elif v != opt.default:
                 raise ConfigError(f"{opt.key}: {v!r} cannot be passed as {opt.flag}")
         else:
