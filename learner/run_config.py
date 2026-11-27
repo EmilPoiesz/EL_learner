@@ -184,6 +184,16 @@ OPTIONS: tuple[Option, ...] = (
                     (True, "The list is emptied before and after each proposal's repair. Afterwards the model "
                            "is asked again as usual, nothing checks H against earlier refutations, and a removed "
                            "wrong axiom can come back (and be repaired again when a proposal follows from it)."))),
+    Option("learner.repair_until_confirmed", "Repair: until α follows from confirmed parts", "bool",
+           "With repair: whether one repair looks past the first justification of α. Added 2026-11-27: a repair "
+           "disputes one minimal H′ ⊨ α, and when α still follows from H afterwards it may do so through axioms "
+           "nobody asked about, whose wrong parts then stay.",
+           flag="--repair-until-confirmed", default=False, env="REPAIR_UNTIL_CONFIRMED",
+           choices=((False, "One justification per repair: H′ is disputed once, and if H still entails α the "
+                            "repair is done."),
+                    (True, "The repair remembers the parts the model confirmed and does not ask them again. While H "
+                           "still entails α but the confirmed parts still in H do not, it disputes one more minimal "
+                           "H′ ⊨ α (asking only parts not yet asked) and weakens again; at most 20 rounds."))),
     Option("learner.saturation", "Saturation", "choice",
            "How the learner saturates a right side (most of a run's model calls: cex44 animals ~3/4, ~7 in 8 "
            "of its fresh answers a no). Added 2026-11-23; in the simulation (scripts/explore_saturation.py) the "

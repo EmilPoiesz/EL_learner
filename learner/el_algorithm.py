@@ -968,7 +968,7 @@ def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputat
                          max_failed_eqs: int = 0, reuse_counterexamples: bool = False,
                          saturation: str = "paper", repair: bool = False,
                          repair_majority: bool = False, repair_at_once: bool = False,
-                         refuted_per_repair: bool = False) -> set[GCI]:
+                         refuted_per_repair: bool = False, repair_until_confirmed: bool = False) -> set[GCI]:
     """
     Algorithm 1: Learn an EL terminology from an equivalence oracle.
 
@@ -1058,11 +1058,16 @@ def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputat
     refutations at the start of a round, and a wrong axiom a repair removed can come
     back (and be repaired again).  Added 2026-11-27 to test whether the persistent
     list matters.
+    ``repair_until_confirmed`` (with repair): the repair remembers the parts the model
+    confirmed and does not ask them again; after the weakening, while H still entails α
+    but the confirmed parts still in H do not (α also follows from axioms nobody asked
+    about), it disputes one more minimal H′ ⊨ α and weakens again (``_until_confirmed``).
+    Added 2026-11-27: one H′ per repair left other justifications of α unexamined.
     """
     H: set[GCI] = set()
     try:
         _learn(oracle, H, max_iterations, precomputation, max_failed_eqs, reuse_counterexamples, saturation,
-               repair, repair_majority, repair_at_once, refuted_per_repair)
+               repair, repair_majority, repair_at_once, refuted_per_repair, repair_until_confirmed)
     except OracleError as exc:
         logger.warning(
             "Stopping: the oracle could not give a usable answer (%s). "
@@ -1077,7 +1082,7 @@ def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputat
 def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: bool = True,
            max_failed_eqs: int = 0, reuse_counterexamples: bool = False, saturation: str = "paper",
            repair: bool = False, repair_majority: bool = False, repair_at_once: bool = False,
-           refuted_per_repair: bool = False) -> None:
+           refuted_per_repair: bool = False, repair_until_confirmed: bool = False) -> None:
     """Phase 1 and the refinement loop of ``learn_el_terminology``, adding to *H*
     in place, so that what was learned survives an ``OracleError``."""
 
@@ -1127,7 +1132,7 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
     if repair and repair_at_once:
         # Called by the oracle during an EQ (the EQ about to be asked is iteration + 1).
         oracle.repair_now = lambda: _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority,
-                                                     refuted_per_repair)
+                                                     refuted_per_repair, repair_until_confirmed)
     while True:
 
         if repair:
@@ -1170,7 +1175,7 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
                             iteration, counterexample)
             except OracleError as exc:
                 if repair and _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority,
-                                                refuted_per_repair):
+                                                refuted_per_repair, repair_until_confirmed):
                     # No usable answer, but its proposals repaired H: not a failed EQ, for
                     # the oracle either (it would tell the next EQ that this one failed).
                     oracle.failed_eq_repaired()
@@ -1189,7 +1194,7 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
                 failed_eqs = 0
 
                 if repair and _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority,
-                                                    refuted_per_repair):
+                                                    refuted_per_repair, repair_until_confirmed):
                     unproductive_counterexample = None     # H changed
                     if counterexample is None:
                         # "H is complete" was about the H before the repair: go on.
@@ -1446,10 +1451,13 @@ def _denied(oracle: Oracle, q: GCI, majority: bool, event: dict) -> bool:
     return not third
 
 
-def _dispute(oracle: Oracle, J: list[GCI], event: dict, majority: bool = False) -> bool:
+def _dispute(oracle: Oracle, J: list[GCI], event: dict, majority: bool = False,
+             confirmed: Optional[set[GCI]] = None) -> bool:
     """Ask about each right-hand conjunct of the axioms in *J* on its own; refute the
     denied ones (a denied ∃r.F part by part; with *majority*, denied by 2 of 3
-    answers, ``_denied``).  Whether anything new was refuted."""
+    answers, ``_denied``).  Whether anything new was refuted.  *confirmed*
+    (``repair_until_confirmed``): the parts confirmed so far in this repair; they are
+    not asked again, and every part confirmed here is added."""
     refuted, new = _refuted(oracle), False
 
     def refute(q: GCI) -> None:
@@ -1459,17 +1467,25 @@ def _dispute(oracle: Oracle, J: list[GCI], event: dict, majority: bool = False) 
             event["refuted"].append(str(q))
             new = True
 
+    def denied_(q: GCI) -> bool:
+        if confirmed is not None and q in confirmed:
+            return False                                  # asked and confirmed in this repair
+        no = _denied(oracle, q, majority, event)
+        if not no and confirmed is not None:
+            confirmed.add(q)
+        return no
+
     for h in J:
         for c in _conjuncts(h.rhs):
             q = GCI(h.lhs, c)
-            if any(gci_implies(q, n) for n in refuted) or not _denied(oracle, q, majority, event):
+            if any(gci_implies(q, n) for n in refuted) or not denied_(q):
                 continue
             if c.existentials:
                 (role, filler), = c.existentials
                 parts = _conjuncts(filler)
                 if len(parts) > 1:
                     denied = [GCI(h.lhs, ELConcept(existentials=frozenset({(role, p)}))) for p in parts]
-                    denied = [pq for pq in denied if _denied(oracle, pq, majority, event)]
+                    denied = [pq for pq in denied if denied_(pq)]
                     if denied:
                         for pq in denied:
                             refute(pq)
@@ -1501,7 +1517,7 @@ ENFORCE_ROUNDS = 20
 
 
 def _enforce(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], event: dict,
-             majority: bool = False) -> None:
+             majority: bool = False, confirmed: Optional[set[GCI]] = None) -> None:
     """Weaken H until it entails no refuted statement."""
     _weaken(oracle, H, event)
     for _ in range(ENFORCE_ROUNDS):
@@ -1510,7 +1526,7 @@ def _enforce(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], event: di
             return
         J = _justification(oracle, H, left[0])
         event["culprits"] += [str(h) for h in J if str(h) not in event["culprits"]]
-        if not _dispute(oracle, J, event, majority):
+        if not _dispute(oracle, J, event, majority, confirmed):
             event["still_entailed"] = [str(n) for n in left]
             logger.warning("Repair: H still entails the refuted %s; nothing in %s was denied.", left[0], J)
             return
@@ -1525,7 +1541,8 @@ def _enforce(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], event: di
 
 
 def _repair_followed(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], eq: int,
-                     queue: list[GCI], majority: bool = False, per_repair: bool = False) -> bool:
+                     queue: list[GCI], majority: bool = False, per_repair: bool = False,
+                     until_confirmed: bool = False) -> bool:
     """Repair H from the proposals of the last EQ that already followed from it.  A
     proposal H misses afterwards and the teacher confirms is queued as a
     counterexample (one question: a "no" there refutes nothing).  *majority*: see
@@ -1538,7 +1555,7 @@ def _repair_followed(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], e
         if per_repair:
             _refuted(oracle).clear()
         try:
-            changed = _repair_one(oracle, H, H_MQ, eq, queue, majority, alpha) or changed
+            changed = _repair_one(oracle, H, H_MQ, eq, queue, majority, alpha, until_confirmed) or changed
         finally:
             if per_repair:
                 _refuted(oracle).clear()
@@ -1553,8 +1570,33 @@ EXIT_DENIED = "H changed: H now misses α, but the model denies it"
 EXIT_UNCHANGED = "H unchanged"
 
 
+def _still_in(H: set[GCI], parts: set[GCI]) -> set[GCI]:
+    """The *parts* (C ⊑ Dᵢ) that are still a conjunct of an axiom of H with left side C."""
+    present = {GCI(g.lhs, c) for g in H for c in _conjuncts(g.rhs)}
+    return {q for q in parts if q in present}
+
+
+def _until_confirmed(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], alpha: GCI, event: dict,
+                     majority: bool, confirmed: set[GCI]) -> None:
+    """``repair_until_confirmed``: while H still entails *alpha* but the confirmed parts
+    still in H do not, some minimal H′ ⊨ α has a part not asked yet: dispute one
+    (skipping the parts already asked) and weaken again.  Each round asks at least one
+    new question, so it ends; capped at ``ENFORCE_ROUNDS``."""
+    for _ in range(ENFORCE_ROUNDS):
+        if not H_MQ(alpha) or oracle.H_entails_in(_still_in(H, confirmed), alpha, H):
+            return
+        J = _justification(oracle, H, alpha)
+        event["alpha_rounds"] = event.get("alpha_rounds", 0) + 1
+        event["culprits"] += [str(h) for h in J if str(h) not in event["culprits"]]
+        if _dispute(oracle, J, event, majority, confirmed):
+            _enforce(oracle, H, H_MQ, event, majority, confirmed)
+    if H_MQ(alpha) and not oracle.H_entails_in(_still_in(H, confirmed), alpha, H):
+        event["unexplained"] = True
+        logger.warning("Repair: %s still follows from parts not confirmed after %d rounds.", alpha, ENFORCE_ROUNDS)
+
+
 def _repair_one(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], eq: int,
-                queue: list[GCI], majority: bool, alpha: GCI) -> bool:
+                queue: list[GCI], majority: bool, alpha: GCI, until_confirmed: bool = False) -> bool:
     """The repair from one proposal *alpha* (``_repair_followed``).  Whether H changed.
     Its exit (``EXIT_*``) goes into the event and ``oracle.repair_exit``."""
     changed = False
@@ -1571,9 +1613,12 @@ def _repair_one(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], eq: in
     J = _justification(oracle, H, alpha)
     event["culprits"] = [str(h) for h in J]
     exit_ = EXIT_UNCHANGED
+    confirmed: Optional[set[GCI]] = set() if until_confirmed else None
     with step("repair"):
-        if _dispute(oracle, J, event, majority):
-            _enforce(oracle, H, H_MQ, event, majority)
+        if _dispute(oracle, J, event, majority, confirmed):
+            _enforce(oracle, H, H_MQ, event, majority, confirmed)
+            if confirmed is not None:
+                _until_confirmed(oracle, H, H_MQ, alpha, event, majority, confirmed)
             changed = bool(event["weakened"])
             # (the same questions in the same order as before the exits were logged)
             if H_MQ(alpha):

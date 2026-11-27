@@ -20,6 +20,7 @@ Tests for learner/run_config.py and demo.py --config.
 15 to_argv: a bool on by default and off in the config is passed as --no-<flag> (oracle.eq.judge)
 16 --repair-at-once needs --repair
 17 --refuted-per-repair needs --repair; the config option becomes the flag
+18 --repair-until-confirmed needs --repair; the config option becomes the flag
 """
 
 from __future__ import annotations
@@ -317,3 +318,15 @@ def test_17_refuted_per_repair_needs_repair(capsys):
     config["learner"]["refuted_per_repair"] = True
     assert "--refuted-per-repair" in run_config.to_argv(config)
     assert "--refuted-per-repair" not in run_config.to_argv(STANDARD)
+
+
+def test_18_repair_until_confirmed_needs_repair(capsys):
+    parser = demo.build_parser()
+    with pytest.raises(SystemExit):
+        demo.parse_args(parser, ["--oracle", "signature", "--repair-until-confirmed"])
+    assert "--repair-until-confirmed needs --repair" in capsys.readouterr().err
+    assert demo.parse_args(parser, ["--oracle", "signature", "--repair", "--repair-until-confirmed"]).repair_until_confirmed
+    config = json.loads(json.dumps(STANDARD))
+    config["learner"]["repair_until_confirmed"] = True
+    assert "--repair-until-confirmed" in run_config.to_argv(config)
+    assert "--repair-until-confirmed" not in run_config.to_argv(STANDARD)

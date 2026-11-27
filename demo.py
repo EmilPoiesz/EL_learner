@@ -160,7 +160,8 @@ def _run_and_report(oracle: Oracle, verbose: bool, output: str | None = None, ju
                     precomputation: bool = True, max_failed_eqs: int = 0,
                     reuse_counterexamples: bool = False, saturation: str = "paper",
                     repair: bool = False, repair_majority: bool = False,
-                    repair_at_once: bool = False, refuted_per_repair: bool = False) -> None:
+                    repair_at_once: bool = False, refuted_per_repair: bool = False,
+                    repair_until_confirmed: bool = False) -> None:
     """Run the learner and print a comparison report against oracle.axioms.
     ``info``: the ontology as the OWL API reads it, whose classes (with owl:Thing
     when the file mentions it) and roles the paper metric is computed over.
@@ -184,7 +185,8 @@ def _run_and_report(oracle: Oracle, verbose: bool, output: str | None = None, ju
                                  max_failed_eqs=max_failed_eqs,
                                  reuse_counterexamples=reuse_counterexamples, saturation=saturation,
                                  repair=repair, repair_majority=repair_majority,
-                                 repair_at_once=repair_at_once, refuted_per_repair=refuted_per_repair)
+                                 repair_at_once=repair_at_once, refuted_per_repair=refuted_per_repair,
+                                 repair_until_confirmed=repair_until_confirmed)
     finally:
         logging.disable(logging.NOTSET)
     # Before scoring, which may ask the oracle again.
@@ -221,6 +223,9 @@ def _run_and_report(oracle: Oracle, verbose: bool, output: str | None = None, ju
                 print(f"      still entailed {n}")
             for o in ev.get("second_opinion", []):
                 print(f"      asked again  {o}")
+            if ev.get("alpha_rounds"):
+                print(f"      α rounds     {ev['alpha_rounds']} more H′ disputed for the proposal"
+                      + (" (still from unconfirmed parts at the cap)" if ev.get("unexplained") else ""))
             if ev.get("exit"):
                 print(f"      exit         {ev['exit']}")
         # Per repair the list is emptied after each one: report every refutation made.
@@ -318,6 +323,7 @@ def _run_grounded_llm_demo(
     repair_majority: bool = False,
     repair_at_once: bool = False,
     refuted_per_repair: bool = False,
+    repair_until_confirmed: bool = False,
 ) -> bool:
     """
     LLM oracle over an ontology file, scored against it.  ``include_axioms``:
@@ -359,7 +365,8 @@ def _run_grounded_llm_demo(
                  if repair_temperature > 0 else "")
               + ("; a denied part is asked again, refuted by a majority of 3" if repair_majority else "")
               + ("; run at once, during the EQ (an EQ that changed H ends)" if repair_at_once else "")
-              + ("; refutations kept only for the repair that made them" if refuted_per_repair else ""))
+              + ("; refutations kept only for the repair that made them" if refuted_per_repair else "")
+              + ("; repeated until α follows from confirmed parts" if repair_until_confirmed else ""))
     if not thinking:
         print("  Thinking : off (enable_thinking=False in the chat template)")
     if mq_asked_as != "paper":
@@ -406,7 +413,8 @@ def _run_grounded_llm_demo(
                                 max_failed_eqs=max_failed_eqs,
                                 reuse_counterexamples=reuse_counterexamples,
                                 saturation=saturation, repair=repair, repair_majority=repair_majority,
-                                repair_at_once=repair_at_once, refuted_per_repair=refuted_per_repair)
+                                repair_at_once=repair_at_once, refuted_per_repair=refuted_per_repair,
+                                repair_until_confirmed=repair_until_confirmed)
     except Exception as exc:
         print(f"\n  ✗  Failed: {exc}")
         return False
@@ -592,6 +600,11 @@ def build_parser() -> argparse.ArgumentParser:
              "if that changes H, the EQ ends and the next one shows the repaired H.",
     )
     parser.add_argument(
+        "--repair-until-confirmed", action=argparse.BooleanOptionalAction, default=False,
+        help="With --repair: remember the parts the model confirmed, do not ask them again, and keep "
+             "disputing minimal H' that entail the proposal while it does not follow from confirmed parts alone.",
+    )
+    parser.add_argument(
         "--refuted-per-repair", action=argparse.BooleanOptionalAction, default=False,
         help="With --repair: the refuted statements hold only during the repair that refuted them "
              "(the list is emptied after each proposal's repair); afterwards the model is asked "
@@ -718,6 +731,8 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -
         parser.error("--repair-at-once needs --repair")
     if args.refuted_per_repair and not args.repair:
         parser.error("--refuted-per-repair needs --repair")
+    if args.repair_until_confirmed and not args.repair:
+        parser.error("--repair-until-confirmed needs --repair")
     if args.repair_majority and args.oracle in ("axioms", "signature") and not args.repair_temperature > 0:
         parser.error("--repair-majority needs --repair-temperature above 0: at 0 the second question "
                      "replays the first answer from the cache")
@@ -820,6 +835,7 @@ if __name__ == "__main__":
             repair_majority=args.repair_majority,
             repair_at_once=args.repair_at_once,
             refuted_per_repair=args.refuted_per_repair,
+            repair_until_confirmed=args.repair_until_confirmed,
             mq_asked_as=args.mq_asked_as,
         )
 

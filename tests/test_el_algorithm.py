@@ -87,6 +87,7 @@ Test catalogue
 67  learn_el_terminology    — refuted_per_repair: the list is empty after each repair; a removed wrong axiom comes back and is repaired again
 68  learn_el_terminology    — repair_at_once: a proposal the repair confirms (H now misses it) is that EQ's counterexample, learned in the same round
 69  repair                  — each repair's exit is recorded: α confirmed, H changed (H still implies α / the model denies α), H unchanged
+70  repair                  — repair_until_confirmed: α also follows from a second H′; its wrong part is found in the same repair
 """
 
 from __future__ import annotations
@@ -1528,3 +1529,26 @@ def test_69_repair_exits():
     oracle.followed_from_H = [alpha]
     assert not _repair_followed(oracle, H, lambda g: _entails(H, g), 1, [])
     assert oracle.repair_log[-1]["exit"] == EXIT_UNCHANGED == oracle.repair_exit
+
+
+@pytest.mark.parametrize("until_confirmed", [False, True])
+def test_70_repair_until_confirmed(until_confirmed):
+    # α = Bird ⊑ ∃lays.Egg follows from Bird ⊑ ∃lays.(Animal ⊓ Egg) (the H′ found first) and from
+    # {Bird ⊑ Oviparous ⊓ Backbone, Oviparous ⊑ ∃lays.Egg}.  The repair denies ∃lays.Animal and drops
+    # the first axiom; α still follows from the second H′, whose parts nobody asked about.  Only with
+    # the option is that H′ disputed too, and the wrong Bird ⊑ Backbone found.
+    from learner.el_algorithm import EXIT_STILL_IMPLIED, _repair_followed
+    ovi = ELConcept(frozenset({"Oviparous"}))
+    alpha = GCI(_BIRD, _lays("Egg"))
+    O = {alpha, GCI(_BIRD, ovi), GCI(ovi, _lays("Egg"))}
+    oracle = _BeliefOracle(O, set(), {"Animal", "Backbone", "Bird", "Egg", "Oviparous"})
+    H = {GCI(_BIRD, _lays("Animal", "Egg")),
+         GCI(_BIRD, ELConcept(frozenset({"Oviparous", "Backbone"}))),
+         GCI(ovi, _lays("Egg"))}
+    oracle.followed_from_H = [alpha]
+    assert _repair_followed(oracle, H, lambda g: _entails(H, g), 1, [], until_confirmed=until_confirmed)
+    ev = oracle.repair_log[-1]
+    assert _entails(H, alpha) and ev["exit"] == EXIT_STILL_IMPLIED
+    assert ("Bird ⊑ Backbone" in ev["refuted"]) is until_confirmed
+    assert _entails(H, GCI(_BIRD, _BACKBONE)) is not until_confirmed
+    assert ev.get("alpha_rounds", 0) == (1 if until_confirmed else 0)
