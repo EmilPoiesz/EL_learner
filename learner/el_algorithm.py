@@ -967,7 +967,8 @@ def normalise_counterexample(
 def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputation: bool = True,
                          max_failed_eqs: int = 0, reuse_counterexamples: bool = False,
                          saturation: str = "paper", repair: bool = False,
-                         repair_majority: bool = False, repair_at_once: bool = False) -> set[GCI]:
+                         repair_majority: bool = False, repair_at_once: bool = False,
+                         refuted_per_repair: bool = False) -> set[GCI]:
     """
     Algorithm 1: Learn an EL terminology from an equivalence oracle.
 
@@ -1048,11 +1049,18 @@ def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputat
     and the next round's EQ shows the repaired H.  Otherwise the model works against
     the unrepaired H for the rest of the EQ (2-3 attempts on average in cex53-54) and
     is told its proposal could not be used.
+    ``refuted_per_repair`` (with repair): the refuted list holds only while one
+    proposal α is repaired from, so that the dispute and the weakening agree; it is
+    emptied before and after each.  Outside a repair nothing is refuted: MQs and the
+    counterexample check ask the model again, nothing checks H against earlier
+    refutations at the start of a round, and a wrong axiom a repair removed can come
+    back (and be repaired again).  Added 2026-11-27 to test whether the persistent
+    list matters.
     """
     H: set[GCI] = set()
     try:
         _learn(oracle, H, max_iterations, precomputation, max_failed_eqs, reuse_counterexamples, saturation,
-               repair, repair_majority, repair_at_once)
+               repair, repair_majority, repair_at_once, refuted_per_repair)
     except OracleError as exc:
         logger.warning(
             "Stopping: the oracle could not give a usable answer (%s). "
@@ -1066,7 +1074,8 @@ def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputat
 
 def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: bool = True,
            max_failed_eqs: int = 0, reuse_counterexamples: bool = False, saturation: str = "paper",
-           repair: bool = False, repair_majority: bool = False, repair_at_once: bool = False) -> None:
+           repair: bool = False, repair_majority: bool = False, repair_at_once: bool = False,
+           refuted_per_repair: bool = False) -> None:
     """Phase 1 and the refinement loop of ``learn_el_terminology``, adding to *H*
     in place, so that what was learned survives an ``OracleError``."""
 
@@ -1115,7 +1124,8 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
     repaired: list[GCI] = []   # with repair: confirmed proposals H misses after a repair
     if repair and repair_at_once:
         # Called by the oracle during an EQ (the EQ about to be asked is iteration + 1).
-        oracle.repair_now = lambda: _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority)
+        oracle.repair_now = lambda: _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority,
+                                                     refuted_per_repair)
     while True:
 
         if repair:
@@ -1150,7 +1160,8 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
                 unproductive_counterexample = None
                 continue
             except OracleError as exc:
-                if repair and _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority):
+                if repair and _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority,
+                                                refuted_per_repair):
                     # No usable answer, but its proposals repaired H: not a failed EQ, for
                     # the oracle either (it would tell the next EQ that this one failed).
                     oracle.failed_eq_repaired()
@@ -1167,7 +1178,8 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
                 continue
             failed_eqs = 0
 
-            if repair and _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority):
+            if repair and _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority,
+                                                refuted_per_repair):
                 unproductive_counterexample = None     # H changed
                 if counterexample is None:
                     # "H is complete" was about the H before the repair: go on.
@@ -1363,7 +1375,8 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
 #      denied on its own is refuted (else ∃r.F itself): small refutations block
 #      every larger filler that contains them;
 #   3. the refuted statements are kept (oracle.refuted) and answered no by every
-#      later MQ, so saturation cannot bring them back from a cached or greedy yes;
+#      later MQ, so saturation cannot bring them back from a cached or greedy yes
+#      (with refuted_per_repair only until this proposal's repair is done);
 #   4. H is weakened until it entails none of them (conjuncts that imply one are
 #      dropped; a refuted statement H still entails through several axioms gets
 #      its justification disputed in turn), also at every EQ;
@@ -1502,36 +1515,52 @@ def _enforce(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], event: di
 
 
 def _repair_followed(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], eq: int,
-                     queue: list[GCI], majority: bool = False) -> bool:
+                     queue: list[GCI], majority: bool = False, per_repair: bool = False) -> bool:
     """Repair H from the proposals of the last EQ that already followed from it.  A
     proposal H misses afterwards and the teacher confirms is queued as a
     counterexample (one question: a "no" there refutes nothing).  *majority*: see
-    ``_denied``.  Whether H changed."""
+    ``_denied``.  *per_repair*: the refuted list is emptied before and after each
+    proposal's repair (``learn_el_terminology``'s ``refuted_per_repair``).  Whether H
+    changed."""
     changed = False
     for alpha in dict.fromkeys(oracle.take_followed_from_H()):
-        if not H_MQ(alpha):
-            continue                      # an earlier repair already weakened what implied it
-        event = {"eq": eq, "proposal": str(alpha), "culprits": [], "refuted": [], "weakened": []}
-        if oracle.H_entails_in(set(), alpha, H):
-            # True of anything (e.g. ⊤ on the right): it points at no axiom of H, and
-            # any axiom _justification would name is correct for all it shows.
-            event["outcome"] = "follows from the empty H, skipped"
-            _repair_log(oracle, event)
-            continue
-        J = _justification(oracle, H, alpha)
-        event["culprits"] = [str(h) for h in J]
-        with step("repair"):
-            if _dispute(oracle, J, event, majority):
-                _enforce(oracle, H, H_MQ, event, majority)
-                changed = changed or bool(event["weakened"])
-                if not H_MQ(alpha) and alpha not in queue and oracle.direct_MQ(alpha):
-                    queue.append(alpha)
-                    event["queued"] = True
-        event["outcome"] = ("nothing denied" if not event["refuted"] else
-                            "H still entails a refuted statement" if event.get("still_entailed") else "repaired")
-        logger.info("Repair at EQ %d: %s follows from %s; refuted %s; %s", eq, alpha, event["culprits"],
-                    event["refuted"], event["outcome"])
+        if per_repair:
+            _refuted(oracle).clear()
+        try:
+            changed = _repair_one(oracle, H, H_MQ, eq, queue, majority, alpha) or changed
+        finally:
+            if per_repair:
+                _refuted(oracle).clear()
+    return changed
+
+
+def _repair_one(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], eq: int,
+                queue: list[GCI], majority: bool, alpha: GCI) -> bool:
+    """The repair from one proposal *alpha* (``_repair_followed``).  Whether H changed."""
+    changed = False
+    if not H_MQ(alpha):
+        return False                  # an earlier repair already weakened what implied it
+    event = {"eq": eq, "proposal": str(alpha), "culprits": [], "refuted": [], "weakened": []}
+    if oracle.H_entails_in(set(), alpha, H):
+        # True of anything (e.g. ⊤ on the right): it points at no axiom of H, and
+        # any axiom _justification would name is correct for all it shows.
+        event["outcome"] = "follows from the empty H, skipped"
         _repair_log(oracle, event)
+        return False
+    J = _justification(oracle, H, alpha)
+    event["culprits"] = [str(h) for h in J]
+    with step("repair"):
+        if _dispute(oracle, J, event, majority):
+            _enforce(oracle, H, H_MQ, event, majority)
+            changed = bool(event["weakened"])
+            if not H_MQ(alpha) and alpha not in queue and oracle.direct_MQ(alpha):
+                queue.append(alpha)
+                event["queued"] = True
+    event["outcome"] = ("nothing denied" if not event["refuted"] else
+                        "H still entails a refuted statement" if event.get("still_entailed") else "repaired")
+    logger.info("Repair at EQ %d: %s follows from %s; refuted %s; %s", eq, alpha, event["culprits"],
+                event["refuted"], event["outcome"])
+    _repair_log(oracle, event)
     return changed
 
 

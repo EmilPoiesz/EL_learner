@@ -170,6 +170,19 @@ OPTIONS: tuple[Option, ...] = (
                     (True, "The repair runs at the proposal; if it changes H, the EQ ends and the next round's EQ "
                            "shows the repaired H (more rounds, which count towards the EQ cap); if not, the "
                            "attempts go on."))),
+    Option("learner.refuted_per_repair", "Repair: refutations kept only for one repair", "bool",
+           "With repair: whether the refuted statements outlast the repair that refuted them. Added "
+           "2026-11-27: the persistent list answers every later MQ and counterexample check about them "
+           "\"no\" without asking, so one sampled \"no\" (at oracle.repair_temperature) overrides the "
+           "model's greedy answers for the rest of the run. Per repair, the list only keeps the dispute and "
+           "the weakening of one proposal consistent.",
+           flag="--refuted-per-repair", default=False, env="REFUTED_PER_REPAIR",
+           choices=((False, "A refuted statement stays refuted for the whole run: answered no by every later "
+                            "MQ, rejected by the counterexample check, and H is checked against the list at "
+                            "the start of every round."),
+                    (True, "The list is emptied before and after each proposal's repair. Afterwards the model "
+                           "is asked again as usual, nothing checks H against earlier refutations, and a removed "
+                           "wrong axiom can come back (and be repaired again when a proposal follows from it)."))),
     Option("learner.saturation", "Saturation", "choice",
            "How the learner saturates a right side (most of a run's model calls: cex44 animals ~3/4, ~7 in 8 "
            "of its fresh answers a no). Added 2026-11-23; in the simulation (scripts/explore_saturation.py) the "

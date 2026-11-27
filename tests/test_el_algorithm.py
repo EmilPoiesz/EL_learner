@@ -84,6 +84,7 @@ Test catalogue
 64  learn_el_terminology    — repair: a counterexample's part refuted in the same EQ never enters H
 65  repair                  — repair_majority: a denied part is asked again; refuted only when "no" has 2 of 3
 66  learn_el_terminology    — repair_at_once: an EQ whose proposal repaired H ends; learning goes on, H right
+67  learn_el_terminology    — refuted_per_repair: the list is empty after each repair; a removed wrong axiom comes back and is repaired again
 """
 
 from __future__ import annotations
@@ -1446,3 +1447,21 @@ def test_66_repair_at_once(at_once):
     assert oracle.ended_early == (1 if at_once else 0)
     assert set(oracle.hook_seen) == {at_once}
     assert oracle.repair_now is None                    # the hook is gone after learning
+
+
+@pytest.mark.parametrize("per_repair", [False, True])
+def test_67_refuted_per_repair(per_repair):
+    # EQ 1 teaches Bird ⊑ Animal, saturated with the wrong belief to Bird ⊑ Animal ⊓ Backbone;
+    # EQ 2's proposal Bird ⊑ Animal makes the repair refute Bird ⊑ Backbone.  EQ 2's
+    # counterexample Bird ⊑ ∃lays.Egg is then saturated: kept for the run, the refuted
+    # Backbone is answered no; per repair the model is asked, believes it, and EQ 3 repairs
+    # it again.  Both end with H right.
+    O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, _lays("Egg"))}
+    oracle = _BeliefOracle(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird", "Egg"})
+    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=True,
+                             refuted_per_repair=per_repair)
+    assert all(_entails(H, ax) for ax in O) and not _entails(H, GCI(_BIRD, _BACKBONE))
+    assert oracle.refuted == ([] if per_repair else [GCI(_BIRD, _BACKBONE)])
+    refutations = [ev for ev in oracle.repair_log if str(GCI(_BIRD, _BACKBONE)) in ev["refuted"]]
+    assert len(refutations) == (2 if per_repair else 1)
+    assert oracle.eq_count == (4 if per_repair else 3)
