@@ -1045,8 +1045,10 @@ def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputat
     wrong (simulation 2026-11-26: a model that doubts true statements refuted several
     per run); this costs about 1.3 more questions per "no".
     ``repair_at_once`` (with repair): a proposal that follows from H is repaired
-    from during the EQ, not after it; if that changes H, the EQ ends (``HRepaired``)
-    and the next round's EQ shows the repaired H.  Otherwise the model works against
+    from during the EQ, not after it; if that changes H, the EQ ends (``HRepaired``).
+    If the repair confirmed the proposal and H now misses it, it is that EQ's
+    counterexample, learned in the same round; else the next round's EQ shows the
+    repaired H.  Otherwise the model works against
     the unrepaired H for the rest of the EQ (2-3 attempts on average in cex53-54) and
     is told its proposal could not be used.
     ``refuted_per_repair`` (with repair): the refuted list holds only while one
@@ -1154,11 +1156,18 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
                 with step("EQ"):   # the EQ's own MQs: the check, PAC sampling
                     counterexample = oracle.EQ(H)
             except HRepaired:
-                # repair_at_once: a proposal repaired H during the EQ; the next EQ shows it.
+                # repair_at_once: a proposal repaired H during the EQ.
                 iteration += 1
                 failed_eqs = 0
                 unproductive_counterexample = None
-                continue
+                if not repaired:
+                    continue                       # nothing to learn: the next EQ shows the repaired H
+                # The repair confirmed the proposal and H now misses it: it is this EQ's
+                # counterexample, learned in this round (it used to wait in the queue for a
+                # round of its own, with nothing done in between; 2026-11-27).
+                counterexample = repaired.pop(0)
+                logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
+                            iteration, counterexample)
             except OracleError as exc:
                 if repair and _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority,
                                                 refuted_per_repair):
@@ -1176,23 +1185,24 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
                 logger.warning("EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a "
                                "row, asking again.", iteration, exc, failed_eqs, max_failed_eqs)
                 continue
-            failed_eqs = 0
+            else:
+                failed_eqs = 0
 
-            if repair and _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority,
-                                                refuted_per_repair):
-                unproductive_counterexample = None     # H changed
+                if repair and _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority,
+                                                    refuted_per_repair):
+                    unproductive_counterexample = None     # H changed
+                    if counterexample is None:
+                        # "H is complete" was about the H before the repair: go on.
+                        iteration += 1
+                        continue
+
                 if counterexample is None:
-                    # "H is complete" was about the H before the repair: go on.
-                    iteration += 1
-                    continue
+                    # oracle says H ≡ O  →  we are done
+                    logger.info("Oracle confirmed H ≡ O after %d iteration(s).", iteration)
+                    break
+                iteration += 1
 
-            if counterexample is None:
-                # oracle says H ≡ O  →  we are done
-                logger.info("Oracle confirmed H ≡ O after %d iteration(s).", iteration)
-                break
-            iteration += 1
-
-            logger.info("Iteration %d | Counterexample: %s", iteration, counterexample)
+                logger.info("Iteration %d | Counterexample: %s", iteration, counterexample)
 
         # The counterexample passed the oracle's check before this round's repair; the
         # parts that imply a statement refuted since are dropped (code review 2026-11-26).

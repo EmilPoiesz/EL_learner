@@ -167,9 +167,10 @@ OPTIONS: tuple[Option, ...] = (
            "could not be used.",
            flag="--repair-at-once", default=False, env="REPAIR_AT_ONCE", see=("cex53", "cex54"),
            choices=((False, "The proposals are collected; the repair runs after the EQ, whatever its outcome."),
-                    (True, "The repair runs at the proposal; if it changes H, the EQ ends and the next round's EQ "
-                           "shows the repaired H (more rounds, which count towards the EQ cap); if not, the "
-                           "attempts go on."))),
+                    (True, "The repair runs at the proposal; if it changes H, the EQ ends: with the proposal as "
+                           "its counterexample when the repair confirmed it and H now misses it, else the next "
+                           "round's EQ shows the repaired H (more rounds, which count towards the EQ cap); if H "
+                           "did not change, the attempts go on."))),
     Option("learner.refuted_per_repair", "Repair: refutations kept only for one repair", "bool",
            "With repair: whether the refuted statements outlast the repair that refuted them. Added "
            "2026-11-27: the persistent list answers every later MQ and counterexample check about them "

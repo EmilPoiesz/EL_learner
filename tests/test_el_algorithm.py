@@ -85,6 +85,7 @@ Test catalogue
 65  repair                  — repair_majority: a denied part is asked again; refuted only when "no" has 2 of 3
 66  learn_el_terminology    — repair_at_once: an EQ whose proposal repaired H ends; learning goes on, H right
 67  learn_el_terminology    — refuted_per_repair: the list is empty after each repair; a removed wrong axiom comes back and is repaired again
+68  learn_el_terminology    — repair_at_once: a proposal the repair confirms (H now misses it) is that EQ's counterexample, learned in the same round
 """
 
 from __future__ import annotations
@@ -1465,3 +1466,34 @@ def test_67_refuted_per_repair(per_repair):
     refutations = [ev for ev in oracle.repair_log if str(GCI(_BIRD, _BACKBONE)) in ev["refuted"]]
     assert len(refutations) == (2 if per_repair else 1)
     assert oracle.eq_count == (4 if per_repair else 3)
+
+
+def test_68_repair_at_once_learns_the_confirmed_proposal_at_once(caplog):
+    # H holds the wrong Bird ⊑ ∃lays.(Animal ⊓ Egg).  EQ 1 proposes its correct core,
+    # Bird ⊑ ∃lays.Egg; the repair refutes Bird ⊑ ∃lays.Animal, which drops the whole
+    # filler, and confirms the proposal.  It is EQ 1's counterexample: learned in the same
+    # round, not queued for a round of its own.  EQ 2 then finds H complete.
+    import logging
+    from learner.el_algorithm import HRepaired, _learn
+    alpha = GCI(_BIRD, _lays("Egg"))
+
+    class AtOnce(_BeliefOracle):
+        def _EQ(self, H):
+            if _entails(H, alpha) and not _entails(self.O, next(iter(H))):
+                self.__dict__.setdefault("followed_from_H", []).append(alpha)
+                if self.repair_now is not None and self.repair_now():
+                    raise HRepaired()
+            for gci in sorted(self.O, key=str):
+                if not _entails(H, gci):
+                    return gci
+            return None
+
+    oracle = AtOnce({alpha}, set(), {"Animal", "Bird", "Egg"})
+    H = {GCI(_BIRD, _lays("Animal", "Egg"))}
+    with caplog.at_level(logging.INFO, logger="learner.el_algorithm"):
+        _learn(oracle, H, 10, precomputation=False, repair=True, repair_at_once=True)
+    assert _entails(H, alpha) and not _entails(H, GCI(_BIRD, _lays("Animal")))
+    assert oracle.eq_count == 2
+    assert "(the proposal the repair confirmed)" in caplog.text
+    assert "reused" not in caplog.text                                  # never through the queue
+    assert [ev.get("queued") for ev in oracle.repair_log] == [True]
