@@ -86,6 +86,7 @@ Test catalogue
 66  learn_el_terminology    — repair_at_once: an EQ whose proposal repaired H ends; learning goes on, H right
 67  learn_el_terminology    — refuted_per_repair: the list is empty after each repair; a removed wrong axiom comes back and is repaired again
 68  learn_el_terminology    — repair_at_once: a proposal the repair confirms (H now misses it) is that EQ's counterexample, learned in the same round
+69  repair                  — each repair's exit is recorded: α confirmed, H changed (H still implies α / the model denies α), H unchanged
 """
 
 from __future__ import annotations
@@ -1447,6 +1448,8 @@ def test_66_repair_at_once(at_once):
     assert GCI(_BIRD, _BACKBONE) in oracle.refuted
     assert oracle.ended_early == (1 if at_once else 0)
     assert set(oracle.hook_seen) == {at_once}
+    from learner.el_algorithm import EXIT_STILL_IMPLIED
+    assert [ev["exit"] for ev in oracle.repair_log] == [EXIT_STILL_IMPLIED]
     assert oracle.repair_now is None                    # the hook is gone after learning
 
 
@@ -1497,3 +1500,31 @@ def test_68_repair_at_once_learns_the_confirmed_proposal_at_once(caplog):
     assert "(the proposal the repair confirmed)" in caplog.text
     assert "reused" not in caplog.text                                  # never through the queue
     assert [ev.get("queued") for ev in oracle.repair_log] == [True]
+    from learner.el_algorithm import EXIT_CONFIRMED
+    assert [ev["exit"] for ev in oracle.repair_log] == [EXIT_CONFIRMED]
+
+
+def test_69_repair_exits():
+    # The proposal Bird ⊑ ∃lays.Egg follows from the wrong Bird ⊑ ∃lays.(Animal ⊓ Egg).  The repair
+    # refutes Bird ⊑ ∃lays.Animal and drops the filler, so H misses the proposal; asked once more,
+    # the model denies it: "H changed", not learned.  A proposal whose parts the model all confirms
+    # leaves H unchanged.
+    from learner.el_algorithm import EXIT_DENIED, EXIT_UNCHANGED, _repair_followed
+    alpha = GCI(_BIRD, _lays("Egg"))
+
+    class Denies(_BeliefOracle):
+        def direct_MQ(self, gci):
+            return False if gci == alpha else super().direct_MQ(gci)
+
+    oracle = Denies({alpha}, set(), {"Animal", "Bird", "Egg"})
+    H = {GCI(_BIRD, _lays("Animal", "Egg"))}
+    oracle.followed_from_H = [alpha]
+    queue = []
+    assert _repair_followed(oracle, H, lambda g: _entails(H, g), 1, queue)
+    assert queue == [] and oracle.repair_log[-1]["exit"] == EXIT_DENIED == oracle.repair_exit
+    # Every part confirmed: nothing refuted, H unchanged.
+    oracle = _BeliefOracle({alpha}, set(), {"Animal", "Bird", "Egg"})
+    H = {alpha}
+    oracle.followed_from_H = [alpha]
+    assert not _repair_followed(oracle, H, lambda g: _entails(H, g), 1, [])
+    assert oracle.repair_log[-1]["exit"] == EXIT_UNCHANGED == oracle.repair_exit

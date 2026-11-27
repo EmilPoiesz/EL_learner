@@ -221,6 +221,8 @@ def _run_and_report(oracle: Oracle, verbose: bool, output: str | None = None, ju
                 print(f"      still entailed {n}")
             for o in ev.get("second_opinion", []):
                 print(f"      asked again  {o}")
+            if ev.get("exit"):
+                print(f"      exit         {ev['exit']}")
         # Per repair the list is emptied after each one: report every refutation made.
         refuted = ([str(n) for n in getattr(oracle, "refuted", [])] if not refuted_per_repair else
                    list(dict.fromkeys(r for ev in repairs for r in ev["refuted"])))

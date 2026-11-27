@@ -1094,11 +1094,16 @@ class LLMOracle(Oracle):
                 self.__dict__.setdefault("followed_from_H", []).append(counterexample)
                 # repair_at_once: repair now; if H changed, the EQ ends and the next one
                 # shows the repaired H (else the attempts go on, as without the option).
-                if self.repair_now is not None and self.repair_now():
-                    self._outcome("repaired H")
-                    self._eq_log(f"attempt {attempt}: the repair changed H; this EQ ends, the next shows it")
-                    self._failed, self._failed_eqs = (), 0
-                    raise HRepaired()
+                if self.repair_now is not None:
+                    changed = self.repair_now()
+                    # Which of the repair's exits (el_algorithm.EXIT_*, set by the learner).
+                    exit_ = self.__dict__.get("repair_exit") or ("H changed" if changed else "H unchanged")
+                    if changed:
+                        self._outcome("repaired H")
+                        self._eq_log(f"attempt {attempt}: repair exit: {exit_}; this EQ ends")
+                        self._failed, self._failed_eqs = (), 0
+                        raise HRepaired()
+                    self._eq_log(f"attempt {attempt}: repair exit: {exit_}; the attempts go on")
                 continue
             if self._check_counterexample(counterexample):
                 truth = self._label(counterexample, "accepted")

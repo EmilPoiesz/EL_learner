@@ -1130,16 +1130,18 @@ def test_67_judge_off(tmp_path):
         EQSettings(judge=False)
 
 
-def test_68_repair_now_ends_the_eq_when_h_changed(tmp_path):
+def test_68_repair_now_ends_the_eq_when_h_changed(tmp_path, capsys):
     from learner.el_algorithm import HRepaired
     other = GCI(ELConcept({"B"}), ELConcept({"A"}))
     # The repair changed H: the EQ ends after the proposal, as a success for the next EQ.
     (tmp_path / "changed").mkdir()
     oracle = _oracle(tmp_path / "changed", ["no", "B SubClassOf A"])
     oracle._h_reasoner = lambda gci: gci == other
-    oracle.repair_now = lambda: True
+    oracle._verbose = True
+    oracle.repair_now = lambda: oracle.__dict__.update(repair_exit="α confirmed: …") or True
     with pytest.raises(HRepaired):
         oracle.EQ({other})
+    assert "repair exit: α confirmed: …; this EQ ends" in capsys.readouterr().out
     assert oracle._pipe.calls == 2 and oracle.eq_outcomes["repaired H"] == 1
     assert oracle._failed == () and oracle._failed_eqs == 0
     # The repair changed nothing: the attempts go on, as without the option.
@@ -1147,6 +1149,8 @@ def test_68_repair_now_ends_the_eq_when_h_changed(tmp_path):
     oracle = _oracle(tmp_path / "same", ["no", "B SubClassOf A", "A SubClassOf B", "True"])
     oracle._h_reasoner = lambda gci: gci == other
     asked = []
+    oracle._verbose = True
     oracle.repair_now = lambda: asked.append(1) or False
     assert oracle.EQ({other}) == _GCI
+    assert "repair exit: H unchanged; the attempts go on" in capsys.readouterr().out
     assert asked == [1] and oracle.eq_outcomes["repaired H"] == 0

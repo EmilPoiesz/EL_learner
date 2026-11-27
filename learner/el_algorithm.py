@@ -1533,6 +1533,7 @@ def _repair_followed(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], e
     proposal's repair (``learn_el_terminology``'s ``refuted_per_repair``).  Whether H
     changed."""
     changed = False
+    oracle.__dict__["repair_exit"] = None
     for alpha in dict.fromkeys(oracle.take_followed_from_H()):
         if per_repair:
             _refuted(oracle).clear()
@@ -1544,9 +1545,18 @@ def _repair_followed(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], e
     return changed
 
 
+# Which way a repair leaves (its event's "exit", the oracle's ``repair_exit``): the
+# learning loop chart's three edges out of the repair, with the reason for "H changed".
+EXIT_CONFIRMED = "α confirmed: H now misses it and the model confirms it, learned in this round"
+EXIT_STILL_IMPLIED = "H changed: H still implies α, nothing to learn"
+EXIT_DENIED = "H changed: H now misses α, but the model denies it"
+EXIT_UNCHANGED = "H unchanged"
+
+
 def _repair_one(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], eq: int,
                 queue: list[GCI], majority: bool, alpha: GCI) -> bool:
-    """The repair from one proposal *alpha* (``_repair_followed``).  Whether H changed."""
+    """The repair from one proposal *alpha* (``_repair_followed``).  Whether H changed.
+    Its exit (``EXIT_*``) goes into the event and ``oracle.repair_exit``."""
     changed = False
     if not H_MQ(alpha):
         return False                  # an earlier repair already weakened what implied it
@@ -1555,17 +1565,28 @@ def _repair_one(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], eq: in
         # True of anything (e.g. ⊤ on the right): it points at no axiom of H, and
         # any axiom _justification would name is correct for all it shows.
         event["outcome"] = "follows from the empty H, skipped"
+        event["exit"] = oracle.__dict__["repair_exit"] = EXIT_UNCHANGED
         _repair_log(oracle, event)
         return False
     J = _justification(oracle, H, alpha)
     event["culprits"] = [str(h) for h in J]
+    exit_ = EXIT_UNCHANGED
     with step("repair"):
         if _dispute(oracle, J, event, majority):
             _enforce(oracle, H, H_MQ, event, majority)
             changed = bool(event["weakened"])
-            if not H_MQ(alpha) and alpha not in queue and oracle.direct_MQ(alpha):
+            # (the same questions in the same order as before the exits were logged)
+            if H_MQ(alpha):
+                exit_ = EXIT_STILL_IMPLIED
+            elif alpha in queue:
+                exit_ = EXIT_CONFIRMED                 # already waiting to be learned
+            elif oracle.direct_MQ(alpha):
                 queue.append(alpha)
                 event["queued"] = True
+                exit_ = EXIT_CONFIRMED
+            else:
+                exit_ = EXIT_DENIED
+    event["exit"] = oracle.__dict__["repair_exit"] = exit_ if changed else EXIT_UNCHANGED
     event["outcome"] = ("nothing denied" if not event["refuted"] else
                         "H still entails a refuted statement" if event.get("still_entailed") else "repaired")
     logger.info("Repair at EQ %d: %s follows from %s; refuted %s; %s", eq, alpha, event["culprits"],
