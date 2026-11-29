@@ -8,6 +8,7 @@ original ExactLearner-LLM's).
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import random
@@ -75,6 +76,43 @@ def query_kind(label: str) -> str:
     """The kind of a query, from its log label: "MQ (check, s4 system prompt)"
     is "MQ (check)"."""
     return re.sub(r",[^()]*\)$", ")", label)
+
+
+def _model_native_max_len(model_name_or_path: str) -> Optional[int]:
+    """Read a local HF model's max context length from ``config.json``, if present."""
+    cfg_path = os.path.join(model_name_or_path, "config.json")
+    if not os.path.isfile(cfg_path):
+        return None
+    try:
+        with open(cfg_path, encoding="utf-8") as f:
+            cfg = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+    for container in (cfg, cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else {}):
+        for key in ("max_position_embeddings", "n_positions", "seq_length"):
+            val = container.get(key)
+            if isinstance(val, int) and val > 0:
+                return val
+    return None
+
+
+def _vllm_max_model_len(
+    model_name_or_path: str,
+    max_new_tokens: int,
+    eq_max_new_tokens: Optional[int] = None,
+) -> Optional[int]:
+    """Compute a safe ``max_model_len`` cap for vLLM so 64k-128k models do not OOM
+    pre-allocating KV cache on a single GPU, while never exceeding a smaller model's
+    native context length (e.g. 4k/8k)."""
+    native_max = _model_native_max_len(model_name_or_path)
+    default_cap = max(16384, max(max_new_tokens, eq_max_new_tokens or 0) + 4096)
+    env_val = os.getenv("VLLM_MAX_MODEL_LEN", "").strip()
+    if env_val:
+        cap = int(env_val)
+        return min(cap, native_max) if native_max is not None else cap
+    if native_max is not None and native_max > default_cap:
+        return default_cap
+    return None
 
 
 def after_think(text: str) -> str:
@@ -446,11 +484,17 @@ class LLMOracle(Oracle):
                     "vLLM is not installed; install vllm or pass --backend hf"
                 ) from exc
             gpu_util = float(os.getenv("VLLM_GPU_MEM", "0.85"))
-            self._vllm = LLM(
-                model=model_name_or_path,
-                enable_prefix_caching=True,
-                gpu_memory_utilization=gpu_util,
+            vllm_kwargs = {
+                "model": model_name_or_path,
+                "enable_prefix_caching": True,
+                "gpu_memory_utilization": gpu_util,
+            }
+            max_model_len = _vllm_max_model_len(
+                model_name_or_path, max_new_tokens, eq_settings.max_new_tokens
             )
+            if max_model_len is not None:
+                vllm_kwargs["max_model_len"] = max_model_len
+            self._vllm = LLM(**vllm_kwargs)
             tokenizer = self._vllm.get_tokenizer()
             self._tokenizer = tokenizer
             self._pad_token_id = (

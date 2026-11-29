@@ -1255,3 +1255,37 @@ def test_70_refuted_checked_after_desaturation(tmp_path):
     assert o.MQ(q) is False
     assert o._check_counterexample(q) is False
     assert o._pipe.calls == calls
+
+
+def test_71_vllm_max_model_len_safeguard(tmp_path, monkeypatch):
+    import json
+    from learner.llm_oracle import _vllm_max_model_len
+
+    monkeypatch.delenv("VLLM_MAX_MODEL_LEN", raising=False)
+
+    # 128k model -> capped to default 16384 (enough for prompt + 8192 output)
+    d128 = tmp_path / "m128k"
+    d128.mkdir()
+    (d128 / "config.json").write_text(json.dumps({"max_position_embeddings": 131072}))
+    assert _vllm_max_model_len(str(d128), 4096, 8192) == 16384
+
+    # Multimodal model with nested text_config (e.g., Gemma 3 / Mistral Small 3.2)
+    dmm = tmp_path / "mm128k"
+    dmm.mkdir()
+    (dmm / "config.json").write_text(json.dumps({"text_config": {"max_position_embeddings": 131072}}))
+    assert _vllm_max_model_len(str(dmm), 4096, 8192) == 16384
+
+    # Small 4k/8k model -> None (never ask vLLM for more than native max)
+    d8 = tmp_path / "m8k"
+    d8.mkdir()
+    (d8 / "config.json").write_text(json.dumps({"max_position_embeddings": 8192}))
+    assert _vllm_max_model_len(str(d8), 4096, 8192) is None
+
+    # Huge output budget scales ceiling up, still capped by native max
+    assert _vllm_max_model_len(str(d128), 4096, 16384) == 20480
+
+    # Explicit VLLM_MAX_MODEL_LEN env override, still clamped to native max
+    monkeypatch.setenv("VLLM_MAX_MODEL_LEN", "12288")
+    assert _vllm_max_model_len(str(d128), 4096, 8192) == 12288
+    assert _vllm_max_model_len(str(d8), 4096, 8192) == 8192
+    assert _vllm_max_model_len(str(tmp_path / "nonexistent"), 4096, 8192) == 12288
