@@ -22,9 +22,11 @@ Usage
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import logging
 import os
+import subprocess
 import sys
 import time
 from typing import TYPE_CHECKING, Callable
@@ -43,6 +45,57 @@ def _section(title: str) -> None:
     print("\n" + "=" * 60)
     print(f"  {title}")
     print("=" * 60)
+
+
+def _git_provenance() -> dict:
+    """Git commit metadata: from .sync_meta.json on HPC, else from the local git repo."""
+    root = os.path.dirname(os.path.abspath(__file__))
+    meta_path = os.path.join(root, ".sync_meta.json")
+    if os.path.isfile(meta_path):
+        try:
+            with open(meta_path, encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return data
+        except (OSError, json.JSONDecodeError):
+            pass
+    try:
+        sha = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=root,
+                                      stderr=subprocess.DEVNULL, text=True).strip()
+        branch = subprocess.check_output(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root,
+                                         stderr=subprocess.DEVNULL, text=True).strip()
+        dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=root,
+                                             stderr=subprocess.DEVNULL, text=True).strip())
+        return {"git_sha": sha, "branch": branch, "dirty": dirty}
+    except (OSError, subprocess.SubprocessError):
+        return {}
+
+
+def _write_json_atomic(path: str, payload: dict) -> None:
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def _make_events_writer(path: str, start: float) -> Callable[[dict], None]:
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8"):
+        pass
+
+    def write(record: dict) -> None:
+        row = {**record, "elapsed_seconds": round(time.perf_counter() - start, 2)}
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            f.flush()
+
+    return write
 
 
 def _with_eq(oracle: Oracle, eq: str, epsilon: float, delta: float, seed: int | None,
@@ -80,6 +133,9 @@ def _run_reasoner_demo(
     max_eqs: int | None = None,
     precomputation: bool = True,
     max_failed_eqs: int = 0,
+    result_json: str | None = None,
+    events_jsonl: str | None = None,
+    run_meta: dict | None = None,
 ) -> bool:
     from learner.reasoner_oracle import ReasonerOracle
 
@@ -110,9 +166,21 @@ def _run_reasoner_demo(
             _run_and_report(_with_eq(oracle, eq, epsilon, delta, seed, oracle.info), verbose=verbose,
                             output=output, info=oracle.info, max_eqs=max_eqs,
                             precomputation=precomputation, max_failed_eqs=max_failed_eqs,
-                            reuse_counterexamples=reuse_counterexamples, saturation=saturation)
+                            reuse_counterexamples=reuse_counterexamples, saturation=saturation,
+                            result_json=result_json, events_jsonl=events_jsonl, run_meta=run_meta)
     except Exception as exc:
         print(f"\n  ✗  Failed: {exc}")
+        if result_json:
+            _write_json_atomic(result_json, {
+                "schema_version": 1,
+                "status": "error",
+                "error": str(exc),
+                "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "git": _git_provenance(),
+                "job_id": os.getenv("SLURM_JOB_ID"),
+                "cluster": os.getenv("HPC") or os.getenv("CLUSTER"),
+                **(run_meta or {}),
+            })
         return False
     return True
 
@@ -161,7 +229,9 @@ def _run_and_report(oracle: Oracle, verbose: bool, output: str | None = None, ju
                     reuse_counterexamples: bool = False, saturation: str = "paper",
                     repair: bool = False, repair_majority: bool = False,
                     repair_at_once: bool = False, refuted_per_repair: bool = False,
-                    repair_until_confirmed: bool = False) -> None:
+                    repair_until_confirmed: bool = False,
+                    result_json: str | None = None, events_jsonl: str | None = None,
+                    run_meta: dict | None = None) -> None:
     """Run the learner and print a comparison report against oracle.axioms.
     ``info``: the ontology as the OWL API reads it, whose classes (with owl:Thing
     when the file mentions it) and roles the paper metric is computed over.
@@ -180,17 +250,21 @@ def _run_and_report(oracle: Oracle, verbose: bool, output: str | None = None, ju
     if not verbose:
         logging.disable(logging.INFO)
     start = time.perf_counter()
+    learn_kwargs: dict = {}
+    if events_jsonl is not None:
+        learn_kwargs["on_round"] = _make_events_writer(events_jsonl, start)
     try:
         H = learn_el_terminology(oracle, max_iterations=max_iterations, precomputation=precomputation,
                                  max_failed_eqs=max_failed_eqs,
                                  reuse_counterexamples=reuse_counterexamples, saturation=saturation,
                                  repair=repair, repair_majority=repair_majority,
                                  repair_at_once=repair_at_once, refuted_per_repair=refuted_per_repair,
-                                 repair_until_confirmed=repair_until_confirmed)
+                                 repair_until_confirmed=repair_until_confirmed, **learn_kwargs)
     finally:
         logging.disable(logging.NOTSET)
     # Before scoring, which may ask the oracle again.
-    queries = query_report(oracle, time.perf_counter() - start)
+    elapsed = time.perf_counter() - start
+    queries = query_report(oracle, elapsed)
 
     mq_calls = oracle.mq_count
     eq_calls = oracle.eq_count
@@ -291,6 +365,62 @@ def _run_and_report(oracle: Oracle, verbose: bool, output: str | None = None, ju
         save_ontology(H, output)
         print(f"\n  Saved learned ontology to: {output}")
 
+    if result_json:
+        from learner.el_syntax import gci_to_manchester
+        queries_record = {}
+        for line in queries:
+            if line.startswith("QUERIES "):
+                queries_record = json.loads(line[len("QUERIES "):])
+                break
+        refuted_list = (
+            ([str(n) for n in getattr(oracle, "refuted", [])] if not refuted_per_repair else
+             list(dict.fromkeys(r for ev in repairs for r in ev["refuted"])))
+            if repairs else []
+        )
+        sorted_H = sorted(H, key=str)
+        payload = {
+            "schema_version": 1,
+            "status": "completed",
+            "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "git": _git_provenance(),
+            "job_id": os.getenv("SLURM_JOB_ID"),
+            "cluster": os.getenv("HPC") or os.getenv("CLUSTER"),
+            **(run_meta or {}),
+            "elapsed_seconds": round(elapsed, 2),
+            "mq_calls": mq_calls,
+            "eq_calls": eq_calls,
+            "truncated": truncated,
+            "learned_H": {
+                "size": len(sorted_H),
+                "target_size": len(target_O),
+                "dl": [str(g) for g in sorted_H],
+                "manchester": [gci_to_manchester(g) for g in sorted_H],
+                "missing": [str(g) for g in sorted(missing, key=str)],
+                "extra": [str(g) for g in sorted(extra, key=str)],
+                "redundant": [str(g) for g in sorted(redundant, key=str)],
+            },
+            "score_O": {
+                "total": score.total,
+                "entailed_by_O": score.tp + score.fn,
+                "tp": score.tp,
+                "fn": score.fn,
+                "fp": score.fp,
+                "tn": score.tn,
+                "accuracy": round(score.accuracy, 6),
+                "recall": round(score.recall, 6),
+                "precision": round(score.precision, 6),
+                "f1": round(score.f1, 6),
+            },
+            "eq_outcomes": dict(outcomes) if outcomes else {},
+            "repairs": {
+                "count": len(repairs) if repairs else 0,
+                "refuted": refuted_list,
+                "events": list(repairs) if repairs else [],
+            },
+            "queries": queries_record,
+        }
+        _write_json_atomic(result_json, payload)
+
 
 # ---------------------------------------------------------------------------
 # LLMOracle over an ontology file (--oracle axioms / signature)
@@ -324,6 +454,10 @@ def _run_grounded_llm_demo(
     repair_at_once: bool = False,
     refuted_per_repair: bool = False,
     repair_until_confirmed: bool = False,
+    backend: str = "vllm",
+    result_json: str | None = None,
+    events_jsonl: str | None = None,
+    run_meta: dict | None = None,
 ) -> bool:
     """
     LLM oracle over an ontology file, scored against it.  ``include_axioms``:
@@ -342,6 +476,7 @@ def _run_grounded_llm_demo(
     _section(f"EL Learner — LLMOracle (grounded / {mode})  ({model})")
     print(f"\n  Ontology : {ontology}")
     print(f"  Device   : {device}")
+    print(f"  Backend  : {backend}")
     print(f"  Prompt   : {prompt_style}")
     if max_new_tokens is not None:
         print(f"  Max new tokens : {max_new_tokens}")
@@ -400,6 +535,7 @@ def _run_grounded_llm_demo(
                 thinking=thinking,
                 repair_temperature=repair_temperature,
                 mq_asked_as=mq_asked_as,
+                backend=backend,
                 # None keeps LLMOracle's default budget.
                 **({} if max_new_tokens is None else {"max_new_tokens": max_new_tokens}),
             ) as oracle:
@@ -414,9 +550,21 @@ def _run_grounded_llm_demo(
                                 reuse_counterexamples=reuse_counterexamples,
                                 saturation=saturation, repair=repair, repair_majority=repair_majority,
                                 repair_at_once=repair_at_once, refuted_per_repair=refuted_per_repair,
-                                repair_until_confirmed=repair_until_confirmed)
+                                repair_until_confirmed=repair_until_confirmed,
+                                result_json=result_json, events_jsonl=events_jsonl, run_meta=run_meta)
     except Exception as exc:
         print(f"\n  ✗  Failed: {exc}")
+        if result_json:
+            _write_json_atomic(result_json, {
+                "schema_version": 1,
+                "status": "error",
+                "error": str(exc),
+                "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "git": _git_provenance(),
+                "job_id": os.getenv("SLURM_JOB_ID"),
+                "cluster": os.getenv("HPC") or os.getenv("CLUSTER"),
+                **(run_meta or {}),
+            })
         return False
     return True
 
@@ -670,7 +818,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     llm_grp.add_argument(
         "--device", default="cpu",
-        help="Inference device: cpu, cuda, or mps.",
+        help="Inference device: cpu, cuda, or mps (used with --backend hf).",
+    )
+    llm_grp.add_argument(
+        "--backend", choices=["vllm", "hf"], default="vllm",
+        help="LLM inference backend: 'vllm' (default; GPU with prefix caching) or 'hf' "
+             "(HuggingFace transformers.pipeline; CPU/MPS compatible).",
     )
     llm_grp.add_argument(
         "--max-new-tokens", type=_count, default=None, metavar="N",
@@ -710,6 +863,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="A run configuration (JSON, learner/run_config.py): its settings become the "
              "flags above, and flags given here override them.  With several ontologies or "
              "seeds in the file, pick one with --ontology / --seed.",
+    )
+    parser.add_argument(
+        "--result-json", default=None, metavar="FILE",
+        help="Write a structured JSON summary of the completed (or failed) run to FILE.",
+    )
+    parser.add_argument(
+        "--events-jsonl", default=None, metavar="FILE",
+        help="Flush one structured JSON event line per EQ round (including minimised H) to FILE.",
     )
     return parser
 
@@ -764,6 +925,21 @@ if __name__ == "__main__":
             "ontologies", "learned", args.output,
         )
 
+    config_resolved = None
+    if args.config:
+        from learner import run_config
+        config_resolved = run_config.load(args.config)
+    run_meta = {
+        "oracle": args.oracle,
+        "backend": args.backend if args.oracle in ("axioms", "signature") else None,
+        "ontology": args.ontology,
+        "seed": args.seed,
+        "model": os.path.basename(args.model.rstrip("/")) if args.model else None,
+        "prompt": args.prompt,
+        "config_path": args.config,
+        "config_resolved": config_resolved,
+    }
+
     ok = True
     if args.oracle == "reasoner":
         ok = _run_reasoner_demo(
@@ -780,6 +956,9 @@ if __name__ == "__main__":
             max_eqs=args.max_eqs,
             precomputation=not args.no_precompute,
             max_failed_eqs=args.max_failed_eqs,
+            result_json=args.result_json,
+            events_jsonl=args.events_jsonl,
+            run_meta=run_meta,
         )
     elif args.oracle in ("axioms", "signature"):
         if not args.model:
@@ -837,6 +1016,10 @@ if __name__ == "__main__":
             refuted_per_repair=args.refuted_per_repair,
             repair_until_confirmed=args.repair_until_confirmed,
             mq_asked_as=args.mq_asked_as,
+            backend=args.backend,
+            result_json=args.result_json,
+            events_jsonl=args.events_jsonl,
+            run_meta=run_meta,
         )
 
     # Non-zero on failure, so scripts and batch jobs see it.

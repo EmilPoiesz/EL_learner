@@ -1154,3 +1154,79 @@ def test_68_repair_now_ends_the_eq_when_h_changed(tmp_path, capsys):
     assert oracle.EQ({other}) == _GCI
     assert "repair exit: H unchanged; the attempts go on" in capsys.readouterr().out
     assert asked == [1] and oracle.eq_outcomes["repaired H"] == 0
+
+
+def test_69_vllm_backend_and_cache_isolation(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    calls = []
+
+    class _FakeTok:
+        pad_token_id = 0
+        eos_token_id = 1
+
+        def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True, **kw):
+            text = "|".join(f"{m['role']}:{m['content']}" for m in messages)
+            return [1, 2, 3] if tokenize else text
+
+        def __call__(self, text, add_special_tokens=False):
+            return {"input_ids": [1, 2]}
+
+    class _FakeSamplingParams:
+        def __init__(self, **kw):
+            self.kw = kw
+
+    class _FakeLLM:
+        def __init__(self, model, enable_prefix_caching=False, gpu_memory_utilization=0.85):
+            self.model = model
+            self.enable_prefix_caching = enable_prefix_caching
+            self.gpu_memory_utilization = gpu_memory_utilization
+            self._replies = ["True", "False", "True"]
+
+        def get_tokenizer(self):
+            return _FakeTok()
+
+        def generate(self, prompts, sp, use_tqdm=False):
+            calls.append((prompts[0], sp.kw))
+            reply = self._replies.pop(0)
+            return [types.SimpleNamespace(outputs=[types.SimpleNamespace(text=reply)])]
+
+    fake_vllm = types.SimpleNamespace(LLM=_FakeLLM, SamplingParams=_FakeSamplingParams)
+    monkeypatch.setitem(sys.modules, "vllm", fake_vllm)
+    monkeypatch.setenv("LLM_CACHE_DB", str(tmp_path / "vllm_cache.db"))
+
+    with LLMOracle(
+        model_name_or_path="stub-model",
+        signature={"A", "B"},
+        h_reasoner=lambda gci: False,
+        max_new_tokens=32,
+        seed=7,
+        repair_temperature=0.6,
+    ) as oracle:
+        assert oracle._backend == "vllm"
+        assert oracle._vllm.enable_prefix_caching is True
+        # Greedy MQ: temperature 0.0, cached on second call
+        assert oracle.MQ(_GCI) is True
+        assert oracle.MQ(_GCI) is True
+        assert len(calls) == 1
+        assert calls[0][1]["temperature"] == 0.0 and calls[0][1]["max_tokens"] == 32
+        # Fresh repair sample: temperature 0.6, deterministic seed, never overwrites ordinary cache
+        assert oracle.direct_MQ(_GCI) is False
+        assert len(calls) == 2
+        assert calls[1][1]["temperature"] == 0.6 and "seed" in calls[1][1]
+        # Ordinary MQ still hits the original cached True
+        assert oracle.MQ(_GCI) is True
+        assert len(calls) == 2
+
+    # Cache isolation: same DB under hf backend must not replay the vllm entry
+    oracle_hf = _oracle(tmp_path, ["False"])
+    oracle_hf._model_name = "stub-model"
+    oracle_hf._max_new_tokens = 32
+    oracle_hf._cache = LLMCache(enabled=True, db_path=str(tmp_path / "vllm_cache.db"))
+    assert oracle_hf.MQ(_GCI) is False
+    assert oracle_hf._pipe.calls == 1
+
+    # Invalid backend raises ValueError
+    with pytest.raises(ValueError, match="backend must be one of"):
+        LLMOracle("stub", {"A"}, lambda g: False, backend="invalid")

@@ -72,9 +72,10 @@ def test_1_catalogue_matches_parser():
 
 
 def test_2_choices_are_the_codes():
-    from learner.llm_oracle import EQ_CHECKS, EQ_LANGUAGES, EQ_MODES, PROMPT_STYLES
+    from learner.llm_oracle import BACKENDS, EQ_CHECKS, EQ_LANGUAGES, EQ_MODES, PROMPT_STYLES
     from learner.llm_prompts import CHECK_DOMAINS, CHECK_QUESTIONS, CHECK_SYSTEM_PROMPTS, GENERATIONS
     choices = lambda key: [c for c, _ in BY_KEY[key].choices]
+    assert choices("oracle.backend") == list(BACKENDS)
     assert choices("oracle.mq.prompt") == list(PROMPT_STYLES)
     assert choices("oracle.eq.mode") == list(EQ_MODES)
     assert choices("oracle.eq.language") == list(EQ_LANGUAGES)
@@ -330,3 +331,65 @@ def test_18_repair_until_confirmed_needs_repair(capsys):
     config["learner"]["repair_until_confirmed"] = True
     assert "--repair-until-confirmed" in run_config.to_argv(config)
     assert "--repair-until-confirmed" not in run_config.to_argv(STANDARD)
+
+
+def test_19_extends_inheritance_and_resolve(tmp_path, capsys):
+    base = _write(tmp_path, STANDARD, "base.json")
+    child = _write(tmp_path, {
+        "experiment": "cex99",
+        "extends": "base",
+        "seeds": [0, 1],
+        "learner": {"repair": True},
+        "oracle": {"eq": {"counterexample": {"attempts": 10}}},
+    }, "child.json")
+    loaded = run_config.load(child)
+    assert loaded["experiment"] == "cex99"
+    assert "description" not in loaded                                # parent metadata not inherited
+    assert loaded["seeds"] == [0, 1]                                  # list replaced wholesale
+    assert loaded["ontologies"] == ["animals", "university"]          # inherited from base
+    assert loaded["learner"]["phase1"] is False                       # nested dict merged
+    assert loaded["learner"]["repair"] is True
+    assert loaded["oracle"]["eq"]["counterexample"]["attempts"] == 10
+    assert loaded["oracle"]["eq"]["counterexample"]["memory"] is True # untouched sibling kept
+
+    # Multi-level inheritance + nullable override + resolve CLI
+    grandchild = _write(tmp_path, {
+        "experiment": "cex100",
+        "extends": "child.json",
+        "model": None,
+    }, "grandchild.json")
+    g_loaded = run_config.load(grandchild)
+    assert g_loaded["model"] is None
+    assert g_loaded["learner"]["repair"] is True
+    assert run_config.main([grandchild, "resolve"]) == 0
+    resolved = json.loads(capsys.readouterr().out)
+    assert resolved["model"] is None and resolved["oracle"]["eq"]["counterexample"]["attempts"] == 10
+
+    # Missing parent and cycle detection
+    missing = _write(tmp_path, {"extends": "does_not_exist"}, "missing.json")
+    with pytest.raises(ConfigError, match="cannot be read"):
+        run_config.load(missing)
+
+    _write(tmp_path, {"extends": "cyc_b"}, "cyc_a.json")
+    cyc_b = _write(tmp_path, {"extends": "cyc_a"}, "cyc_b.json")
+    with pytest.raises(ConfigError, match="extends cycle"):
+        run_config.load(cyc_b)
+
+    bad_ext = _write(tmp_path, {"extends": 123}, "bad_ext.json")
+    with pytest.raises(ConfigError, match="extends: expected"):
+        run_config.load(bad_ext)
+    assert base  # silence unused-var lint
+
+
+def test_20_backend_default_vllm_and_hf_override(tmp_path):
+    assert BY_KEY["oracle.backend"].default == "vllm"
+    assert "--backend" not in run_config.to_argv(STANDARD)   # default (vllm) needs no flag
+    hf_cfg = json.loads(json.dumps(STANDARD))
+    hf_cfg["oracle"]["backend"] = "hf"
+    argv = run_config.to_argv(hf_cfg)
+    assert argv[argv.index("--backend") + 1] == "hf"
+    args = demo.parse_args(demo.build_parser(), ["--config", _write(tmp_path, hf_cfg),
+                                                 "--ontology", "ontologies/animals.owl", "--seed", "0"])
+    assert args.backend == "hf"
+    default_args = demo.parse_args(demo.build_parser(), ["--oracle", "signature"])
+    assert default_args.backend == "vllm"

@@ -31,11 +31,12 @@ demo.py run per ontology and seed: ``python -m learner.run_config FILE get seeds
 from __future__ import annotations
 
 import json
+import os
 import sys
 from dataclasses import dataclass, field
 from typing import Any
 
-META_KEYS = ("experiment", "description", "based_on")
+META_KEYS = ("experiment", "description", "based_on", "extends")
 
 
 @dataclass(frozen=True)
@@ -213,6 +214,13 @@ OPTIONS: tuple[Option, ...] = (
                     ("signature", "Only the concept and role names; the model answers from its own knowledge, "
                                   "as in the paper. The ontology is only what the result is scored against.")),
            aliases=(("taught", "axioms"), ("parametric", "signature"))),
+    Option("oracle.backend", "Inference backend", "choice",
+           "Local LLM inference engine. vLLM is the default (PagedAttention, CUDA graphs, and "
+           "automatic prefix caching on GPU); hf uses HuggingFace transformers.pipeline (works "
+           "on CPU/MPS and reproduces pre-vLLM runs).",
+           flag="--backend", default="vllm", env="BACKEND",
+           choices=(("vllm", "vLLM offline engine with prefix caching (default; fast GPU inference)."),
+                    ("hf", "HuggingFace transformers.pipeline (CPU/MPS compatible; pre-vLLM baseline)."))),
     Option("oracle.thinking", "Thinking", "bool",
            "Whether a hybrid model reasons before it answers (Qwen3-8B/14B/32B). Added 2026-11-16: with "
            "thinking on an MQ took minutes and cex35-37 ran into the time limit. Models without the switch "
@@ -503,8 +511,19 @@ def flatten(config: dict, prefix: str = "") -> dict[str, Any]:
     return out
 
 
-def load(path: str) -> dict:
-    """The configuration in *path*, checked; ConfigError says what is wrong and where."""
+def _deep_merge(base: dict, override: dict) -> dict:
+    """Recursively merge *override* onto *base* (dicts merge; scalars/lists replace).
+    Parent metadata keys (experiment, description, based_on, extends) are not inherited."""
+    merged = {k: v for k, v in base.items() if k not in META_KEYS}
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(merged.get(k), dict):
+            merged[k] = _deep_merge(merged[k], v)
+        else:
+            merged[k] = v
+    return merged
+
+
+def _read_json(path: str) -> dict:
     try:
         with open(path, encoding="utf-8") as f:
             config = json.load(f)
@@ -514,6 +533,30 @@ def load(path: str) -> dict:
         raise ConfigError(f"{path}: cannot be read ({exc.strerror or exc})") from None
     if not isinstance(config, dict):
         raise ConfigError(f"{path}: expected a JSON object")
+    return config
+
+
+def _resolve(path: str, seen: set[str]) -> dict:
+    real = os.path.realpath(path)
+    if real in seen:
+        raise ConfigError(f"{path}: extends cycle detected")
+    seen.add(real)
+    config = _read_json(path)
+    if "extends" in config:
+        parent_ref = config["extends"]
+        if not isinstance(parent_ref, str) or not parent_ref.strip():
+            raise ConfigError("extends: expected a non-empty config name or path")
+        parent_name = parent_ref if parent_ref.endswith(".json") else f"{parent_ref}.json"
+        parent_path = parent_name if os.path.isabs(parent_name) else os.path.join(os.path.dirname(path) or ".", parent_name)
+        parent = _resolve(parent_path, seen)
+        config = _deep_merge(parent, config)
+    return config
+
+
+def load(path: str) -> dict:
+    """The configuration in *path* (resolving any ``extends`` parent), checked;
+    ConfigError says what is wrong and where."""
+    config = _resolve(path, set())
     flat = flatten(config)
     for opt in OPTIONS:
         if opt.required and opt.key not in flat:
@@ -585,7 +628,7 @@ def check_run(config: dict, ontology: str, seed: int, argv: list[str]) -> None:
 
 
 def main(argv: list[str]) -> int:
-    """``python -m learner.run_config FILE [get KEY | check]``: for the batch script."""
+    """``python -m learner.run_config FILE [get KEY | check | resolve]``: for the batch script."""
     if not argv:
         print(__doc__)
         return 2
@@ -594,6 +637,8 @@ def main(argv: list[str]) -> int:
         if argv[1:2] == ["get"]:
             v = value(config, argv[2])
             print(" ".join(map(str, v)) if isinstance(v, list) else ("" if v is None else v))
+        elif argv[1:] == ["resolve"]:
+            print(json.dumps(config, indent=2, ensure_ascii=False))
         elif argv[1:] in ([], ["check"]):
             for key, v in flatten(config).items():
                 print(f"{key} = {json.dumps(v)}")

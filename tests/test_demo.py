@@ -72,3 +72,56 @@ def test_4_cut_off_count_through_pac(monkeypatch, capsys):
             if wrapped else llm
         demo._run_and_report(oracle, verbose=False, judge=lambda gci: True)
         assert "cut off while reasoning: 3" in capsys.readouterr().out
+
+
+def test_5_result_json_and_events_jsonl(tmp_path):
+    import json
+    from learner.el_algorithm import Oracle
+
+    axiom = GCI(A, B)
+
+    class TinyOracle(Oracle):
+        def __init__(self):
+            super().__init__()
+            self.axioms = {axiom}
+            self._H: set[GCI] = set()
+
+        @property
+        def signature(self):
+            return {"A", "B"}
+
+        def _MQ(self, gci):
+            return gci == axiom or gci.lhs == gci.rhs
+
+        def _EQ(self, H):
+            return None if axiom in H else axiom
+
+        def make_H_MQ(self, H):
+            return lambda gci: gci in H or gci.lhs == gci.rhs
+
+        def on_H_add(self, gci):
+            self._H.add(gci)
+
+    res_path = tmp_path / "out" / "run.result.json"
+    ev_path = tmp_path / "out" / "run.events.jsonl"
+    demo._run_and_report(
+        TinyOracle(), verbose=False, precomputation=False,
+        result_json=str(res_path), events_jsonl=str(ev_path),
+        run_meta={"oracle": "reasoner", "ontology": "tiny.owl", "seed": 0},
+    )
+
+    result = json.loads(res_path.read_text(encoding="utf-8"))
+    assert result["schema_version"] == 1
+    assert result["status"] == "completed"
+    assert result["ontology"] == "tiny.owl"
+    assert result["learned_H"]["dl"] == [str(axiom)]
+    assert result["learned_H"]["manchester"] == ["A SubClassOf B"]
+    assert result["learned_H"]["missing"] == []
+    assert result["learned_H"]["extra"] == []
+    assert result["score_O"]["f1"] == 1.0
+    assert result["eq_calls"] == 2
+
+    events = [json.loads(ln) for ln in ev_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert [e["event"] for e in events] == ["learned", "complete"]
+    assert events[0]["H_axioms"] == [str(axiom)]
+    assert events[-1]["H_size"] == 1 and "elapsed_seconds" in events[-1]

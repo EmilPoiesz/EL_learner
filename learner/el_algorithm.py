@@ -968,7 +968,8 @@ def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputat
                          max_failed_eqs: int = 0, reuse_counterexamples: bool = False,
                          saturation: str = "paper", repair: bool = False,
                          repair_majority: bool = False, repair_at_once: bool = False,
-                         refuted_per_repair: bool = False, repair_until_confirmed: bool = False) -> set[GCI]:
+                         refuted_per_repair: bool = False, repair_until_confirmed: bool = False,
+                         on_round: Optional[Callable[[dict], None]] = None) -> set[GCI]:
     """
     Algorithm 1: Learn an EL terminology from an equivalence oracle.
 
@@ -1067,13 +1068,26 @@ def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputat
     H: set[GCI] = set()
     try:
         _learn(oracle, H, max_iterations, precomputation, max_failed_eqs, reuse_counterexamples, saturation,
-               repair, repair_majority, repair_at_once, refuted_per_repair, repair_until_confirmed)
+               repair, repair_majority, repair_at_once, refuted_per_repair, repair_until_confirmed, on_round)
     except OracleError as exc:
         logger.warning(
             "Stopping: the oracle could not give a usable answer (%s). "
             "Returning the %d GCI(s) learned so far; H may not be equivalent to O.",
             exc, len(H),
         )
+        if on_round is not None:
+            minimised = sorted(str(g) for g in _minimise(H))
+            on_round({
+                "eq": oracle.eq_count,
+                "event": "stopped",
+                "reason": str(exc),
+                "counterexample": None,
+                "added": None,
+                "H_size": len(minimised),
+                "H_axioms": minimised,
+                "mq_count": oracle.mq_count,
+                "eq_count": oracle.eq_count,
+            })
     finally:
         oracle.__dict__.pop("repair_now", None)     # the hook belongs to this learning run
     return _minimise(H)
@@ -1082,7 +1096,8 @@ def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputat
 def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: bool = True,
            max_failed_eqs: int = 0, reuse_counterexamples: bool = False, saturation: str = "paper",
            repair: bool = False, repair_majority: bool = False, repair_at_once: bool = False,
-           refuted_per_repair: bool = False, repair_until_confirmed: bool = False) -> None:
+           refuted_per_repair: bool = False, repair_until_confirmed: bool = False,
+           on_round: Optional[Callable[[dict], None]] = None) -> None:
     """Phase 1 and the refinement loop of ``learn_el_terminology``, adding to *H*
     in place, so that what was learned survives an ``OracleError``."""
 
@@ -1129,6 +1144,26 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
     pending: Optional[GCI] = None
     iteration = 0    # EQs asked so far; reused rounds don't count
     repaired: list[GCI] = []   # with repair: confirmed proposals H misses after a repair
+
+    def _emit(event: str, cex: Optional[GCI] = None, added: Optional[GCI] = None,
+              reason: Optional[str] = None) -> None:
+        if on_round is None:
+            return
+        minimised = sorted(str(g) for g in _minimise(H))
+        rec = {
+            "eq": iteration,
+            "event": event,
+            "counterexample": str(cex) if cex is not None else None,
+            "added": str(added) if added is not None else None,
+            "H_size": len(minimised),
+            "H_axioms": minimised,
+            "mq_count": oracle.mq_count,
+            "eq_count": oracle.eq_count,
+        }
+        if reason is not None:
+            rec["reason"] = reason
+        on_round(rec)
+
     if repair and repair_at_once:
         # Called by the oracle during an EQ (the EQ about to be asked is iteration + 1).
         oracle.repair_now = lambda: _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority,
@@ -1155,6 +1190,7 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
                     "H may not yet be equivalent to O.",
                     max_iterations,
                 )
+                _emit("max_iterations")
                 break
             # Line 3: Ask the oracle for a positive counterexample
             try:
@@ -1166,6 +1202,7 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
                 failed_eqs = 0
                 unproductive_counterexample = None
                 if not repaired:
+                    _emit("repaired")
                     continue                       # nothing to learn: the next EQ shows the repaired H
                 # The repair confirmed the proposal and H now misses it: it is this EQ's
                 # counterexample, learned in this round (it used to wait in the queue for a
@@ -1182,6 +1219,7 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
                     unproductive_counterexample = None
                     iteration += 1
                     failed_eqs = 0
+                    _emit("repaired")
                     continue
                 failed_eqs += 1
                 iteration += 1
@@ -1189,6 +1227,7 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
                     raise
                 logger.warning("EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a "
                                "row, asking again.", iteration, exc, failed_eqs, max_failed_eqs)
+                _emit("failed_eq", reason=str(exc))
                 continue
             else:
                 failed_eqs = 0
@@ -1199,11 +1238,13 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
                     if counterexample is None:
                         # "H is complete" was about the H before the repair: go on.
                         iteration += 1
+                        _emit("repaired")
                         continue
 
                 if counterexample is None:
                     # oracle says H ≡ O  →  we are done
                     logger.info("Oracle confirmed H ≡ O after %d iteration(s).", iteration)
+                    _emit("complete")
                     break
                 iteration += 1
 
@@ -1367,6 +1408,7 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
             H.add(alpha)
             oracle.on_H_add(alpha)
         logger.info("  |H| = %d", len(H))
+        _emit("learned", cex=counterexample, added=alpha)
 
         # Not in the paper: the counterexample may hold more than α (e.g. α came
         # from a zoom into a subtree).  While H misses it, it is still a positive
