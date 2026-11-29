@@ -1031,8 +1031,14 @@ class LLMOracle(Oracle):
             # Dropping a name only generalises, so equivalence is "H entails new ⊑ old".
             lhs = desaturate(gci.lhs, lambda c, old=gci.lhs: self._h_reasoner(GCI(c, old)))
             rhs = desaturate(rhs, lambda c, old=rhs: self._h_reasoner(GCI(c, old)))
+        refuted = self.__dict__.get("refuted", ())
         for conjunct in rhs_conjuncts(rhs):
             part = GCI(lhs, conjunct)
+            # Re-check refuted after H-desaturation (code review #3): a raw GCI like
+            # A ⊓ B ⊑ ∃r.C can pass Oracle.MQ's structural check and then desaturate to
+            # the exact refuted statement A ⊑ ∃r.C.
+            if any(gci_implies(part, n) for n in refuted):
+                return False
             text = upstream_gci_text(part)
             if nl:
                 text = upstream_natural_language(text)

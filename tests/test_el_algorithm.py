@@ -1550,3 +1550,50 @@ def test_70_repair_until_confirmed(until_confirmed):
     assert ("Bird ⊑ Backbone" in ev["refuted"]) is until_confirmed
     assert _entails(H, GCI(_BIRD, _BACKBONE)) is not until_confirmed
     assert ev.get("alpha_rounds", 0) == (1 if until_confirmed else 0)
+
+
+def test_71_hierarchy_saturation_matches_paper_in_fillers():
+    # Code review #4 (Option B): inside ∃r fillers, hierarchy saturation keeps
+    # alphabetical order so it learns the exact same GCI as "paper" when H is sound.
+    from learner.el_algorithm import saturate_concept_rhs, subsumed_without_axioms
+
+    at = lambda *n: ELConcept(frozenset(n), frozenset())
+
+    def hnorm(c):
+        atoms = set(c.atoms) | ({"Z"} if "A" in c.atoms else set())
+        return ELConcept(frozenset(atoms), frozenset((r, hnorm(f)) for r, f in c.existentials))
+
+    H_MQ = lambda g: subsumed_without_axioms(hnorm(g.lhs), g.rhs)
+
+    def complete(c):
+        atoms = set(c.atoms)
+        exs = set((r, complete(f)) for r, f in c.existentials)
+        if "A" in atoms:
+            atoms.add("Z")
+        if "X" in atoms:
+            exs |= {("r", at("A", "Z")), ("r", at("B", "Z"))}
+        return ELConcept(frozenset(atoms), frozenset(exs))
+
+    MQ = lambda g: subsumed_without_axioms(complete(g.lhs), g.rhs)
+    sig = {"A", "B", "X", "Z"}
+    lhs = at("X")
+    rhs = ELConcept(frozenset(), frozenset({("r", ELConcept())}))
+    assert saturate_concept_rhs(rhs, sig, MQ, lhs) == saturate_concept_rhs(rhs, sig, MQ, lhs, H_MQ=H_MQ)
+
+
+def test_72_repair_keeps_later_proposals_after_h_weakened():
+    # Code review #13: when several proposals follow from H in one _repair_followed call
+    # and the first repair weakens H so it no longer entails the second, the second is
+    # still checked with direct_MQ, queued if confirmed, and logged in repair_log.
+    from learner.el_algorithm import EXIT_CONFIRMED, _repair_followed
+
+    O = {GCI(_BIRD, _lays("Egg", "Shell"))}
+    H = {GCI(_BIRD, _lays("Animal", "Egg", "Shell"))}
+    o = _BeliefOracle(O, set(H), {"Animal", "Bird", "Egg", "Shell"})
+    a1, a2 = GCI(_BIRD, _lays("Egg")), GCI(_BIRD, _lays("Shell"))
+    o.followed_from_H = [a1, a2]
+    queue = []
+    assert _repair_followed(o, H, lambda g: _entails(H, g), 1, queue)
+    assert queue == [a1, a2]
+    assert [e["proposal"] for e in o.repair_log] == [str(a1), str(a2)]
+    assert o.repair_log[1]["queued"] is True and o.repair_log[1]["exit"] == EXIT_CONFIRMED

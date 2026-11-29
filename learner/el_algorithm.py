@@ -368,17 +368,21 @@ def saturate_concept_rhs(
     * a candidate is also answered False without an MQ when H entails that it is
       at least as specific as a rejected RHS (H ⊨ R′ ⊑ R): a no to ∃lays.(Egg ⊓
       Animal) then rules out every name H puts below Animal;
-    * the names are tried general first: ordered by how many other names H puts
-      above them (``_order``, computed once per top-level call), so that a no to
-      a general name rules out its subclasses before they are asked.
+    * at the root node (where conjunction is order-independent), the names are tried
+      general first: ordered by how many other names H puts above them, so that a no
+      to a general name rules out its subclasses before they are asked.  Inside ∃r
+      filler nodes, alphabetical order is kept (code review #4: filler saturation can
+      depend on name order when a role has multiple incomparable fillers), so
+      ``"hierarchy"`` always learns the same GCI as ``"paper"`` whenever H is sound.
     """
-    rejected: list[ELConcept] = [] if _rejected is None else _rejected
-    if H_MQ is not None and _order is None:
+    is_root = _rejected is None
+    rejected: list[ELConcept] = [] if is_root else _rejected
+    if is_root and H_MQ is not None and _order is None:
         def above(name: str) -> int:
             return sum(1 for other in signature if other != name and H_MQ(GCI(
                 ELConcept(atoms=frozenset({name})), ELConcept(atoms=frozenset({other})))))
         _order = sorted(signature, key=lambda n: (above(n), n))
-    names = _order if _order is not None else sorted(signature)
+    names = _order if (is_root and _order is not None) else sorted(signature)
 
     def holds(rhs: ELConcept) -> bool:
         """MQ lhs ⊑ rhs, or False without asking when rhs is at least as specific
@@ -419,7 +423,7 @@ def saturate_concept_rhs(
             )
             # Recursively saturate the filler concept; the rebuild function ensures that the MQ check is always against the full RHS with the updated filler.
             saturated_filler = saturate_concept_rhs(filler, signature, MQ, lhs, filler_rebuild,
-                                                    rejected, H_MQ, _order)
+                                                    rejected, H_MQ)
             new_existentials.add((role, saturated_filler))
 
             if saturated_filler != filler:
@@ -1643,7 +1647,25 @@ def _repair_one(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], eq: in
     Its exit (``EXIT_*``) goes into the event and ``oracle.repair_exit``."""
     changed = False
     if not H_MQ(alpha):
-        return False                  # an earlier repair already weakened what implied it
+        # An earlier proposal's repair in this call already weakened H so it no longer
+        # implies alpha: still check alpha with direct_MQ, queue if confirmed, and log it
+        # (code review #13).
+        event = {"eq": eq, "proposal": str(alpha), "culprits": [], "refuted": [], "weakened": []}
+        with step("repair"):
+            if alpha in queue:
+                exit_ = EXIT_CONFIRMED
+                event["outcome"] = "H already weakened; already queued"
+            elif oracle.direct_MQ(alpha):
+                queue.append(alpha)
+                event["queued"] = True
+                exit_ = EXIT_CONFIRMED
+                event["outcome"] = "H already weakened; confirmed and queued"
+            else:
+                exit_ = EXIT_DENIED
+                event["outcome"] = "H already weakened; denied"
+        event["exit"] = oracle.__dict__["repair_exit"] = exit_
+        _repair_log(oracle, event)
+        return False
     event = {"eq": eq, "proposal": str(alpha), "culprits": [], "refuted": [], "weakened": []}
     if oracle.H_entails_in(set(), alpha, H):
         # True of anything (e.g. ⊤ on the right): it points at no axiom of H, and

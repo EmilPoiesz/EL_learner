@@ -1230,3 +1230,28 @@ def test_69_vllm_backend_and_cache_isolation(tmp_path, monkeypatch):
     # Invalid backend raises ValueError
     with pytest.raises(ValueError, match="backend must be one of"):
         LLMOracle("stub", {"A"}, lambda g: False, backend="invalid")
+
+
+def test_70_refuted_checked_after_desaturation(tmp_path):
+    # Code review #3: H = {A ⊑ B}, refuted = [A ⊑ ∃r.C]. MQ(A ⊓ B ⊑ ∃r.C) passes
+    # Oracle.MQ's structural check, then _paper_MQ desaturates A ⊓ B to A and must
+    # still block the refuted statement without hitting the cached "True".
+    from learner.el_algorithm import subsumed_without_axioms
+
+    def hnorm(c):
+        atoms = set(c.atoms) | ({"B"} if "A" in c.atoms else set())
+        return ELConcept(frozenset(atoms), frozenset((r, hnorm(f)) for r, f in c.existentials))
+
+    o = _oracle(tmp_path, ["True", "True"])
+    o._prompt_style = "paper-advanced"
+    o._sig = {"A", "B", "C"}
+    o._roles = {"r"}
+    o._h_reasoner = lambda g: subsumed_without_axioms(hnorm(g.lhs), g.rhs)
+    refuted_gci = GCI(ELConcept({"A"}), ELConcept(existentials={("r", ELConcept({"C"}))}))
+    assert o.MQ(refuted_gci) is True
+    calls = o._pipe.calls
+    o.refuted = [refuted_gci]
+    q = GCI(ELConcept({"A", "B"}), ELConcept(existentials={("r", ELConcept({"C"}))}))
+    assert o.MQ(q) is False
+    assert o._check_counterexample(q) is False
+    assert o._pipe.calls == calls
