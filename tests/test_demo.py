@@ -125,3 +125,53 @@ def test_5_result_json_and_events_jsonl(tmp_path):
     assert [e["event"] for e in events] == ["learned", "complete"]
     assert events[0]["H_axioms"] == [str(axiom)]
     assert events[-1]["H_size"] == 1 and "elapsed_seconds" in events[-1]
+
+
+def test_6_in_run_reference_scoring_and_proposals(tmp_path):
+    import json
+    from utils.owl_parser import save_ontology
+    from learner.el_algorithm import Oracle
+
+    ab, bc = GCI(A, B), GCI(B, C)
+    ref_path = tmp_path / "ref.owl"
+    firm_path = tmp_path / "firm.owl"
+    rev_path = tmp_path / "reviewed.json"
+    save_ontology({ab, bc}, str(ref_path))
+    save_ontology({ab}, str(firm_path))
+    rev_path.write_text(json.dumps([str(bc)]), encoding="utf-8")
+
+    class MiniOracle(Oracle):
+        def __init__(self):
+            super().__init__()
+            self.axioms = {ab}
+            self.eq_proposals = [{"eq": 1, "attempt": 1, "gci": str(ab), "decision": "accepted", "true": True}]
+
+        @property
+        def signature(self):
+            return {"A", "B", "C"}
+
+        def _MQ(self, gci):
+            return gci == ab or gci.lhs == gci.rhs
+
+        def _EQ(self, H):
+            return None if ab in H else ab
+
+        def make_H_MQ(self, H):
+            return lambda gci: gci.lhs == gci.rhs or (ab in H and gci.rhs == B and "A" in gci.lhs.atoms)
+
+        def on_H_add(self, gci):
+            pass
+
+    res_path = tmp_path / "run.result.json"
+    demo._run_and_report(
+        MiniOracle(), verbose=False, precomputation=False,
+        result_json=str(res_path),
+        score_reference=str(ref_path), score_firm=str(firm_path),
+        reviewed_statements_path=str(rev_path),
+    )
+    doc = json.loads(res_path.read_text(encoding="utf-8"))
+    assert "score_reviewed" in doc
+    sr = doc["score_reviewed"]
+    assert sr["f1"] == 1.0 and sr["excluded"] > 0 and sr["unreviewed"] == []
+    assert len(sr["reference_hash"]) == 16
+    assert doc["eq_proposals"] == [{"eq": 1, "attempt": 1, "gci": str(ab), "decision": "accepted", "true": True}]

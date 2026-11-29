@@ -384,6 +384,7 @@ class LLMOracle(Oracle):
     _mq_as_check = False          # mq_asked_as == "check"
     _truth: Callable[[GCI], bool] | None = None   # labels proposals for the log only
     eq_outcomes: Counter | None = None            # what each counterexample attempt came to
+    eq_proposals: list[dict] | None = None        # per-proposal records (eq, attempt, gci, decision, true)
     query_stats: dict | None = None               # per (step, query kind), see _record
 
     def __init__(
@@ -422,6 +423,7 @@ class LLMOracle(Oracle):
         self._eq = eq_settings
         self._truth = truth
         self.eq_outcomes = Counter()
+        self.eq_proposals = []
         self._eq_language = (eq_settings.language if eq_settings.language != "style"
                              else "nl" if prompt_style in PAPER_NL_STYLES else "manchester")
         self._rejected: tuple[str, ...] = ()   # with memory: the check's rejections so far
@@ -1180,7 +1182,7 @@ class LLMOracle(Oracle):
                     self._eq_log(f"attempt {attempt}: repair exit: {exit_}; the attempts go on")
                 continue
             if self._check_counterexample(counterexample):
-                truth = self._label(counterexample, "accepted")
+                truth = self._label(counterexample, "accepted", attempt=attempt)
                 self._eq_log(f"attempt {attempt}: counterexample {counterexample}{truth}")
                 self._failed, self._failed_eqs = (), 0
                 if masked:
@@ -1195,7 +1197,7 @@ class LLMOracle(Oracle):
             if settings.memory and render(counterexample) not in self._rejected:
                 self._rejected += (render(counterexample),)
             # Not "label": that names this EQ's model calls in the log and the stats.
-            truth = self._label(counterexample, "rejected")
+            truth = self._label(counterexample, "rejected", attempt=attempt)
             self._eq_log(f"attempt {attempt}: {counterexample} rejected by the model's own MQ{truth}")
         self._eq_log(f"no usable counterexample in {settings.attempts} attempts")
         self._failed += tuple(r for r in dict.fromkeys(carry) if r not in self._failed)
@@ -1237,7 +1239,7 @@ class LLMOracle(Oracle):
             self.eq_outcomes = Counter()
         self.eq_outcomes[kind] += 1
 
-    def _label(self, gci: GCI, decision: str) -> str:
+    def _label(self, gci: GCI, decision: str, attempt: int | None = None) -> str:
         """Count a checked proposal as accepted or rejected, and, with ``truth``, as true
         or false in O; the log's " [true in O]" / " [false in O]".  Called after the
         decision, which it does not touch."""
@@ -1246,6 +1248,12 @@ class LLMOracle(Oracle):
             return ""
         true = bool(self._truth(gci))
         self._outcome(f"{'true' if true else 'false'} {decision}")
+        if self.eq_proposals is None:
+            self.eq_proposals = []
+        rec = {"eq": self.eq_count, "gci": str(gci), "decision": decision, "true": true}
+        if attempt is not None:
+            rec["attempt"] = attempt
+        self.eq_proposals.append(rec)
         return " [true in O]" if true else " [false in O]"
 
     def _eq_log(self, outcome: str) -> None:

@@ -93,3 +93,27 @@ def test_5_eq_covers_axioms_outside_el():
         h = O.make_H_MQ(H)
         score = score_ontology(O._MQ, h, info.classes, info.roles, info.top)
     assert (score.fn, score.fp) == (0, 0)
+
+
+def test_6_exclude_and_reference_fingerprint(tmp_path):
+    from learner.evaluation import reference_fingerprint
+    A, B = ELConcept({"A"}), ELConcept({"B"})
+    ab = GCI(A, B)
+    ba = GCI(B, A)
+    s_full = score_ontology(lambda g: g == ab, lambda g: False, ["A", "B"], [])
+    assert (s_full.total, s_full.fn, s_full.tn) == (2, 1, 1)
+    s_excl = score_ontology(lambda g: g == ab, lambda g: False, ["A", "B"], [], exclude={ab})
+    assert (s_excl.total, s_excl.fn, s_excl.tn) == (1, 0, 1)
+    assert ba not in {ab}
+
+    f1 = tmp_path / "ref.owl"
+    f2 = tmp_path / "firm.owl"
+    f1.write_text("ref-v1")
+    f2.write_text("firm-v1")
+    h1 = reference_fingerprint(str(f1), str(f2), {"A ⊑ B"})
+    h2 = reference_fingerprint(str(f1), str(f2), {"A ⊑ B"})
+    assert h1 == h2 and len(h1) == 16
+    f1.write_text("ref-v2")
+    assert reference_fingerprint(str(f1), str(f2), {"A ⊑ B"}) != h1
+    f1.write_text("ref-v1")
+    assert reference_fingerprint(str(f1), str(f2), {"A ⊑ B", "B ⊑ A"}) != h1

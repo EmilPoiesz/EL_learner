@@ -81,6 +81,71 @@ def _write_json_atomic(path: str, payload: dict) -> None:
     os.replace(tmp, path)
 
 
+def _score_against_reference(
+    H: set[GCI],
+    H_MQ: Callable[[GCI], bool],
+    O_MQ: Callable[[GCI], bool],
+    reference_path: str,
+    firm_path: str | None = None,
+    reviewed_statements_path: str | None = None,
+) -> dict:
+    """Score *H* against a secondary reference ontology (e.g. a human-reviewed reference),
+    optionally excluding consequences that depend on debatable axioms absent from *firm_path*,
+    and listing extra conjuncts not yet in *reviewed_statements_path*."""
+    from learner.evaluation import all_statements, reference_fingerprint, score_ontology
+    from learner.hypothesis_reasoner import HypothesisReasoner
+    from learner.upstream import rhs_conjuncts
+    from utils.java_utils import build_classpath
+
+    root = os.path.dirname(os.path.abspath(__file__))
+    resolve = lambda p: p if os.path.isabs(p) else os.path.join(root, p)
+    ref_abs = resolve(reference_path)
+    firm_abs = resolve(firm_path) if firm_path else None
+
+    reviewed: set[str] = set()
+    if reviewed_statements_path:
+        rev_abs = resolve(reviewed_statements_path)
+        if os.path.isfile(rev_abs):
+            with open(rev_abs, encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                reviewed = {str(x) for x in data}
+
+    cp = build_classpath(os.path.join(root, "java"))
+    excluded: set[GCI] = set()
+    with HypothesisReasoner(cp) as R:
+        ref_info = R.load_ontology(ref_abs)
+        if firm_abs:
+            with HypothesisReasoner(cp) as F:
+                F.load_ontology(firm_abs)
+                excluded = {
+                    g for g in all_statements(ref_info.classes, ref_info.roles, ref_info.top)
+                    if R.entails(g) and not F.entails(g)
+                }
+        score = score_ontology(R.entails, H_MQ, ref_info.classes, ref_info.roles, ref_info.top, exclude=excluded)
+
+    extra_conj = {GCI(g.lhs, c) for g in H for c in rhs_conjuncts(g.rhs) if not O_MQ(GCI(g.lhs, c))}
+    unreviewed = sorted(str(g) for g in extra_conj if str(g) not in reviewed)
+    ref_hash = reference_fingerprint(ref_abs, firm_abs, reviewed if reviewed_statements_path else None)
+    return {
+        "reference": reference_path,
+        "firm": firm_path,
+        "reference_hash": ref_hash,
+        "total": score.total,
+        "excluded": len(excluded),
+        "entailed_by_ref": score.tp + score.fn,
+        "tp": score.tp,
+        "fn": score.fn,
+        "fp": score.fp,
+        "tn": score.tn,
+        "accuracy": round(score.accuracy, 6),
+        "recall": round(score.recall, 6),
+        "precision": round(score.precision, 6),
+        "f1": round(score.f1, 6),
+        "unreviewed": unreviewed,
+    }
+
+
 def _make_events_writer(path: str, start: float) -> Callable[[dict], None]:
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
@@ -134,6 +199,9 @@ def _run_reasoner_demo(
     result_json: str | None = None,
     events_jsonl: str | None = None,
     run_meta: dict | None = None,
+    score_reference: str | None = None,
+    score_firm: str | None = None,
+    reviewed_statements_path: str | None = None,
 ) -> bool:
     from learner.reasoner_oracle import ReasonerOracle
 
@@ -164,7 +232,9 @@ def _run_reasoner_demo(
                             output=output, info=oracle.info, max_eqs=max_eqs,
                             precomputation=precomputation, max_failed_eqs=max_failed_eqs,
                             reuse_counterexamples=reuse_counterexamples, saturation=saturation,
-                            result_json=result_json, events_jsonl=events_jsonl, run_meta=run_meta)
+                            result_json=result_json, events_jsonl=events_jsonl, run_meta=run_meta,
+                            score_reference=score_reference, score_firm=score_firm,
+                            reviewed_statements_path=reviewed_statements_path)
     except Exception as exc:
         print(f"\n  ✗  Failed: {exc}")
         if result_json:
@@ -228,7 +298,9 @@ def _run_and_report(oracle: Oracle, verbose: bool, output: str | None = None, ju
                     repair_at_once: bool = False, refuted_per_repair: bool = False,
                     repair_until_confirmed: bool = False,
                     result_json: str | None = None, events_jsonl: str | None = None,
-                    run_meta: dict | None = None) -> None:
+                    run_meta: dict | None = None,
+                    score_reference: str | None = None, score_firm: str | None = None,
+                    reviewed_statements_path: str | None = None) -> None:
     """Run the learner and print a comparison report against oracle.axioms.
     ``info``: the ontology as the OWL API reads it, whose classes (with owl:Thing
     when the file mentions it) and roles the paper metric is computed over.
@@ -357,6 +429,19 @@ def _run_and_report(oracle: Oracle, verbose: bool, output: str | None = None, ju
     print(f"    accuracy {score.accuracy:.3f}  recall {score.recall:.3f}  "
           f"precision {score.precision:.3f}  F1 {score.f1:.3f}")
 
+    ref_score = None
+    if score_reference:
+        ref_score = _score_against_reference(
+            H, H_MQ, O_MQ, score_reference, score_firm, reviewed_statements_path,
+        )
+        firm_note = f", firm {score_firm}, excluded {ref_score['excluded']}" if score_firm else ""
+        print(f"\n  Reference score ({score_reference}{firm_note}):")
+        print(f"    TP {ref_score['tp']}  FN {ref_score['fn']}  FP {ref_score['fp']}  TN {ref_score['tn']}")
+        # Keep F1 before accuracy/precision/recall so legacy end-of-line F1_LINE regexes still match score_O.
+        print(f"    reviewed F1 {ref_score['f1']:.3f}  precision {ref_score['precision']:.3f}  "
+              f"recall {ref_score['recall']:.3f}  accuracy {ref_score['accuracy']:.3f}  "
+              f"(unreviewed {len(ref_score['unreviewed'])})")
+
     if output:
         from utils.owl_parser import save_ontology
         save_ontology(H, output)
@@ -374,6 +459,7 @@ def _run_and_report(oracle: Oracle, verbose: bool, output: str | None = None, ju
              list(dict.fromkeys(r for ev in repairs for r in ev["refuted"])))
             if repairs else []
         )
+        proposals = getattr(getattr(oracle, "inner", oracle), "eq_proposals", None)
         sorted_H = sorted(H, key=str)
         payload = {
             "schema_version": 1,
@@ -408,7 +494,9 @@ def _run_and_report(oracle: Oracle, verbose: bool, output: str | None = None, ju
                 "precision": round(score.precision, 6),
                 "f1": round(score.f1, 6),
             },
+            **({"score_reviewed": ref_score} if ref_score is not None else {}),
             "eq_outcomes": dict(outcomes) if outcomes else {},
+            **({"eq_proposals": list(proposals)} if proposals is not None else {}),
             "repairs": {
                 "count": len(repairs) if repairs else 0,
                 "refuted": refuted_list,
@@ -455,6 +543,9 @@ def _run_grounded_llm_demo(
     result_json: str | None = None,
     events_jsonl: str | None = None,
     run_meta: dict | None = None,
+    score_reference: str | None = None,
+    score_firm: str | None = None,
+    reviewed_statements_path: str | None = None,
 ) -> bool:
     """
     LLM oracle over an ontology file, scored against it.  ``include_axioms``:
@@ -548,7 +639,9 @@ def _run_grounded_llm_demo(
                                 saturation=saturation, repair=repair, repair_majority=repair_majority,
                                 repair_at_once=repair_at_once, refuted_per_repair=refuted_per_repair,
                                 repair_until_confirmed=repair_until_confirmed,
-                                result_json=result_json, events_jsonl=events_jsonl, run_meta=run_meta)
+                                result_json=result_json, events_jsonl=events_jsonl, run_meta=run_meta,
+                                score_reference=score_reference, score_firm=score_firm,
+                                reviewed_statements_path=reviewed_statements_path)
     except Exception as exc:
         print(f"\n  ✗  Failed: {exc}")
         if result_json:
@@ -865,6 +958,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--events-jsonl", default=None, metavar="FILE",
         help="Flush one structured JSON event line per EQ round (including minimised H) to FILE.",
     )
+    parser.add_argument(
+        "--score-reference", default=None, metavar="FILE",
+        help="Optional secondary reference ontology (.owl/.ttl) to score learned H against in-run.",
+    )
+    parser.add_argument(
+        "--score-firm", default=None, metavar="FILE",
+        help="Optional firm subset of --score-reference; statements entailed by reference but not "
+             "firm are excluded from the reference score as debatable.",
+    )
+    parser.add_argument(
+        "--reviewed-statements", default=None, metavar="FILE",
+        help="Optional JSON list of already-reviewed DL statements (used with --score-reference "
+             "to report unreviewed extra statements).",
+    )
     return parser
 
 
@@ -951,6 +1058,9 @@ if __name__ == "__main__":
             result_json=args.result_json,
             events_jsonl=args.events_jsonl,
             run_meta=run_meta,
+            score_reference=args.score_reference,
+            score_firm=args.score_firm,
+            reviewed_statements_path=args.reviewed_statements,
         )
     elif args.oracle in ("axioms", "signature"):
         if not args.model:
@@ -1012,6 +1122,9 @@ if __name__ == "__main__":
             result_json=args.result_json,
             events_jsonl=args.events_jsonl,
             run_meta=run_meta,
+            score_reference=args.score_reference,
+            score_firm=args.score_firm,
+            reviewed_statements_path=args.reviewed_statements,
         )
 
     # Non-zero on failure, so scripts and batch jobs see it.

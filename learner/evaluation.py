@@ -26,6 +26,7 @@ for generations.owl too (7000 statements, 1159 entailed).
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from itertools import combinations
 from typing import Callable, Iterable, Iterator
 
@@ -90,10 +91,15 @@ def score_ontology(
     classes: Iterable[str],
     roles: Iterable[str],
     top: bool = False,
+    exclude: Callable[[GCI], bool] | set[GCI] | None = None,
 ) -> OntologyScore:
-    """Compare H with O on every statement of ``all_statements``."""
+    """Compare H with O on every statement of ``all_statements``, optionally skipping
+    statements matched by *exclude* (a set of GCIs or a predicate)."""
     score = OntologyScore()
+    skip = (exclude.__contains__ if isinstance(exclude, (set, frozenset)) else exclude)
     for gci in all_statements(classes, roles, top):
+        if skip is not None and skip(gci):
+            continue
         o, h = O_entails(gci), H_entails(gci)
         if o and h:
             score.tp += 1
@@ -104,3 +110,26 @@ def score_ontology(
         else:
             score.tn += 1
     return score
+
+
+def reference_fingerprint(
+    reference_path: str,
+    firm_path: str | None = None,
+    reviewed_statements: Iterable[str] | None = None,
+) -> str:
+    """Short SHA-256 fingerprint of a reference ontology, optional firm subset, and
+    optional set of reviewed statement strings — changes whenever any of them is updated."""
+    h = hashlib.sha256()
+    with open(reference_path, "rb") as f:
+        h.update(b"ref\0")
+        h.update(f.read())
+    if firm_path:
+        with open(firm_path, "rb") as f:
+            h.update(b"\0firm\0")
+            h.update(f.read())
+    if reviewed_statements is not None:
+        h.update(b"\0reviewed\0")
+        for s in sorted(set(reviewed_statements)):
+            h.update(s.encode("utf-8"))
+            h.update(b"\n")
+    return h.hexdigest()[:16]
