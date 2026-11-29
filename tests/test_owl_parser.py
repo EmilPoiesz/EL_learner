@@ -82,12 +82,12 @@ def test_4_declarations(tmp_path, ext):
 
 
 @pytest.mark.parametrize("ext", FORMATS)
-def test_5_owl_api_entails_saved_gcis(tmp_path, reasoner_name, ext):
+def test_5_owl_api_entails_saved_gcis(tmp_path, ext):
     from learner.hypothesis_reasoner import HypothesisReasoner
     from utils.java_utils import build_classpath
     path = str(tmp_path / f"h.{ext}")
     save_ontology(H, path)
-    h = HypothesisReasoner(build_classpath(os.path.join(_ROOT, "java")), reasoner=reasoner_name)
+    h = HypothesisReasoner(build_classpath(os.path.join(_ROOT, "java")))
     try:
         info = h.load_ontology(path)
         assert info.roles == {"eats", "has", "on", "partOf"}
@@ -122,7 +122,7 @@ a:Animal a owl:Class .
 """
 
 
-def test_7_local_name_clash(tmp_path, reasoner_name):
+def test_7_local_name_clash(tmp_path):
     from py4j.protocol import Py4JJavaError
     from learner.hypothesis_reasoner import HypothesisReasoner
     from utils.java_utils import build_classpath
@@ -130,7 +130,7 @@ def test_7_local_name_clash(tmp_path, reasoner_name):
     path.write_text(_CLASH)
     with pytest.raises(ValueError, match="share a local name.*Cat"):
         extract_ontology(str(path))
-    h = HypothesisReasoner(build_classpath(os.path.join(_ROOT, "java")), reasoner=reasoner_name)
+    h = HypothesisReasoner(build_classpath(os.path.join(_ROOT, "java")))
     try:
         with pytest.raises(Py4JJavaError, match="share a local name"):
             h.load_ontology(str(path))

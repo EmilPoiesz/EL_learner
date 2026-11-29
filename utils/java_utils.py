@@ -84,8 +84,7 @@ def find_owlapi_jar() -> str:
     Locate the jar that provides the OWL API 3 classes OWLGateway compiles against.
 
     owlready2 bundles OWL API 3 inside its HermiT.jar, so this jar is required
-    for every reasoner (ELK 0.4.2 ships without its own OWL API).  It also
-    provides the HermiT reasoner, used when ``reasoner="hermit"``.
+    for ELK 0.4.2 (which ships without its own OWL API).
     """
     jar = os.path.join(os.path.dirname(owlready2.__file__), "hermit", "HermiT.jar")
     if not os.path.exists(jar):

@@ -69,10 +69,7 @@ jobs:
         shell: bash
 
       - name: Run tests with coverage
-        # Both reasoners, as locally; the second run adds to the first one's coverage.
-        run: |
-          pytest --cov=learner --cov=utils --cov-report=xml
-          pytest --cov=learner --cov=utils --cov-append --cov-report=xml --reasoner=hermit
+        run: pytest --cov=learner --cov=utils --cov-report=xml
         shell: bash
 
       - name: Upload coverage to Codecov

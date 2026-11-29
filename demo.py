@@ -3,9 +3,8 @@ demo.py — EL learner demo, supporting both oracle backends.
 
 Usage
 -----
-  # ReasonerOracle (default)
+  # ReasonerOracle (default, ELK)
   python demo.py
-  python demo.py --reasoner hermit
   python demo.py --ontology ontologies/medical.ttl
   python demo.py -v
 
@@ -121,7 +120,6 @@ def _with_eq(oracle: Oracle, eq: str, epsilon: float, delta: float, seed: int | 
 
 def _run_reasoner_demo(
     ontology: str,
-    reasoner: str,
     verbose: bool,
     output: str | None = None,
     seed: int | None = 0,
@@ -144,7 +142,7 @@ def _run_reasoner_demo(
 
     _section("EL Learner — ReasonerOracle")
     print(f"\n  Ontology : {ontology}")
-    print(f"  Reasoner : {reasoner}")
+    print("  Reasoner : elk")
     if reuse_counterexamples:
         print("  Reuse    : a counterexample H still misses is processed again before the next EQ")
     if saturation != "paper":
@@ -154,7 +152,6 @@ def _run_reasoner_demo(
         with ReasonerOracle(
             path=ontology_path,
             gateway_jar_dir=project_dir,
-            reasoner=reasoner,
             seed=seed,
             oracle_skills={
                 "saturate_left":    0.8,
@@ -509,14 +506,14 @@ def _run_grounded_llm_demo(
 
     classpath = build_classpath(gateway_jar_dir)
     print("\n  Starting ELK H-reasoner …")
-    h_reasoner = HypothesisReasoner(classpath, "elk")
+    h_reasoner = HypothesisReasoner(classpath)
     print("  H-reasoner ready.")
 
     print(f"\n  Loading model '{model}' …")
     try:
         # The judge reasons over the ontology file as the OWL API reads it, which is
         # also where the signature, the roles and the PAC budget's h come from.
-        with HypothesisReasoner(classpath, "elk") as judge:
+        with HypothesisReasoner(classpath) as judge:
             info = judge.load_ontology(ontology_path)
             with LLMOracle(
                 model_name_or_path=model,
@@ -797,10 +794,6 @@ def build_parser() -> argparse.ArgumentParser:
     # --- ReasonerOracle options ---
     reasoner_grp = parser.add_argument_group("ReasonerOracle options")
     reasoner_grp.add_argument(
-        "--reasoner", choices=["elk", "hermit"], default="elk",
-        help="DL reasoner (only used with --oracle reasoner).",
-    )
-    reasoner_grp.add_argument(
         "--seed", type=int, default=0,
         help="Seed for the oracle skills' random choices (--oracle reasoner) "
              "and for the PAC statement sequence (--eq pac).",
@@ -944,7 +937,6 @@ if __name__ == "__main__":
     if args.oracle == "reasoner":
         ok = _run_reasoner_demo(
             ontology=args.ontology,
-            reasoner=args.reasoner,
             verbose=args.verbose,
             output=args.output,
             seed=args.seed,

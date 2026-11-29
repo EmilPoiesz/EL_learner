@@ -11,8 +11,8 @@ Given a target OWL ontology expressed in the EL description logic fragment, the 
 - **Equivalence queries (EQ)** — "Is my current hypothesis equivalent to O?"
 
 The oracle answering these queries is pluggable. Two implementations are provided:
-- **`ReasonerOracle`** — backed by a DL reasoner (ELK or HermiT)
-- **`LLMOracle`** — backed by a local HuggingFace language model
+- **`ReasonerOracle`** — backed by the ELK DL reasoner
+- **`LLMOracle`** — backed by a local language model (vLLM or HuggingFace)
 
 The algorithm is described in:
 > Duarte et al., *ExactLearner: a Tool for Exact Learning of EL Ontologies*.
@@ -51,7 +51,7 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 ├── learner/
 │   ├── el_algorithm.py          # Core learning algorithm, EL concept data structures, Oracle ABC
 │   ├── hypothesis_reasoner.py   # HypothesisReasoner — shared H-entailment component
-│   ├── reasoner_oracle.py       # ReasonerOracle — O-oracle backed by OWL API + ELK/HermiT
+│   ├── reasoner_oracle.py       # ReasonerOracle — O-oracle backed by OWL API + ELK
 │   ├── llm_oracle.py            # LLMOracle — O-oracle backed by a local HuggingFace model; EQSettings
 │   ├── llm_prompts.py           # This project's prompts: system messages, MQ/EQ prompts, check variants
 │   ├── upstream.py              # The original ExactLearner-LLM: its system prompts, answer reading, AxiomSimplifier
@@ -71,7 +71,7 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 │   ├── OWLGateway.class         # Compiled gateway (generated, git-ignored)
 │   └── java_env.bash            # Helper script to recompile OWLGateway.java
 ├── tests/
-│   ├── conftest.py              # Pytest fixtures and --reasoner CLI option
+│   ├── conftest.py              # Pytest fixtures for the ELK reasoner oracles
 │   ├── test_el_algorithm.py     # Unit and integration tests
 │   ├── test_cache.py            # Unit tests for the LLMCache layer
 │   ├── test_llm_oracle.py       # LLMOracle prompts, answer parsing and caching, without a model
@@ -130,7 +130,7 @@ The learning algorithm interacts with the outside world exclusively through the 
 
 Two oracle implementations are provided:
 
-- **`ReasonerOracle`** (`reasoner_oracle.py`) — answers MQ and EQ using a DL reasoner (ELK or HermiT). The O-axioms are loaded once at construction; H-entailment is delegated to a `HypothesisReasoner`.
+- **`ReasonerOracle`** (`reasoner_oracle.py`) — answers MQ and EQ using the ELK DL reasoner. The O-axioms are loaded once at construction; H-entailment is delegated to a `HypothesisReasoner`.
 - **`LLMOracle`** (`llm_oracle.py`) — answers MQ and EQ by prompting a local HuggingFace language model using Manchester syntax. H-entailment is delegated to a `HypothesisReasoner`.
 
 ### Algorithm internals
@@ -155,7 +155,7 @@ The core of the learner is `learn_el_terminology` in `el_algorithm.py`.  When a 
 
 ### Java gateway (ReasonerOracle only)
 
-`ReasonerOracle` relies on Java reasoners (ELK and HermiT) which have no Python bindings. Communication happens via **py4j**, which runs a small Java process (`OWLGateway`) that listens on a local TCP port and exposes these methods to Python:
+`ReasonerOracle` relies on the ELK Java reasoner which has no Python bindings. Communication happens via **py4j**, which runs a small Java process (`OWLGateway`) that listens on a local TCP port and exposes these methods to Python:
 
 - `load_file(path)` — load an ontology file through the OWL API, replacing the ontology; `class_names()`, `role_names()`, `mentions_thing()` and `ontology_size()` then describe it
 - `add_gci(lhs, rhs)` — load an axiom into the reasoner
@@ -216,16 +216,9 @@ LLM_CACHE_ENABLED=0 python demo.py --oracle signature --model <hf-path>
 
 ---
 
-## Reasoners (ReasonerOracle)
+## Reasoner (ELK)
 
-Two reasoners are supported, selected via the `reasoner` parameter of `ReasonerOracle`:
-
-| Reasoner | Value | Notes |
-|---|---|---|
-| **ELK** | `"elk"` | Default. OWL 2 EL reasoner; fast and sound/complete for the EL profile. Requires the ELK jar (see Prerequisites). |
-| **HermiT** | `"hermit"` | Full OWL 2 DL reasoner; supports expressive axioms beyond EL but is slower. Bundled with `owlready2`, no extra download needed. |
-
-ELK is the default everywhere (`ReasonerOracle`, `HypothesisReasoner`, `demo.py`, `pytest`, and the `OWLGateway` entry point) because the learning algorithm targets the EL profile, so HermiT's extra expressivity is unnecessary. HermiT remains available as an alternative, e.g. to cross-check ELK's answers: pass `reasoner="hermit"`, `--reasoner hermit` to `demo.py`, or `--reasoner=hermit` to `pytest`. With `ReasonerOracle`, the choice applies to both the O-reasoner and the H-reasoner. The LLM demos always use ELK for the H-reasoner.
+`ReasonerOracle` and `HypothesisReasoner` use **ELK 0.4.2**, a fast OWL 2 EL reasoner that is sound and complete for the EL profile (see Prerequisites for the ELK jar).
 
 ### ELK jar lookup order
 
@@ -258,16 +251,6 @@ for gci in sorted(H, key=str):
     print(gci)
 ```
 
-To use HermiT instead of ELK:
-
-```python
-with ReasonerOracle(
-    path="ontologies/medical.ttl",
-    reasoner="hermit"
-) as oracle:
-    H = learn_el_terminology(oracle)
-```
-
 ### LLMOracle
 
 The `LLMOracle` uses a local HuggingFace model as the O-oracle. The model is loaded via `transformers.pipeline` and communicates through Manchester syntax prompts. H-entailment is still handled by `HypothesisReasoner` (Java/ELK).
@@ -280,7 +263,7 @@ from learner.llm_oracle import LLMOracle
 from learner.el_algorithm import learn_el_terminology
 
 gateway_jar_dir = "java"
-h_reasoner = HypothesisReasoner(build_classpath(gateway_jar_dir), "elk")
+h_reasoner = HypothesisReasoner(build_classpath(gateway_jar_dir))
 
 with LLMOracle(
         model_name_or_path="HuggingFaceTB/SmolLM2-1.7B-Instruct",
@@ -371,9 +354,8 @@ Pass `verbose=True` to `LLMOracle` (or `-v` with `demo.py`) to print every promp
 Both oracle backends are accessed through a single entry point. Use `--oracle` to select the backend.
 
 ```bash
-# ReasonerOracle (default)
+# ReasonerOracle (default, ELK)
 python demo.py                                     # ELK on ontologies/animals.owl
-python demo.py --reasoner hermit                   # HermiT instead of ELK
 python demo.py --seed 1                            # another seed for the oracle skills (default 0)
 python demo.py --ontology ontologies/medical.ttl   # explicit ontology path
 python demo.py -v                                  # verbose logging
@@ -415,8 +397,6 @@ A `CODECOV_TOKEN` repository secret is required for the Codecov upload step.
 ```bash
 pytest                          # ELK reasoner, compact output
 pytest -v                       # verbose output
-pytest --reasoner=hermit        # HermiT reasoner
-pytest --reasoner=hermit -v
 ```
 
 Tests cover all algorithm sub-routines (saturate, merge, decompose, normalise) as well as a full end-to-end integration run on `ontologies/test_minimal.ttl`. Tests that require a running gateway are skipped automatically if the Java process cannot start.

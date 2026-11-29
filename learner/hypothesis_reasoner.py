@@ -18,9 +18,9 @@ class HypothesisReasoner:
     H-entailment check (make_H_MQ / on_H_add).
     """
 
-    def __init__(self, classpath: str, reasoner: str = "elk"):
+    def __init__(self, classpath: str):
         self._java_proc = subprocess.Popen(
-            [find_java(), "-cp", classpath, "OWLGateway", "0", reasoner],  # "0" → OS assigns a free port
+            [find_java(), "-cp", classpath, "OWLGateway", "0"],  # "0" → OS assigns a free port
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
         port = start_gateway(self._java_proc)

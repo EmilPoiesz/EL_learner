@@ -10,8 +10,6 @@ isolation matters).
 Run with:
     pytest                          # ELK reasoner, compact output
     pytest -v                       # verbose output
-    pytest --reasoner=hermit        # HermiT reasoner
-    pytest --reasoner=hermit -v
 
 Tests 1, 2, 14, 17, 23, 35–37 require a live reasoner and are skipped
 automatically when the chosen reasoner cannot start.  All others always run.
@@ -188,10 +186,10 @@ def h_mq():
 
 
 @pytest.fixture
-def req(reasoner_oracle, reasoner_name):
-    """Skip the calling test if no reasoner is available."""
+def req(reasoner_oracle):
+    """Skip the calling test if the ELK reasoner is unavailable."""
     if reasoner_oracle is None:
-        pytest.skip(f"Reasoner {reasoner_name!r} unavailable")
+        pytest.skip("ELK reasoner unavailable")
     return reasoner_oracle
 
 

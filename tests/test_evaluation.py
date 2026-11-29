@@ -40,10 +40,10 @@ def test_1_statement_count(top):
     assert (GCI(ELConcept({"A"}), ELConcept()) in statements) == top
 
 
-def _oracle(name, reasoner_name):
+def _oracle(name):
     from learner.reasoner_oracle import ReasonerOracle
     return ReasonerOracle(os.path.join(_ONTOLOGIES, f"{name}.owl"),
-                          gateway_jar_dir=os.path.join(_ROOT, "java"), reasoner=reasoner_name)
+                          gateway_jar_dir=os.path.join(_ROOT, "java"))
 
 
 # Upstream's figures, from the OWL API (UpstreamCount/UpstreamH against the raw files).
@@ -51,8 +51,8 @@ def _oracle(name, reasoner_name):
     ("animals", False, 17, 4, 12), ("cell", False, 22, 0, 24), ("football", True, 9, 3, 9),
     ("generations", True, 19, 4, 18), ("university", False, 7, 3, 4),
 ])
-def test_2_ontology_info(reasoner_name, name, top, classes, roles, size):
-    with _oracle(name, reasoner_name) as O:
+def test_2_ontology_info(name, top, classes, roles, size):
+    with _oracle(name) as O:
         info = O.info
     assert (info.top, len(info.classes), len(info.roles), info.size) == (top, classes, roles, size)
 
@@ -61,22 +61,19 @@ def test_2_ontology_info(reasoner_name, name, top, classes, roles, size):
     ("animals", 4624, 272), ("cell", 5082, 828), ("football", 1050, 163),
     ("generations", 7000, 1159), ("university", 441, 34),
 ])
-def test_3_upstream_counts(reasoner_name, name, statements, entailed):
-    if reasoner_name == "hermit" and name == "generations":
-        pytest.skip("HermiT also uses generations' inverse, symmetric and functional roles, "
-                    "which ELK (and so upstream) ignores: 1171 entailed")
-    with _oracle(name, reasoner_name) as O:
+def test_3_upstream_counts(name, statements, entailed):
+    with _oracle(name) as O:
         info = O.info
         score = score_ontology(O._MQ, O._MQ, info.classes, info.roles, info.top)
     assert (score.total, score.tp) == (statements, entailed)
 
 
-def test_4_top_lhs_entailment(reasoner_name):
+def test_4_top_lhs_entailment():
     from learner.hypothesis_reasoner import HypothesisReasoner
     from utils.java_utils import build_classpath
     top, person = ELConcept(), ELConcept({"Person"})
     has_head = ELConcept(existentials={("has", ELConcept({"Head"}))})
-    h = HypothesisReasoner(build_classpath(os.path.join(_ROOT, "java")), reasoner=reasoner_name)
+    h = HypothesisReasoner(build_classpath(os.path.join(_ROOT, "java")))
     try:
         h.add(GCI(top, person))
         h.add(GCI(person, has_head))
@@ -87,9 +84,9 @@ def test_4_top_lhs_entailment(reasoner_name):
         h.close()
 
 
-def test_5_eq_covers_axioms_outside_el(reasoner_name):
+def test_5_eq_covers_axioms_outside_el():
     from learner.el_algorithm import learn_el_terminology
-    with _oracle("generations", reasoner_name) as O:
+    with _oracle("generations") as O:
         assert O.skipped_axioms
         H = learn_el_terminology(O, max_iterations=200)
         info = O.info
