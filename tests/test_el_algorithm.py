@@ -87,6 +87,7 @@ Test catalogue
 74  learn_el_terminology    — events: a round that adds only a decomposition link reports the link, not α as added
 75  learn_el_terminology    — the oracle records proposals that follow from H only in a run with repair
 76  learn_el_terminology    — a custom HypothesisRepairer subclass plugs into learning and reporting without touching the loop
+77  learn_el_terminology    — an H-entailed counterexample returned directly from EQ triggers repair when repair=True
 """
 
 from __future__ import annotations
@@ -1577,12 +1578,12 @@ def test_75_collect_followed_from_H_only_with_repair(repair):
 
 
 def test_76_custom_repairer_subclass_and_notes_reporting(capsys):
-    from learner.repair import HypothesisRepairer, RepairConfig, build_repairer
+    from learner.repair import HypothesisRepairer, NoOpRepairer, RepairConfig, build_repairer
     from utils.reporting import print_repairs
 
-    assert build_repairer(False) is None
-    assert build_repairer(None) is None
-    assert build_repairer(RepairConfig(enabled=False)) is None
+    assert isinstance(build_repairer(False), NoOpRepairer)
+    assert isinstance(build_repairer(None), NoOpRepairer)
+    assert isinstance(build_repairer(RepairConfig(enabled=False)), NoOpRepairer)
     assert isinstance(build_repairer(RepairConfig(enabled=True)), HypothesisRepairer)
 
     class AnnotatedRepairer(HypothesisRepairer):
@@ -1607,3 +1608,27 @@ def test_76_custom_repairer_subclass_and_notes_reporting(capsys):
     print_repairs(oracle)
     out = capsys.readouterr().out
     assert "policy       denied Bird ⊑ Backbone" in out
+
+
+def test_77_h_entailed_counterexample_returned_directly_triggers_repair():
+    # An oracle that does not call repair_now mid-EQ and simply returns an H-entailed
+    # proposal directly from EQ(H) still triggers hypothesis repair when repair=True
+    # (both when H remains entailing α and when α is confirmed and learned in-round).
+    alpha = GCI(_BIRD, _lays("Egg"))
+
+    class DirectReturnOracle(_BeliefOracle):
+        def _EQ(self, H):
+            if _entails(H, GCI(_BIRD, _lays("Animal"))):
+                return alpha                      # already follows from H's wrong filler
+            for gci in sorted(self.O, key=str):
+                if not _entails(H, gci):
+                    return gci
+            return None
+
+    oracle = DirectReturnOracle({alpha}, set(), {"Animal", "Bird", "Egg"})
+    H = {GCI(_BIRD, _lays("Animal", "Egg"))}
+    from learner.el_algorithm import _learn
+    _learn(oracle, H, 10, precomputation=False, repair=True)
+    assert _entails(H, alpha) and not _entails(H, GCI(_BIRD, _lays("Animal")))
+    assert GCI(_BIRD, _lays("Animal")) in oracle.refuted
+    assert oracle.eq_count == 2                   # EQ 1 repaired + learned α; EQ 2 complete

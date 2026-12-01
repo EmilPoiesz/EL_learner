@@ -15,7 +15,7 @@ from learner.el_types import (
     subsumed_without_axioms,
 )
 from learner.oracles.base import HRepaired, Oracle, OracleError, _in_step, step
-from learner.repair import HypothesisRepairer, RepairSpec, build_repairer
+from learner.repair import RepairSpec, Repairer, build_repairer
 
 logger = logging.getLogger(__name__)
 
@@ -645,7 +645,7 @@ def normalise_counterexample(
 
 
 # ---------------------------------------------------------------------------
-# Algorithm 1 – main learning procedure
+# Round events and counterexample acquisition helpers
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -661,6 +661,162 @@ class RoundEvent:
     links: Tuple[GCI, ...] = ()
     reason: Optional[str] = None
 
+
+@dataclass
+class _LoopState:
+    """Mutable admin state tracked across rounds of ``_learn``."""
+    iteration: int = 0
+    failed_eqs: int = 0
+    pending: Optional[GCI] = None
+    unproductive_counterexample: Optional[GCI] = None
+
+
+@dataclass(frozen=True)
+class _EQResult:
+    """Outcome of one EQ attempt (including any mid-EQ or post-EQ hypothesis repair)."""
+    status: str                           # "counterexample" | "repaired" | "complete" | "failed_eq"
+    counterexample: Optional[GCI] = None
+    h_changed: bool = False
+    error: Optional[OracleError] = None
+
+
+def _ask_eq(
+    oracle: Oracle,
+    H: set[GCI],
+    eq_num: int,
+    repairer: Repairer,
+) -> _EQResult:
+    """Ask the oracle for EQ #*eq_num* and dispatch any triggered hypothesis repair."""
+    try:
+        with step("EQ"):   # the EQ's own MQs: the check, PAC sampling
+            counterexample = oracle.EQ(H)
+    except HRepaired:
+        # A proposal repaired H during the EQ.
+        queued = repairer.pop_queued()
+        if queued is None:
+            return _EQResult("repaired", h_changed=True)
+        logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
+                    eq_num, queued)
+        return _EQResult("counterexample", counterexample=queued, h_changed=True)
+    except OracleError as exc:
+        if repairer.repair_followed(eq_num):
+            # No usable answer, but its proposals repaired H: not a failed EQ, for
+            # the oracle either (it would tell the next EQ that this one failed).
+            oracle.failed_eq_repaired()
+            return _EQResult("repaired", h_changed=True)
+        return _EQResult("failed_eq", error=exc)
+
+    repaired = repairer.repair_followed(eq_num)
+    if counterexample is None:
+        if repaired:
+            # "H is complete" was about the H before the repair: go on.
+            return _EQResult("repaired", h_changed=True)
+        return _EQResult("complete")
+    logger.info("Iteration %d | Counterexample: %s", eq_num, counterexample)
+    return _EQResult("counterexample", counterexample=counterexample, h_changed=repaired)
+
+
+def _obtain_counterexample(
+    oracle: Oracle,
+    H: set[GCI],
+    H_MQ: Callable[[GCI], bool],
+    repairer: Repairer,
+    state: _LoopState,
+    max_iterations: int,
+    max_failed_eqs: int,
+    emit: Callable[..., None],
+) -> Optional[GCI]:
+    """Obtain the next positive counterexample C ⊑ D not entailed by H, or None to stop.
+
+    Encapsulates round-level operational admin outside Algorithm 1 proper:
+    start-of-round refutation checks, queued/reused counterexamples, the
+    ``max_iterations`` / ``max_failed_eqs`` guards, mid/post-EQ hypothesis
+    repair, and filtering refuted conjuncts.
+    """
+    while True:
+        if repairer.check_refuted(state.iteration):
+            state.unproductive_counterexample = None
+        if state.pending is None:
+            state.pending = repairer.pop_queued()
+
+        # A queued or reused statement may already follow from H when its turn comes
+        # (the round before covered it): it is skipped, not a reason to stop.
+        skip_if_entailed = state.pending is not None
+        if state.pending is not None:
+            counterexample, state.pending = state.pending, None
+            logger.info("Iteration %d, reused | Counterexample: %s (H still misses it)",
+                        state.iteration, counterexample)
+        else:
+            if state.iteration >= max_iterations:
+                logger.warning(
+                    "Reached max_iterations=%d without convergence. "
+                    "H may not yet be equivalent to O.",
+                    max_iterations,
+                )
+                emit("max_iterations")
+                return None
+            res = _ask_eq(oracle, H, state.iteration + 1, repairer)
+            if res.status == "complete":
+                logger.info("Oracle confirmed H ≡ O after %d iteration(s).", state.iteration)
+                emit("complete")
+                return None
+            state.iteration += 1
+            if res.status == "failed_eq":
+                state.failed_eqs += 1
+                if state.failed_eqs > max_failed_eqs:
+                    assert res.error is not None
+                    raise res.error
+                logger.warning("EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a "
+                               "row, asking again.", state.iteration, res.error, state.failed_eqs, max_failed_eqs)
+                emit("failed_eq", reason=str(res.error))
+                continue
+            state.failed_eqs = 0
+            if res.h_changed:
+                state.unproductive_counterexample = None
+            if res.status == "repaired":
+                emit("repaired")
+                continue
+            assert res.counterexample is not None
+            counterexample = res.counterexample
+
+        # Drop any right-hand conjuncts that imply a statement refuted during repair.
+        weaker = repairer.filter_counterexample(counterexample, state.iteration)
+        if weaker is None:
+            continue
+        if weaker != counterexample:
+            counterexample, skip_if_entailed = weaker, True
+
+        if skip_if_entailed and H_MQ(counterexample):
+            logger.info("Counterexample %s already follows from H; skipped.", counterexample)
+            continue
+
+        # A positive counterexample must not follow from H.  If an oracle returns
+        # one directly (without intercepting it mid-EQ), give the repairer a chance
+        # to weaken H from it; only stop when H cannot be repaired (or repair is off).
+        if H_MQ(counterexample):
+            if repairer.repair_one(counterexample, state.iteration):
+                state.unproductive_counterexample = None
+                queued = repairer.pop_queued()
+                if queued is None:
+                    emit("repaired")
+                    continue
+                counterexample = queued
+                logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
+                            state.iteration, counterexample)
+            else:
+                logger.warning(
+                    "Counterexample %s is already entailed by H; it cannot refine H. "
+                    "Stopping after %d iteration(s); H may not be equivalent to O.",
+                    counterexample, state.iteration - 1,
+                )
+                return None
+
+        return counterexample
+
+
+# ---------------------------------------------------------------------------
+# Algorithm 1 – main learning procedure
+# ---------------------------------------------------------------------------
 
 def learn_el_terminology(
     oracle: Oracle,
@@ -741,9 +897,6 @@ def learn_el_terminology(
     start_run = getattr(oracle, "start_run", None)
     if start_run is not None:
         start_run()
-    repairer = build_repairer(repair)
-    if repairer is not None:
-        repairer.prepare_oracle(oracle)
     H: set[GCI] = set()
     try:
         _learn(
@@ -754,7 +907,7 @@ def learn_el_terminology(
             max_failed_eqs,
             reuse_counterexamples,
             saturation,
-            repairer,
+            repair,
             on_round,
         )
     except OracleError as exc:
@@ -772,9 +925,6 @@ def learn_el_terminology(
                 eq_count=oracle.eq_count,
                 reason=str(exc),
             ))
-    finally:
-        if repairer is not None:
-            repairer.detach(oracle)
     return _minimise(H)
 
 
@@ -826,16 +976,8 @@ def _learn(
     # Lines 2–11: Main refinement loop
     # ------------------------------------------------------------------
     logger.info("=== Phase 2: Iterative refinement ===")
-    # The last counterexample whose O-essential H already entailed (see the
-    # progress guard below); None after a round that extended H.
-    unproductive_counterexample: Optional[GCI] = None
-    failed_eqs = 0   # EQs in a row that raised OracleError
-    # With reuse_counterexamples: the last counterexample, while H still misses it
-    # after a round that extended H; the next round processes it without an EQ.
-    pending: Optional[GCI] = None
-    iteration = 0    # EQs asked so far; reused rounds don't count
-
-    repairer: Optional[HypothesisRepairer] = build_repairer(repair)
+    state = _LoopState()
+    repairer: Repairer = build_repairer(repair)
 
     def _emit(
         event: str,
@@ -847,7 +989,7 @@ def _learn(
         if on_round is None:
             return
         on_round(RoundEvent(
-            eq=iteration,
+            eq=state.iteration,
             event=event,
             H=frozenset(H),
             mq_count=oracle.mq_count,
@@ -858,243 +1000,147 @@ def _learn(
             reason=reason,
         ))
 
-    if repairer is not None:
-        # Called by the oracle during an EQ (the EQ about to be asked is iteration + 1).
-        repairer.attach(oracle, H, H_MQ, lambda: iteration + 1)
-
-    while True:
-
-        if repairer is not None:
-            if repairer.check_refuted(iteration):
-                unproductive_counterexample = None
-            if pending is None:
-                pending = repairer.pop_queued()
-
-        # A queued or reused statement may already follow from H when its turn comes
-        # (the round before covered it): it is skipped, not a reason to stop.
-        skip_if_entailed = pending is not None
-        if pending is not None:
-            counterexample, pending = pending, None
-            logger.info("Iteration %d, reused | Counterexample: %s (H still misses it)",
-                        iteration, counterexample)
-        else:
-            if iteration >= max_iterations:
-                logger.warning(
-                    "Reached max_iterations=%d without convergence. "
-                    "H may not yet be equivalent to O.",
-                    max_iterations,
-                )
-                _emit("max_iterations")
+    # Bind the repairer to this run's oracle and H (wires mid-EQ repair hooks
+    # onto oracle and detaches them on exit; a no-op when repair is disabled).
+    with repairer.session(oracle, H, H_MQ, lambda: state.iteration + 1):
+        while True:
+            # Line 3: Ask the oracle for a positive counterexample C ⊑ D
+            counterexample = _obtain_counterexample(
+                oracle, H, H_MQ, repairer, state, max_iterations, max_failed_eqs, _emit,
+            )
+            if counterexample is None:
                 break
-            # Line 3: Ask the oracle for a positive counterexample
-            try:
-                with step("EQ"):   # the EQ's own MQs: the check, PAC sampling
-                    counterexample = oracle.EQ(H)
-            except HRepaired:
-                # A proposal repaired H during the EQ.
-                iteration += 1
-                failed_eqs = 0
-                unproductive_counterexample = None
-                counterexample = repairer.pop_queued() if repairer is not None else None
-                if counterexample is None:
-                    _emit("repaired")
-                    continue                       # nothing to learn: the next EQ shows the repaired H
-                # The repair confirmed the proposal and H now misses it: it is this EQ's
-                # counterexample, learned in this round.
-                logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
-                            iteration, counterexample)
-            except OracleError as exc:
-                if repairer is not None and repairer.repair_followed(iteration + 1):
-                    # No usable answer, but its proposals repaired H: not a failed EQ, for
-                    # the oracle either (it would tell the next EQ that this one failed).
-                    oracle.failed_eq_repaired()
-                    unproductive_counterexample = None
-                    iteration += 1
-                    failed_eqs = 0
-                    _emit("repaired")
-                    continue
-                failed_eqs += 1
-                iteration += 1
-                if failed_eqs > max_failed_eqs:
-                    raise
-                logger.warning("EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a "
-                               "row, asking again.", iteration, exc, failed_eqs, max_failed_eqs)
-                _emit("failed_eq", reason=str(exc))
-                continue
-            else:
-                failed_eqs = 0
 
-                if repairer is not None and repairer.repair_followed(iteration + 1):
-                    unproductive_counterexample = None     # H changed
-                    if counterexample is None:
-                        # "H is complete" was about the H before the repair: go on.
-                        iteration += 1
-                        _emit("repaired")
-                        continue
-
-                if counterexample is None:
-                    # oracle says H ≡ O  →  we are done
-                    logger.info("Oracle confirmed H ≡ O after %d iteration(s).", iteration)
-                    _emit("complete")
+            # Line 4: Normalise so that C' or D' is in Σ_O ∩ N_C
+            normalised = normalise_counterexample(
+                counterexample=counterexample,
+                signature=oracle.signature,
+                MQ=_in_step("normalisation", oracle.MQ),
+                H_MQ=H_MQ,
+            )
+            # A consistent oracle always allows normalisation (Lemma 4).  None means the
+            # oracle's answers contradict each other, as an LLM's can: it accepted the
+            # counterexample but rejected every smaller GCI the counterexample implies.
+            # The counterexample is skipped, as in the progress guard below, and the
+            # same counterexample coming back with H unchanged stops learning.
+            if normalised is None:
+                if counterexample == state.unproductive_counterexample:
+                    logger.warning(
+                        "Counterexample %s again cannot be normalised: the oracle's answers "
+                        "are inconsistent (see the previous warning), so no progress is "
+                        "possible. Stopping after %d iteration(s); H may not be equivalent to O.",
+                        counterexample, state.iteration,
+                    )
                     break
-                iteration += 1
-
-                logger.info("Iteration %d | Counterexample: %s", iteration, counterexample)
-
-        # The counterexample passed the oracle's check before this round's repair; drop
-        # parts that imply a statement refuted since.
-        if repairer is not None:
-            weaker = repairer.filter_counterexample(counterexample, iteration)
-            if weaker is None:
+                logger.warning(
+                    "Counterexample %s cannot be normalised (Lemma 4): the oracle accepted it "
+                    "but rejected every smaller GCI with a concept name on one side that it "
+                    "implies. A consistent oracle (a reasoner) always admits one, so the "
+                    "oracle's answers contradict each other, as an LLM's can. Skipped.",
+                    counterexample,
+                )
+                state.unproductive_counterexample = counterexample
                 continue
-            if weaker != counterexample:
-                counterexample, skip_if_entailed = weaker, True
+            logger.info("  Normalised:  %s", normalised)
 
-        if skip_if_entailed and H_MQ(counterexample):
-            logger.info("Counterexample %s already follows from H; skipped.", counterexample)
-            continue
-        # A positive counterexample must not follow from H.  An oracle that is
-        # not a reasoner (e.g. an LLM) can return one that does; the rest of the
-        # iteration would then add nothing, and a deterministic oracle would
-        # return the same counterexample again until max_iterations.
-        if H_MQ(counterexample):
-            logger.warning(
-                "Counterexample %s is already entailed by H; it cannot refine H. "
-                "Stopping after %d iteration(s); H may not be equivalent to O.",
-                counterexample, iteration - 1,
-            )
-            break
+            C_prime = normalised.lhs
+            D_prime = normalised.rhs
+            # With reuse_counterexamples: A ⊑ A′ for each move of decomposition at
+            # the root from A to A′ (compute_right_essential), added to H below.
+            links: Optional[list[GCI]] = [] if reuse_counterexamples else None
 
-        # Line 4: Normalise so that C' or D' is in Σ_O ∩ N_C
-        normalised = normalise_counterexample(
-            counterexample=counterexample,
-            signature=oracle.signature,
-            MQ=_in_step("normalisation", oracle.MQ),
-            H_MQ=H_MQ,
-        )
-        # A consistent oracle always allows normalisation (Lemma 4).  None means the
-        # oracle's answers contradict each other, as an LLM's can: it accepted the
-        # counterexample but rejected every smaller GCI the counterexample implies.
-        # The counterexample is skipped, as in the progress guard below, and the
-        # same counterexample coming back with H unchanged stops learning.
-        if normalised is None:
-            if counterexample == unproductive_counterexample:
-                logger.warning(
-                    "Counterexample %s again cannot be normalised: the oracle's answers "
-                    "are inconsistent (see the previous warning), so no progress is "
-                    "possible. Stopping after %d iteration(s); H may not be equivalent to O.",
-                    counterexample, iteration,
+            # Determine whether C' or D' is atomic (∈ Σ_O ∩ N_C)
+            C_prime_is_atomic = C_prime.is_atomic_in(oracle.signature)
+            D_prime_is_atomic = D_prime.is_atomic_in(oracle.signature)
+
+            if not C_prime_is_atomic and not D_prime_is_atomic:
+                # normalise_counterexample returns None rather than such a GCI, so this
+                # is unreachable unless that function breaks its contract.
+                raise RuntimeError(
+                    f"Normalisation failed: neither side of {normalised!r} is atomic. "
+                    "This is a bug in normalise_counterexample."
                 )
-                break
-            logger.warning(
-                "Counterexample %s cannot be normalised (Lemma 4): the oracle accepted it "
-                "but rejected every smaller GCI with a concept name on one side that it "
-                "implies. A consistent oracle (a reasoner) always admits one, so the "
-                "oracle's answers contradict each other, as an LLM's can. Skipped.",
-                counterexample,
-            )
-            unproductive_counterexample = counterexample
-            continue
-        logger.info("  Normalised:  %s", normalised)
 
-        C_prime = normalised.lhs
-        D_prime = normalised.rhs
-        # With reuse_counterexamples: A ⊑ A′ for each move of decomposition at
-        # the root from A to A′ (compute_right_essential), added to H below.
-        links: Optional[list[GCI]] = [] if reuse_counterexamples else None
-
-        # Determine whether C' or D' is atomic (∈ Σ_O ∩ N_C)
-        C_prime_is_atomic = C_prime.is_atomic_in(oracle.signature)
-        D_prime_is_atomic = D_prime.is_atomic_in(oracle.signature)
-
-        if not C_prime_is_atomic and not D_prime_is_atomic:
-            # normalise_counterexample returns None rather than such a GCI, so this
-            # is unreachable unless that function breaks its contract.
-            raise RuntimeError(
-                f"Normalisation failed: neither side of {normalised!r} is atomic. "
-                "This is a bug in normalise_counterexample."
-            )
-
-        if C_prime_is_atomic:
-            # Lines 5–6: C' ∈ Σ_O ∩ N_C  →  compute a RIGHT O-essential
-            #
-            # We conjoin D' with all rhs-parts of current H-axioms whose lhs = C'.
-            # Rationale: H already says "C' ⊑ F'" for some F's, but that is not
-            # enough to derive the counterexample.  We need to add a *stronger*
-            # right-hand side.
-            logger.info("  C' is atomic → computing RIGHT O-essential")
-            alpha = compute_right_essential(
-                lhs=C_prime,
-                rhs=D_prime,
-                hypothesis=H,
-                MQ=oracle.MQ,
-                signature=oracle.signature,
-                H_MQ=H_MQ,
-                links=links,
-                saturation=saturation,
-            )
-        else:
-            # Lines 7–8: D' ∈ Σ_O ∩ N_C  →  compute a LEFT O-essential
-            #
-            # We minimise the lhs of the counterexample: find the *weakest*
-            # sub-concept of C' that still forces D' under O.
-            logger.info("  D' is atomic → computing LEFT O-essential")
-            alpha = compute_left_essential(
-                lhs=C_prime,
-                rhs=D_prime,
-                hypothesis=H,
-                MQ=oracle.MQ,
-                signature=oracle.signature,
-                H_MQ=H_MQ,
-            )
-
-        # Progress guard: with a sound and complete oracle α is never entailed by
-        # H (Lemmas 5 and 6), but an inconsistent oracle (an LLM) can lead here.
-        # Adding α would change nothing, so it is skipped.  An oracle that draws
-        # fresh counterexamples (PAC sampling) then simply continues; one that
-        # answers the same H with the same counterexample (a deterministic LLM
-        # judge) would loop, so a second unproductive round on the same
-        # counterexample with H unchanged stops learning.
-        # Not in the paper: the links decomposition confirmed on the way.  Without
-        # Phase 1 H may lack A ⊑ A′, and then α (about A′) alone does not give H
-        # the counterexample back.  A new link counts as progress.
-        new_links = []
-        for link in links or ():
-            if not H_MQ(link):
-                logger.info("  Adding to H (link from decomposition): %s", link)
-                H.add(link)
-                oracle.on_H_add(link)
-                new_links.append(link)
-
-        if H_MQ(alpha) and not new_links:
-            if counterexample == unproductive_counterexample:
-                logger.warning(
-                    "Counterexample %s again yields O-essential %s, already entailed "
-                    "by H; no progress is possible. Stopping after %d iteration(s); "
-                    "H may not be equivalent to O.",
-                    counterexample, alpha, iteration,
+            if C_prime_is_atomic:
+                # Lines 5–6: C' ∈ Σ_O ∩ N_C  →  compute a RIGHT O-essential
+                #
+                # We conjoin D' with all rhs-parts of current H-axioms whose lhs = C'.
+                # Rationale: H already says "C' ⊑ F'" for some F's, but that is not
+                # enough to derive the counterexample.  We need to add a *stronger*
+                # right-hand side.
+                logger.info("  C' is atomic → computing RIGHT O-essential")
+                alpha = compute_right_essential(
+                    lhs=C_prime,
+                    rhs=D_prime,
+                    hypothesis=H,
+                    MQ=oracle.MQ,
+                    signature=oracle.signature,
+                    H_MQ=H_MQ,
+                    links=links,
+                    saturation=saturation,
                 )
-                break
-            logger.warning(
-                "O-essential %s (from counterexample %s) is already entailed by H; skipped.",
-                alpha, counterexample,
-            )
-            unproductive_counterexample = counterexample
-            continue
-        unproductive_counterexample = None
+            else:
+                # Lines 7–8: D' ∈ Σ_O ∩ N_C  →  compute a LEFT O-essential
+                #
+                # We minimise the lhs of the counterexample: find the *weakest*
+                # sub-concept of C' that still forces D' under O.
+                logger.info("  D' is atomic → computing LEFT O-essential")
+                alpha = compute_left_essential(
+                    lhs=C_prime,
+                    rhs=D_prime,
+                    hypothesis=H,
+                    MQ=oracle.MQ,
+                    signature=oracle.signature,
+                    H_MQ=H_MQ,
+                )
 
-        # Line 10: Add the essential GCI to H (H may already entail it when only new
-        # links made this round productive; then only the links were added).
-        alpha_added = not H_MQ(alpha)
-        if alpha_added:
-            logger.info("  Adding to H: %s", alpha)
-            H.add(alpha)
-            oracle.on_H_add(alpha)
-        logger.info("  |H| = %d", len(H))
-        _emit("learned", cex=counterexample, added=alpha if alpha_added else None, links=new_links)
+            # Progress guard: with a sound and complete oracle α is never entailed by
+            # H (Lemmas 5 and 6), but an inconsistent oracle (an LLM) can lead here.
+            # Adding α would change nothing, so it is skipped.  An oracle that draws
+            # fresh counterexamples (PAC sampling) then simply continues; one that
+            # answers the same H with the same counterexample (a deterministic LLM
+            # judge) would loop, so a second unproductive round on the same
+            # counterexample with H unchanged stops learning.
+            # Not in the paper: the links decomposition confirmed on the way.  Without
+            # Phase 1 H may lack A ⊑ A′, and then α (about A′) alone does not give H
+            # the counterexample back.  A new link counts as progress.
+            new_links = []
+            for link in links or ():
+                if not H_MQ(link):
+                    logger.info("  Adding to H (link from decomposition): %s", link)
+                    H.add(link)
+                    oracle.on_H_add(link)
+                    new_links.append(link)
 
-        # Not in the paper: the counterexample may hold more than α (e.g. α came
-        # from a zoom into a subtree).  While H misses it, it is still a positive
-        # counterexample, so the next round takes it again instead of an EQ.
-        if reuse_counterexamples and not H_MQ(counterexample):
-            pending = counterexample
+            if H_MQ(alpha) and not new_links:
+                if counterexample == state.unproductive_counterexample:
+                    logger.warning(
+                        "Counterexample %s again yields O-essential %s, already entailed "
+                        "by H; no progress is possible. Stopping after %d iteration(s); "
+                        "H may not be equivalent to O.",
+                        counterexample, alpha, state.iteration,
+                    )
+                    break
+                logger.warning(
+                    "O-essential %s (from counterexample %s) is already entailed by H; skipped.",
+                    alpha, counterexample,
+                )
+                state.unproductive_counterexample = counterexample
+                continue
+            state.unproductive_counterexample = None
+
+            # Line 10: Add the essential GCI to H (H may already entail it when only new
+            # links made this round productive; then only the links were added).
+            alpha_added = not H_MQ(alpha)
+            if alpha_added:
+                logger.info("  Adding to H: %s", alpha)
+                H.add(alpha)
+                oracle.on_H_add(alpha)
+            logger.info("  |H| = %d", len(H))
+            _emit("learned", cex=counterexample, added=alpha if alpha_added else None, links=new_links)
+
+            # Not in the paper: the counterexample may hold more than α (e.g. α came
+            # from a zoom into a subtree).  While H misses it, it is still a positive
+            # counterexample, so the next round takes it again instead of an EQ.
+            if reuse_counterexamples and not H_MQ(counterexample):
+                state.pending = counterexample

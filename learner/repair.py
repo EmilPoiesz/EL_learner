@@ -40,8 +40,9 @@ Extensibility
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional, Protocol
 
 from learner.el_types import (
     ELConcept,
@@ -128,10 +129,6 @@ class HypothesisRepairer:
     # Lifecycle hooks called by el_algorithm._learn
     # ------------------------------------------------------------------
 
-    def prepare_oracle(self, oracle: Oracle) -> None:
-        """Called before ``_learn`` starts: enable oracle-side proposal collection."""
-        oracle.collect_followed_from_H = True
-
     def attach(
         self,
         oracle: Oracle,
@@ -144,11 +141,27 @@ class HypothesisRepairer:
         self.H = H
         self.H_MQ = H_MQ
         self.queue = []
+        oracle.collect_followed_from_H = True
         oracle.repair_now = lambda: self.repair_followed(next_eq())
 
     def detach(self, oracle: Oracle) -> None:
         """Remove per-run hooks installed on *oracle* (safe to call even if attach failed)."""
         oracle.__dict__.pop("repair_now", None)
+
+    @contextmanager
+    def session(
+        self,
+        oracle: Oracle,
+        H: set[GCI],
+        H_MQ: Callable[[GCI], bool],
+        next_eq: Callable[[], int],
+    ) -> Iterator[None]:
+        """Context manager binding this repairer for the duration of a learning run."""
+        self.attach(oracle, H, H_MQ, next_eq)
+        try:
+            yield
+        finally:
+            self.detach(oracle)
 
     def pop_queued(self) -> Optional[GCI]:
         """Pop the next confirmed proposal waiting to be learned, or None."""
@@ -389,18 +402,72 @@ class HypothesisRepairer:
         return self.config.describe(repair_temperature)
 
 
-RepairSpec = bool | RepairConfig | HypothesisRepairer | None
+class Repairer(Protocol):
+    """Interface consumed by ``el_algorithm._learn`` (implemented by
+    ``HypothesisRepairer`` and ``NoOpRepairer``)."""
+
+    @contextmanager
+    def session(
+        self,
+        oracle: Oracle,
+        H: set[GCI],
+        H_MQ: Callable[[GCI], bool],
+        next_eq: Callable[[], int],
+    ) -> Iterator[None]: ...
+
+    def check_refuted(self, eq: int) -> bool: ...
+    def repair_one(self, alpha: GCI, eq: int) -> bool: ...
+    def repair_followed(self, eq: int) -> bool: ...
+    def filter_counterexample(self, gci: GCI, eq: int) -> Optional[GCI]: ...
+    def pop_queued(self) -> Optional[GCI]: ...
 
 
-def build_repairer(repair: RepairSpec) -> Optional[HypothesisRepairer]:
-    """Normalize ``False | None | True | RepairConfig | HypothesisRepairer`` into
-    a ``HypothesisRepairer`` instance (or ``None`` when repair is disabled)."""
-    if not repair:
+class NoOpRepairer:
+    """Null Object used when hypothesis repair is disabled.
+
+    Eliminates ``if repairer is not None`` checks throughout ``el_algorithm.py``.
+    """
+
+    @contextmanager
+    def session(
+        self,
+        oracle: Oracle,
+        H: set[GCI],
+        H_MQ: Callable[[GCI], bool],
+        next_eq: Callable[[], int],
+    ) -> Iterator[None]:
+        yield
+
+    def check_refuted(self, eq: int) -> bool:
+        return False
+
+    def repair_one(self, alpha: GCI, eq: int) -> bool:
+        return False
+
+    def repair_followed(self, eq: int) -> bool:
+        return False
+
+    def filter_counterexample(self, gci: GCI, eq: int) -> Optional[GCI]:
+        return gci
+
+    def pop_queued(self) -> Optional[GCI]:
         return None
-    if isinstance(repair, HypothesisRepairer):
+
+
+NO_OP_REPAIRER = NoOpRepairer()
+
+RepairSpec = bool | RepairConfig | HypothesisRepairer | NoOpRepairer | None
+
+
+def build_repairer(repair: RepairSpec) -> Repairer:
+    """Normalize ``False | None | True | RepairConfig | HypothesisRepairer`` into
+    an active ``HypothesisRepairer`` or ``NO_OP_REPAIRER``."""
+    if not repair:
+        return NO_OP_REPAIRER
+    if isinstance(repair, (HypothesisRepairer, NoOpRepairer)):
         return repair
     if isinstance(repair, RepairConfig):
-        return HypothesisRepairer(repair) if repair.enabled else None
+        return HypothesisRepairer(repair) if repair.enabled else NO_OP_REPAIRER
     return HypothesisRepairer()
 
 
