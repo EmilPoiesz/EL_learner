@@ -85,7 +85,7 @@ def _wrap_with_eq(
     name when the file mentions it, and upstream's h."""
     if eq != "pac":
         return oracle
-    from learner.oracles.pac import PACOracle
+    from learner.oracles.pac_oracle import PACOracle
 
     pac = PACOracle(
         oracle,
@@ -499,7 +499,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--eq-check-system", choices=["s1"], default="s1",
         help="With an LLM's own equivalence queries: the system prompt of the counterexample "
              "check, 's1', the paper's simple one (the variants before it were removed on "
-             "2026-11-26; learner/oracles/llm_prompts.py CHECK_SYSTEM_PROMPTS).",
+             "2026-11-26; learner/prompts/llm_prompts.py CHECK_SYSTEM_PROMPTS).",
     )
     parser.add_argument(
         "--eq-check-question", choices=["paper"], default="paper",
@@ -511,7 +511,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="With an LLM's own equivalence queries and a paper prompt: what the check's "
              "system prompt says about the domain.  'off': nothing; 'names': a note listing "
              "the run's concept names and roles, which come from one domain, to be read in "
-             "that domain's sense (learner/oracles/llm_prompts.py domain_note).",
+             "that domain's sense (learner/prompts/llm_prompts.py domain_note).",
     )
     parser.add_argument(
         "--eq-memory", action=argparse.BooleanOptionalAction, default=False,
@@ -564,7 +564,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--eq-generation", choices=["g2b"], default="g2b",
         help="With an LLM's own equivalence queries (judge mode): how the counterexample "
              "is asked for.  Only 'g2b': examples about cars (the variants tried in "
-             "cex13-cex17 were removed; learner/oracles/llm_prompts.py GENERATIONS).",
+             "cex13-cex17 were removed; learner/prompts/llm_prompts.py GENERATIONS).",
     )
     parser.add_argument(
         "--max-eqs", type=int, default=None, metavar="N",

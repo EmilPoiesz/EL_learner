@@ -73,7 +73,7 @@ def test_1_catalogue_matches_parser():
 
 def test_2_choices_are_the_codes():
     from learner.oracles.llm_oracle import BACKENDS, EQ_CHECKS, EQ_LANGUAGES, EQ_MODES, PROMPT_STYLES
-    from learner.oracles.llm_prompts import CHECK_DOMAINS, CHECK_QUESTIONS, CHECK_SYSTEM_PROMPTS, GENERATIONS
+    from learner.prompts.llm_prompts import CHECK_DOMAINS, CHECK_QUESTIONS, CHECK_SYSTEM_PROMPTS, GENERATIONS
     choices = lambda key: list(BY_KEY[key].choices)
     assert choices("oracle.backend") == list(BACKENDS)
     assert choices("oracle.mq.prompt") == list(PROMPT_STYLES)

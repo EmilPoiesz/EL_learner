@@ -2,7 +2,7 @@
 LLMOracle: an Oracle whose MQs and EQs a local language model answers.
 
 The text it sends and reads comes from utils/el_syntax.py (EL as text),
-learner/oracles/llm_prompts.py (this project's prompts) and learner/oracles/upstream.py (the
+learner/prompts/llm_prompts.py (this project's prompts) and learner/prompts/paper_prompts.py (the
 original ExactLearner-LLM's).
 """
 
@@ -23,15 +23,15 @@ from typing import Callable, Optional, TypeVar
 from transformers import pipeline, GenerationConfig, set_seed
 
 from utils.cache.cache import LLMCache
-from learner.el_types import (Oracle, OracleError, HRepaired, ELConcept, GCI, current_step, gci_implies,
-                              rhs_conjuncts, subsumed_without_axioms)
+from learner.el_types import (Oracle, OracleError, HRepaired, ELConcept, GCI, current_step, desaturate,
+                              gci_implies, rhs_conjuncts, subsumed_without_axioms)
 from utils.el_syntax import (IS_A_PATTERN, NAME_PATTERN, gci_names, gci_to_manchester, gci_to_nl,
                              parse_manchester_gci, parse_nl_gci, without_brackets)
 from utils.hypothesis_reasoner import HypothesisReasoner
-from learner.oracles import llm_prompts as prompts
-from learner.oracles.llm_prompts import CHECK_DOMAINS, CHECK_QUESTIONS, CHECK_SYSTEM_PROMPTS, GENERATIONS
-from learner.oracles.upstream import (OLLAMA_SAMPLING, PAPER_NL_STYLES, PAPER_SYSTEM_PROMPTS, desaturate,
-                                      paper_is_true, upstream_gci_text, upstream_natural_language)
+from learner.prompts import llm_prompts as prompts
+from learner.prompts.llm_prompts import CHECK_DOMAINS, CHECK_QUESTIONS, CHECK_SYSTEM_PROMPTS, GENERATIONS
+from learner.prompts.paper_prompts import (OLLAMA_SAMPLING, PAPER_NL_STYLES, PAPER_SYSTEM_PROMPTS,
+                                           paper_is_true, upstream_gci_text, upstream_natural_language)
 
 logger = logging.getLogger(__name__)
 

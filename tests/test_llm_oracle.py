@@ -53,11 +53,11 @@ import pytest
 
 from utils.cache.cache import LLMCache
 from learner.el_algorithm import ELConcept, GCI, OracleError, step
-from learner.oracles import llm_prompts as prompts
+from learner.prompts import llm_prompts as prompts
 from utils.el_syntax import gci_to_nl, parse_manchester_gci, parse_nl_gci
 from learner.oracles.llm_oracle import EQ_MIN_NEW_TOKENS, EQSettings, LLMOracle, query_kind, template_keeps_system
-from learner.oracles.llm_prompts import CHECK_SYSTEM_PROMPTS
-from learner.oracles.upstream import OLLAMA_SAMPLING, PAPER_SYSTEM_PROMPTS, upstream_natural_language
+from learner.prompts.llm_prompts import CHECK_SYSTEM_PROMPTS
+from learner.prompts.paper_prompts import OLLAMA_SAMPLING, PAPER_SYSTEM_PROMPTS, upstream_natural_language
 
 _GCI = GCI(ELConcept({"A"}), ELConcept({"B"}))
 
@@ -561,7 +561,7 @@ def test_39_cut_off_reasoning_not_cached(tmp_path):
     stale = _oracle(tmp_path / "stale", ["Done. </think> True"])
     stale._prompt_style, stale._system_msg = "paper-advanced", PAPER_SYSTEM_PROMPTS["paper-advanced"]
     stale._thinks = True
-    from learner.oracles.upstream import upstream_gci_text
+    from learner.prompts.paper_prompts import upstream_gci_text
     messages = [{"role": "system", "content": stale._system_msg},
                 {"role": "user", "content": upstream_gci_text(_GCI)}]
     stale._cache.set("stub", messages, "cut off mid-thought", {"max_new_tokens": 16, "do_sample": False})
@@ -957,7 +957,7 @@ def test_58_repair_temperature_samples_repair_questions_afresh(tmp_path):
 
 
 def test_59_eq_none_answer(tmp_path):
-    from learner.oracles.llm_prompts import NONE_LINE
+    from learner.prompts.llm_prompts import NONE_LINE
     # Default: no "none" line, and "none" is an unusable answer.
     (tmp_path / "off").mkdir()
     oracle = _oracle(tmp_path / "off", ["no", "none", "A SubClassOf B", "True"])
@@ -1112,7 +1112,7 @@ def test_66_failed_eq_repaired_starts_the_next_eq_clean(tmp_path):
 
 
 def test_67_judge_off(tmp_path):
-    from learner.oracles.llm_prompts import NONE_LINE
+    from learner.prompts.llm_prompts import NONE_LINE
     # "none" ends the EQ: one prompt, the counterexample prompt, offering "none".
     (tmp_path / "none").mkdir()
     oracle = _oracle(tmp_path / "none", ["none"])

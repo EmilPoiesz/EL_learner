@@ -1,5 +1,5 @@
 """
-This project's own prompts (the paper's are in learner/oracles/upstream.py): the system
+This project's own prompts (the paper's are in learner/prompts/paper_prompts.py): the system
 messages, the yes/no MQ, the EQ prompts and their retry lines, and the system
 prompts of the counterexample check.  Plain functions of the scope and H; the
 prompt variants of the EQ experiments (cex1-cex20) are made here.

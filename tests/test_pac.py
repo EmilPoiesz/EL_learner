@@ -1,7 +1,7 @@
 """
 test_pac.py
 ===========
-PAC-sampling equivalence queries (learner/oracles/pac.py) and the paper prompt style
+PAC-sampling equivalence queries (learner/oracles/pac_oracle.py) and the paper prompt style
 of LLMOracle, without a reasoner or a model.
 
 1  budget follows round((h·ln|X| − ln δ)/ε) with |X| = cn²(cn−1) + 2·cn²·rn
@@ -27,11 +27,11 @@ import math
 import pytest
 
 from utils.cache.cache import LLMCache
-from learner.el_algorithm import ELConcept, GCI
+from learner.el_types import ELConcept, GCI, desaturate, role_names
 from learner.oracles.llm_oracle import LLMOracle
-from learner.oracles.upstream import (PAPER_SYSTEM_PROMPTS, desaturate, paper_is_true, upstream_gci_text,
-                                      upstream_natural_language)
-from learner.oracles.pac import PACOracle, PACSampler, role_names
+from learner.prompts.paper_prompts import (PAPER_SYSTEM_PROMPTS, paper_is_true, upstream_gci_text,
+                                           upstream_natural_language)
+from learner.oracles.pac_oracle import PACOracle, PACSampler
 
 CLASSES = {"A", "B", "C", "D"}
 ROLES = {"r", "s"}
