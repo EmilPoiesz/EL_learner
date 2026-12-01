@@ -86,6 +86,9 @@ Test catalogue
 68  learn_el_terminology    — repair_at_once: a proposal the repair confirms (H now misses it) is that EQ's counterexample, learned in the same round
 69  repair                  — each repair's exit is recorded: α confirmed, H changed (H still implies α / the model denies α), H unchanged
 70  repair                  — repair_until_confirmed: α also follows from a second H′; its wrong part is found in the same repair
+73  learn_el_terminology    — a second run on the same oracle goes as on a fresh one: no refutations, repair log or counts carried over
+74  learn_el_terminology    — events: a round that adds only a decomposition link reports the link, not α as added
+75  learn_el_terminology    — the oracle records proposals that follow from H only in a run with repair
 """
 
 from __future__ import annotations
@@ -1597,3 +1600,62 @@ def test_72_repair_keeps_later_proposals_after_h_weakened():
     assert queue == [a1, a2]
     assert [e["proposal"] for e in o.repair_log] == [str(a1), str(a2)]
     assert o.repair_log[1]["queued"] is True and o.repair_log[1]["exit"] == EXIT_CONFIRMED
+
+
+def test_73_second_run_on_the_same_oracle_starts_from_scratch():
+    # Run 1 with repair refutes the wrong belief Bird ⊑ Backbone.  Run 2 on the same
+    # oracle, without repair, must go as on a fresh oracle: the teacher is asked again
+    # (and, believing it, says yes), with no repair log or counts carried over.
+    O = {GCI(_BIRD, _ANIMAL)}
+    wrong = {GCI(_BIRD, _BACKBONE)}
+    sig = {"Animal", "Backbone", "Bird"}
+    oracle = _BeliefOracle(O, wrong, sig)
+    learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=True)
+    assert GCI(_BIRD, _BACKBONE) in oracle.refuted and oracle.repair_log
+
+    H2 = learn_el_terminology(oracle, max_iterations=10, precomputation=False)
+    fresh = _BeliefOracle(O, wrong, sig)
+    H_fresh = learn_el_terminology(fresh, max_iterations=10, precomputation=False)
+    assert H2 == H_fresh and _entails(H2, GCI(_BIRD, _BACKBONE))
+    assert (oracle.mq_count, oracle.eq_count) == (fresh.mq_count, fresh.eq_count)
+    assert "refuted" not in oracle.__dict__ and "repair_log" not in oracle.__dict__
+
+
+def test_74_learned_event_reports_only_what_was_added(monkeypatch):
+    # An inconsistent oracle's round: α (Cat ⊑ Cat here) already follows from H, but
+    # decomposition found the new link Cat ⊑ Carnivore.  Only the link enters H, so the
+    # "learned" row must say added: None and list the link (code review 2026-12-01, 28).
+    import learner.el_algorithm as el
+    real = el.compute_right_essential
+    calls = []
+
+    def first_round_only_link(**kw):
+        calls.append(1)
+        if len(calls) == 1:
+            kw["links"].append(_CAT_LINK)
+            return GCI(_CAT, _CAT)
+        return real(**kw)
+
+    monkeypatch.setattr(el, "compute_right_essential", first_round_only_link)
+    rows = []
+    oracle = _FamilyOracle(O=_CAT_O, ce=_CAT_CE, signature=_CAT_SIG)
+    H = el.learn_el_terminology(oracle, max_iterations=10, precomputation=False,
+                                reuse_counterexamples=True, on_round=rows.append)
+    assert all(_entails(H, ax) for ax in _CAT_O)
+    first = next(r for r in rows if r["event"] == "learned")
+    assert first["added"] is None and first["links"] == [str(_CAT_LINK)]
+    later = [r for r in rows if r["event"] == "learned"][1:]
+    assert later and all(r["added"] is not None and r["links"] == [] for r in later)
+
+
+@pytest.mark.parametrize("repair", [False, True])
+def test_75_collect_followed_from_H_only_with_repair(repair):
+    O = {GCI(_BIRD, _ANIMAL)}
+    oracle = _BeliefOracle(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird"})
+    seen = []
+    real_eq = oracle._EQ
+    oracle._EQ = lambda H: seen.append(oracle.collect_followed_from_H) or real_eq(H)
+    learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=repair)
+    assert seen and set(seen) == {repair}
+    oracle.start_run()                                   # the next run decides afresh
+    assert oracle.collect_followed_from_H is False

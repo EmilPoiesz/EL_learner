@@ -4,7 +4,7 @@ import logging
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Callable, Iterator, Optional, Tuple
+from typing import Callable, Iterator, Optional, Sequence, Tuple
 from abc import ABC, abstractmethod
 
 logger = logging.getLogger(__name__)
@@ -174,8 +174,9 @@ class Oracle(ABC):
 
     Call counts are tracked automatically.  After learning, inspect
     ``oracle.mq_count`` and ``oracle.eq_count``, and ``mq_by_step`` for the MQs
-    by the step of the algorithm that asked them (``STEPS``), or call
-    ``reset_counts()`` to zero them before a new run.
+    by the step of the algorithm that asked them (``STEPS``).  Each run starts
+    from scratch: ``learn_el_terminology`` calls ``start_run()`` first, which
+    zeroes them and forgets the previous run's state.
     """
 
     def __init__(self) -> None:
@@ -188,6 +189,22 @@ class Oracle(ABC):
         self.mq_count = 0
         self.eq_count = 0
         self.mq_by_step = Counter()
+
+    # The repair step's per-run state, kept on the oracle (see "The repair step").
+    _RUN_STATE = ("refuted", "followed_from_H", "repair_log", "repair_exit", "repair_now",
+                  "collect_followed_from_H")
+
+    def start_run(self) -> None:
+        """Called by ``learn_el_terminology`` before it learns: forget whatever a previous
+        run on this oracle left behind, so that a second run on the same oracle object
+        goes as on a fresh one.  Zeroes the call counts and drops the repair step's
+        state (refuted statements, proposals that followed from H, the repair log).
+        An oracle with more per-run state (an H-reasoner holding H, prompt feedback,
+        the masked phase) extends this.  Kept: what holds across runs, such as cached
+        answers.  The state stays readable after the run, for the report."""
+        self.reset_counts()
+        for key in self._RUN_STATE:
+            self.__dict__.pop(key, None)
 
     def count_mq(self) -> None:
         """Count one MQ, towards the current step."""
@@ -247,6 +264,11 @@ class Oracle(ABC):
         """Called when an EQ gave no usable counterexample but the repair step changed H
         with its proposals, so the learner counts it as progress, not as a failed EQ.  An
         oracle that tells its next EQ about failed ones (the LLM oracle) forgets this one."""
+
+    # Set by the learner for a run with repair: an oracle that makes proposals records
+    # the ones that follow from H (``followed_from_H``) only then, since only the repair
+    # step takes them (code review 2026-12-01, 31: without repair the list only grew).
+    collect_followed_from_H: bool = False
 
     def take_followed_from_H(self) -> list[GCI]:
         """The counterexample proposals since the last call that already followed from
@@ -1069,6 +1091,13 @@ def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputat
     about), it disputes one more minimal H′ ⊨ α and weakens again (``_until_confirmed``).
     Added 2026-11-27: one H′ per repair left other justifications of α unexamined.
     """
+    # Start from scratch (Oracle.start_run).  Duck-typed oracles without it (tests) have
+    # no state to forget.
+    start_run = getattr(oracle, "start_run", None)
+    if start_run is not None:
+        start_run()
+    if repair:
+        oracle.collect_followed_from_H = True
     H: set[GCI] = set()
     try:
         _learn(oracle, H, max_iterations, precomputation, max_failed_eqs, reuse_counterexamples, saturation,
@@ -1150,7 +1179,9 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
     repaired: list[GCI] = []   # with repair: confirmed proposals H misses after a repair
 
     def _emit(event: str, cex: Optional[GCI] = None, added: Optional[GCI] = None,
-              reason: Optional[str] = None) -> None:
+              reason: Optional[str] = None, links: Sequence[GCI] = ()) -> None:
+        # "added": the O-essential α put into H this round (None if H already entailed
+        # it); "links": the decomposition links added with it (reuse_counterexamples).
         if on_round is None:
             return
         minimised = sorted(str(g) for g in _minimise(H))
@@ -1159,6 +1190,7 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
             "event": event,
             "counterexample": str(cex) if cex is not None else None,
             "added": str(added) if added is not None else None,
+            "links": [str(g) for g in links],
             "H_size": len(minimised),
             "H_axioms": minimised,
             "mq_count": oracle.mq_count,
@@ -1406,13 +1438,15 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
             continue
         unproductive_counterexample = None
 
-        # Line 10: Add the essential GCI to H
-        if not H_MQ(alpha):
+        # Line 10: Add the essential GCI to H (H may already entail it when only new
+        # links made this round productive; then only the links were added).
+        alpha_added = not H_MQ(alpha)
+        if alpha_added:
             logger.info("  Adding to H: %s", alpha)
             H.add(alpha)
             oracle.on_H_add(alpha)
         logger.info("  |H| = %d", len(H))
-        _emit("learned", cex=counterexample, added=alpha)
+        _emit("learned", cex=counterexample, added=alpha if alpha_added else None, links=new_links)
 
         # Not in the paper: the counterexample may hold more than α (e.g. α came
         # from a zoom into a subtree).  While H misses it, it is still a positive
