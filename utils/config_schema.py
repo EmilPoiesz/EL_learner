@@ -36,6 +36,18 @@ from typing import Any
 
 META_KEYS = ("experiment", "description", "based_on", "extends")
 
+# Legacy fixed/dismissed keys retained so historical experiment configs load cleanly.
+DEPRECATED_KEYS: frozenset[str] = frozenset({
+    "oracle.eq.mode",
+    "oracle.eq.judge",
+    "oracle.eq.language",
+    "oracle.eq.counterexample.prompt",
+    "oracle.eq.counterexample.explain_form",
+    "oracle.eq.check.asked_as",
+    "oracle.eq.check.system",
+    "oracle.eq.check.question",
+})
+
 GROUP_KEYS: tuple[str, ...] = (
     "",
     "learner",
@@ -124,21 +136,13 @@ OPTIONS: tuple[Option, ...] = (
     Option("oracle.mq.asked_as", "choice", "Ask learner MQs with the paper prompt or the check prompt.",
            flag="--mq-asked-as", default="paper", choices=("paper", "check")),
     # --- Oracle EQ ---
-    Option("oracle.eq.kind", "choice", "Equivalence oracle backend (LLM judge or PAC sampling).",
+    Option("oracle.eq.kind", "choice", "Equivalence oracle backend (LLM counterexample or PAC sampling).",
            flag="--eq", default="oracle", choices=("oracle", "pac")),
     Option("oracle.eq.epsilon", "float", "PAC accuracy parameter ε (> 0).",
            flag="--epsilon", default=0.2, open_range=True),
     Option("oracle.eq.delta", "float", "PAC confidence parameter δ (0 < δ < 1).",
            flag="--delta", default=0.1, open_range=True, below=1.0),
-    Option("oracle.eq.mode", "choice", "LLM equivalence query protocol.",
-           flag="--eq-mode", default="judge", choices=("judge",)),
-    Option("oracle.eq.language", "choice", "Language of EQ prompts and answers.",
-           flag="--eq-language", default="style", choices=("style", "manchester", "nl")),
-    Option("oracle.eq.judge", "bool", "Ask the yes/no completeness judge before requesting a counterexample.",
-           flag="--eq-judge", default=True),
     # --- Oracle EQ counterexample ---
-    Option("oracle.eq.counterexample.prompt", "choice", "Counterexample generation prompt variant.",
-           flag="--eq-generation", default="g2b", choices=("g2b",)),
     Option("oracle.eq.counterexample.temperature", "float",
            "Sampling temperature for counterexample prompts only (0: inherit oracle.temperature).",
            flag="--eq-temperature", default=0.0),
@@ -150,13 +154,10 @@ OPTIONS: tuple[Option, ...] = (
            flag="--eq-mask", default=0, minimum=0),
     Option("oracle.eq.counterexample.none", "bool",
            "Allow the one-word answer 'none' in the counterexample prompt to end learning.",
-           flag="--eq-none", default=False),
+           flag="--eq-none", default=True),
     Option("oracle.eq.counterexample.explain", "bool",
            "Include corrective guidance for rejected answers in EQ retry prompts.",
            flag="--eq-explain", default=False),
-    Option("oracle.eq.counterexample.explain_form", "bool",
-           "Also explain negation, inverse roles, and disjointness in EQ retry prompts.",
-           flag="--eq-explain-form", default=False),
     Option("oracle.eq.counterexample.attempts", "int",
            "Maximum counterexample attempts per EQ.",
            flag="--eq-attempts", default=3, minimum=1),
@@ -164,12 +165,6 @@ OPTIONS: tuple[Option, ...] = (
            "Generation token budget for counterexample prompts only.",
            flag="--eq-max-new-tokens", nullable=True, minimum=1),
     # --- Oracle EQ check ---
-    Option("oracle.eq.check.asked_as", "choice", "Form of the counterexample check query.",
-           flag="--eq-check", default="nl", choices=("nl",)),
-    Option("oracle.eq.check.system", "choice", "System prompt of the counterexample check.",
-           flag="--eq-check-system", default="s1", choices=("s1",)),
-    Option("oracle.eq.check.question", "choice", "Question template of the counterexample check.",
-           flag="--eq-check-question", default="paper", choices=("paper",)),
     Option("oracle.eq.check.domain", "choice", "Optional domain-vocabulary note in the check system prompt.",
            flag="--eq-check-domain", default="off", choices=("off", "names")),
 )
@@ -237,6 +232,8 @@ def flatten(config: dict, prefix: str = "") -> dict[str, Any]:
     for name, val in config.items():
         key = f"{prefix}{name}"
         if not prefix and name in META_KEYS:
+            continue
+        if key in DEPRECATED_KEYS:
             continue
         if key in BY_KEY:
             val = dict(BY_KEY[key].aliases).get(val, val) if isinstance(val, str) else val

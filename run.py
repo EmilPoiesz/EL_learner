@@ -474,97 +474,44 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--eq", choices=["oracle", "pac"], default="oracle",
-        help="Equivalence queries: the oracle's own ('oracle': ELK, or the LLM judge), "
+        help="Equivalence queries: the oracle's own ('oracle': ELK, or LLM counterexample), "
              "or PAC sampling as in the paper ('pac'; reasoner, axioms, signature).",
     )
     parser.add_argument(
-        "--eq-mode", choices=["judge"], default="judge",
-        help="With an LLM's own equivalence queries (--eq oracle; axioms, signature): "
-             "'judge' asks yes/no whether H is complete, then for a counterexample "
-             "('combined' was removed on 2026-11-26).  In the language --eq-language says.",
-    )
-    parser.add_argument(
-        "--eq-language", choices=["style", "manchester", "nl"], default="style",
-        help="With an LLM's own equivalence queries: the language of the EQ prompts and "
-             "answers.  'style' (default): natural language with --prompt paper-nl-*, else "
-             "Manchester syntax; 'nl': the paper's 'C is a subcategory of D' whatever the "
-             "MQ prompt.",
-    )
-    parser.add_argument(
-        "--eq-check", choices=["nl"], default="nl",
-        help="With an LLM's own equivalence queries: each counterexample is checked with the "
-             "paper's MQ in natural language ('nl', the only form since 2026-11-26).",
-    )
-    parser.add_argument(
-        "--eq-check-system", choices=["s1"], default="s1",
-        help="With an LLM's own equivalence queries: the system prompt of the counterexample "
-             "check, 's1', the paper's simple one (the variants before it were removed on "
-             "2026-11-26; learner/prompts/llm_prompts.py CHECK_SYSTEM_PROMPTS).",
-    )
-    parser.add_argument(
-        "--eq-check-question", choices=["paper"], default="paper",
-        help="With an LLM's own equivalence queries: the question of the counterexample "
-             "check, the paper's MQ ('every' and 'atonce' were removed on 2026-11-26).",
-    )
-    parser.add_argument(
         "--eq-check-domain", choices=["off", "names"], default="off",
-        help="With an LLM's own equivalence queries and a paper prompt: what the check's "
-             "system prompt says about the domain.  'off': nothing; 'names': a note listing "
-             "the run's concept names and roles, which come from one domain, to be read in "
-             "that domain's sense (learner/prompts/llm_prompts.py domain_note).",
+        help="With an LLM's own equivalence queries: optional domain-vocabulary note in the "
+             "check system prompt ('off': none; 'names': list concept and role names in scope).",
     )
     parser.add_argument(
         "--eq-memory", action=argparse.BooleanOptionalAction, default=False,
-        help="With an LLM's own equivalence queries: list the counterexamples the check "
-             "rejected at earlier EQs in every later counterexample prompt "
-             "(--no-eq-memory turns a config's memory off).",
+        help="With an LLM's own equivalence queries: list counterexamples rejected at earlier "
+             "EQs in subsequent counterexample prompts.",
     )
     parser.add_argument(
         "--eq-explain", action=argparse.BooleanOptionalAction, default=False,
-        help="With an LLM's own equivalence queries: each retry line also says what to do "
-             "instead of the failed answer (no negation, only the listed names, a statement "
-             "not a concept, nothing H already implies).",
-    )
-    parser.add_argument(
-        "--eq-explain-form", action=argparse.BooleanOptionalAction, default=False,
-        help="With --eq-explain: also explain '¬', inverse roles and 'Nothing' (EL has no "
-             "negation, no inverse roles, no disjointness).",
+        help="With an LLM's own equivalence queries: add corrective guidance to retry lines "
+             "explaining why earlier answers could not be used.",
     )
     parser.add_argument(
         "--eq-mask", type=int, default=0, metavar="N",
-        help="With an LLM's own equivalence queries: after the first accepted "
-             "counterexample, a masked phase of N accepted counterexamples, whose prompts "
-             "show an empty H and leave the concepts H is about out of scope (default 0: off).",
+        help="With an LLM's own equivalence queries: after the first accepted counterexample, "
+             "run a masked phase of N counterexamples showing an empty H with H's concepts "
+             "out of scope (default 0: off).",
     )
     parser.add_argument(
-        "--eq-judge", action=argparse.BooleanOptionalAction, default=True,
-        help="With an LLM's own equivalence queries: start each EQ with the judge's yes/no "
-             "question (default). --no-eq-judge goes straight to the counterexample prompt; "
-             "it needs --eq-none.",
-    )
-    parser.add_argument(
-        "--eq-none", action=argparse.BooleanOptionalAction, default=False,
-        help="With an LLM's own equivalence queries (mode judge): the counterexample prompt "
-             "allows the one-word answer 'none' when the model knows nothing true that H "
-             "misses; it ends learning like the judge's yes. Not offered in the masked phase.",
+        "--eq-none", action=argparse.BooleanOptionalAction, default=True,
+        help="With an LLM's own equivalence queries: allow the one-word answer 'none' in the "
+             "counterexample prompt to end learning when H is complete (default: on).",
     )
     parser.add_argument(
         "--eq-temperature", type=float, default=0.0, metavar="T",
-        help="With an LLM's own equivalence queries: sample only the counterexample "
-             "prompts at T (Ollama's other defaults, seeded by --seed); the MQs, the "
-             "check and the judge keep --temperature.  0 (default): as the other queries.",
+        help="With an LLM's own equivalence queries: sample counterexample prompts at T "
+             "(seeded by --seed); MQs and checks keep --temperature.  0 (default): inherit.",
     )
     parser.add_argument(
         "--eq-max-new-tokens", type=_count, default=None, metavar="N",
-        help="With an LLM's own equivalence queries: the generation budget of the "
-             "counterexample prompts only; the MQs, the judge and the check keep "
-             "--max-new-tokens.  Unset: --max-new-tokens, but at least 128.",
-    )
-    parser.add_argument(
-        "--eq-generation", choices=["g2b"], default="g2b",
-        help="With an LLM's own equivalence queries (judge mode): how the counterexample "
-             "is asked for.  Only 'g2b': examples about cars (the variants tried in "
-             "cex13-cex17 were removed; learner/prompts/llm_prompts.py GENERATIONS).",
+        help="With an LLM's own equivalence queries: generation budget for counterexample "
+             "prompts only; MQs and checks keep --max-new-tokens (at least 128).",
     )
     parser.add_argument(
         "--max-eqs", type=int, default=None, metavar="N",
@@ -698,10 +645,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     llm_grp.add_argument(
         "--mq-asked-as", choices=["paper", "check"], default="paper",
-        help="With a paper prompt: ask the learner's own MQs (Phase 1, refinement) as the "
-             "paper does ('paper'), or exactly as the counterexample check is asked "
-             "('check': --eq-check, --eq-check-system, --eq-check-question, "
-             "--eq-check-domain), so that one "
+        help="Ask the learner's own MQs (Phase 1, refinement) as the paper does ('paper'), "
+             "or as the counterexample check ('check', with --eq-check-domain), so that one "
              "statement gets one answer within a run.",
     )
     llm_grp.add_argument(
@@ -833,20 +778,12 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             eq_settings = EQSettings(
-                mode=args.eq_mode,
-                language=args.eq_language,
-                check=args.eq_check,
-                check_system=args.eq_check_system,
-                check_question=args.eq_check_question,
                 check_domain=args.eq_check_domain,
                 memory=args.eq_memory,
                 explain=args.eq_explain,
-                explain_form=args.eq_explain_form,
                 mask=args.eq_mask,
                 none=args.eq_none,
-                judge=args.eq_judge,
                 temperature=args.eq_temperature,
-                generation=args.eq_generation,
                 attempts=args.eq_attempts,
                 max_new_tokens=args.eq_max_new_tokens,
             )

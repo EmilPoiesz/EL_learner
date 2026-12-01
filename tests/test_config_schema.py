@@ -72,18 +72,12 @@ def test_1_catalogue_matches_parser():
 
 
 def test_2_choices_are_the_codes():
-    from learner.oracles.llm_oracle import BACKENDS, EQ_CHECKS, EQ_LANGUAGES, EQ_MODES, PROMPT_STYLES
-    from learner.prompts.llm_prompts import CHECK_DOMAINS, CHECK_QUESTIONS, CHECK_SYSTEM_PROMPTS, GENERATIONS
+    from learner.oracles.llm_oracle import BACKENDS, PROMPT_STYLES
+    from learner.prompts.llm_prompts import CHECK_DOMAINS
     choices = lambda key: list(BY_KEY[key].choices)
     assert choices("oracle.backend") == list(BACKENDS)
     assert choices("oracle.mq.prompt") == list(PROMPT_STYLES)
-    assert choices("oracle.eq.mode") == list(EQ_MODES)
-    assert choices("oracle.eq.language") == list(EQ_LANGUAGES)
-    assert choices("oracle.eq.check.asked_as") == list(EQ_CHECKS)
-    assert choices("oracle.eq.check.system") == list(CHECK_SYSTEM_PROMPTS)
-    assert choices("oracle.eq.check.question") == list(CHECK_QUESTIONS)
     assert choices("oracle.eq.check.domain") == list(CHECK_DOMAINS)
-    assert choices("oracle.eq.counterexample.prompt") == list(GENERATIONS)
     for opt in OPTIONS:
         assert opt.help, opt.key
         if opt.kind == "choice":
@@ -92,7 +86,7 @@ def test_2_choices_are_the_codes():
 
 @pytest.mark.parametrize("change, message", [
     ({"oracle": {"kind": "signature", "eq": {"chek": {}}}}, "oracle.eq.chek: unknown key; expected one of"),
-    ({"oracle": {"kind": "signature", "eq": {"check": {"system": "s5"}}}}, "oracle.eq.check.system: 's5' is not one of"),
+    ({"oracle": {"kind": "signature", "eq": {"check": {"domain": "full"}}}}, "oracle.eq.check.domain: 'full' is not one of"),
     ({"learner": {"phase1": "no"}}, "learner.phase1: expected true or false"),
     ({"learner": {"max_eqs": -1}}, "learner.max_eqs: expected a whole number"),
     ({"seeds": []}, "seeds: expected a non-empty list"),
@@ -109,6 +103,10 @@ def test_3_load_errors_name_the_key(tmp_path, change, message):
 
 def test_3_required_and_valid(tmp_path):
     assert config_schema.load(_write(tmp_path, STANDARD)) == STANDARD
+    # Deprecated fixed/dismissed keys in historical configs are ignored without error.
+    flat = config_schema.flatten(STANDARD)
+    for legacy in config_schema.DEPRECATED_KEYS:
+        assert legacy not in flat
     config = {k: v for k, v in STANDARD.items() if k != "ontologies"}
     with pytest.raises(ConfigError, match="ontologies: required"):
         config_schema.load(_write(tmp_path, config))
@@ -119,14 +117,12 @@ def test_3_required_and_valid(tmp_path):
 
 def test_4_to_argv():
     argv = config_schema.to_argv(STANDARD)
-    pairs = dict(zip(argv[::2], argv[1::2]))
     assert "--no-precompute" in argv and "--eq-memory" in argv
     for flag in ("--model", "--ontology", "--seed", "--cluster"):
         assert flag not in argv                     # job options, or several to pick from
     expected = {"--max-eqs": "50", "--max-failed-eqs": "5", "--oracle": "signature",
-                "--prompt": "paper-advanced", "--eq": "oracle", "--eq-mode": "judge",
-                "--eq-generation": "g2b", "--eq-temperature": "1.0", "--eq-attempts": "3",
-                "--eq-check": "nl", "--eq-check-system": "s1", "--eq-check-question": "paper"}
+                "--prompt": "paper-advanced", "--eq": "oracle",
+                "--eq-temperature": "1.0", "--eq-attempts": "3"}
     flags = [a for a in argv if a.startswith("--")]
     assert set(flags) == set(expected) | {"--no-precompute", "--eq-memory"}
     rest = [a for a in argv if a not in ("--no-precompute", "--eq-memory")]
@@ -142,8 +138,8 @@ def test_5_cli_config_then_command_line(tmp_path):
     parser = run.build_parser()
     args = run.parse_args(parser, ["--config", path, "--ontology", "ontologies/university.owl",
                                     "--seed", "2", "--eq-attempts", "7"])
-    assert (args.oracle, args.prompt, args.eq_generation, args.eq_temperature) == \
-        ("signature", "paper-advanced", "g2b", 1.0)
+    assert (args.oracle, args.prompt, args.eq_temperature) == \
+        ("signature", "paper-advanced", 1.0)
     assert args.no_precompute and args.eq_memory and args.max_failed_eqs == 5
     assert args.eq_attempts == 7                     # the command line wins
     assert (args.ontology, args.seed) == ("ontologies/university.owl", 2)
@@ -168,9 +164,9 @@ def test_7_command_line(tmp_path, capsys):
     path = _write(tmp_path, STANDARD)
     assert config_schema.main([path, "get", "seeds"]) == 0
     assert config_schema.main([path, "get", "model"]) == 0
-    assert config_schema.main([path, "get", "oracle.eq.mode"]) == 0
+    assert config_schema.main([path, "get", "oracle.eq.kind"]) == 0
     assert config_schema.main([path, "get", "oracle.temperature"]) == 0
-    assert capsys.readouterr().out.split("\n")[:4] == ["0 1 2 3 4", "Mistral-7B-Instruct-v0.3", "judge", "0.0"]
+    assert capsys.readouterr().out.split("\n")[:4] == ["0 1 2 3 4", "Mistral-7B-Instruct-v0.3", "oracle", "0.0"]
     bad = _write(tmp_path, {**STANDARD, "seeds": "all"}, "bad.json")
     assert config_schema.main([bad, "get", "seeds"]) == 1
     assert "seeds: expected" in capsys.readouterr().err
@@ -294,14 +290,14 @@ def test_14_repair_majority_needs_repair_and_fresh_samples(capsys):
 
 def test_15_default_on_bool_turned_off(tmp_path):
     off = {**STANDARD, "oracle": {**STANDARD["oracle"],
-                                  "eq": {**STANDARD["oracle"]["eq"], "judge": False,
-                                         "counterexample": {**STANDARD["oracle"]["eq"]["counterexample"], "none": True}}}}
+                                  "eq": {**STANDARD["oracle"]["eq"],
+                                         "counterexample": {**STANDARD["oracle"]["eq"]["counterexample"], "none": False}}}}
     argv = config_schema.to_argv(off)
-    assert "--no-eq-judge" in argv and "--eq-judge" not in argv
+    assert "--no-eq-none" in argv and "--eq-none" not in argv
     args = run.parse_args(run.build_parser(), ["--config", _write(tmp_path, off), "--ontology",
                                                   "ontologies/animals.owl", "--seed", "0"])
-    assert args.eq_judge is False and args.eq_none
-    assert "--eq-judge" not in config_schema.to_argv(STANDARD)       # on, the default: no flag
+    assert args.eq_none is False
+    assert "--eq-none" not in config_schema.to_argv(STANDARD)       # on, the default: no flag
 
 
 def test_16_repair_at_once_needs_repair(capsys):
