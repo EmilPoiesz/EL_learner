@@ -11,7 +11,7 @@ import subprocess
 import time
 from typing import TYPE_CHECKING, Callable
 
-from learner.el_algorithm import GCI, STEPS, Oracle
+from learner.el_types import GCI, STEPS, Oracle
 
 if TYPE_CHECKING:
     from utils.evaluation import OntologyScore

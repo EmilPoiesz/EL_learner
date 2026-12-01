@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from learner.el_algorithm import ELConcept, GCI, existential_key
+from learner.el_types import ELConcept, GCI, existential_key
 
 
 # ---------------------------------------------------------------------------

@@ -36,7 +36,8 @@ import sys
 import time
 from typing import TYPE_CHECKING, Callable
 
-from learner.el_algorithm import GCI, Oracle, learn_el_terminology
+from learner.el_algorithm import learn_el_terminology
+from learner.el_types import GCI, Oracle, role_names
 from utils.reporting import (
     build_error_payload,
     build_result_payload,
@@ -182,7 +183,6 @@ def run_and_report(
 
     # The original ExactLearner-LLM's score: H vs O on every statement of four shapes.
     from utils.evaluation import score_against_reference, score_ontology
-    from learner.oracles.pac import role_names
 
     if info is not None:
         score = score_ontology(O_MQ, H_MQ, info.classes, info.roles, info.top)
@@ -317,8 +317,8 @@ def run_llm(
 ) -> bool:
     """Run the EL learner backed by a local language model (``LLMOracle``) over an ontology
     file, scored against it."""
-    from learner.oracles.hypothesis_reasoner import HypothesisReasoner
     from learner.oracles.llm_oracle import LLMOracle
+    from utils.hypothesis_reasoner import HypothesisReasoner
     from utils.java_utils import build_classpath
 
     ontology_path = _resolve_path(args.ontology)

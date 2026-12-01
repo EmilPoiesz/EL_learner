@@ -36,7 +36,7 @@ from functools import cache
 
 import owlready2
 
-from learner.el_algorithm import ELConcept
+from learner.el_types import ELConcept
 
 logger = logging.getLogger(__name__)
 

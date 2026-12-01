@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from learner.el_algorithm import ELConcept, GCI, existential_key
+from learner.el_types import ELConcept, GCI, existential_key, rhs_conjuncts
 
 
 # ---------------------------------------------------------------------------
@@ -120,14 +120,6 @@ def paper_is_true(response: str) -> bool:
     Anything else, including an unparseable answer, counts as False.
     """
     return response.lower().replace(".", "").replace("\\n", "").strip() == "true"
-
-
-def rhs_conjuncts(concept: ELConcept) -> list[ELConcept]:
-    """The conjuncts of a concept: each atom and each existential on its own."""
-    return (
-        [ELConcept({a}) for a in sorted(concept.atoms)]
-        + [ELConcept(existentials={e}) for e in sorted(concept.existentials, key=existential_key)]
-    )
 
 
 def desaturate(concept: ELConcept, holds: Callable[[ELConcept], bool],

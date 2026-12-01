@@ -49,9 +49,9 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 ```
 .
 ├── learner/
-│   ├── el_algorithm.py              # Core learning algorithm, EL concept data structures, Oracle ABC
+│   ├── el_types.py                  # ELConcept, GCI, structural helpers, step tracking, Oracle ABC
+│   ├── el_algorithm.py              # Core learning algorithm and hypothesis repair
 │   └── oracles/
-│       ├── hypothesis_reasoner.py   # HypothesisReasoner — shared H-entailment component
 │       ├── reasoner_oracle.py       # ReasonerOracle — O-oracle backed by OWL API + ELK
 │       ├── llm_oracle.py            # LLMOracle — O-oracle backed by a local LLM (vLLM/HF); EQSettings
 │       ├── llm_prompts.py           # This project's prompts: system messages, MQ/EQ prompts, check variants
@@ -59,6 +59,7 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 │       └── pac.py                   # PACOracle — PAC-sampling equivalence queries, as the original paper
 ├── utils/
 │   ├── java_utils.py                # Java and jar discovery, gateway lifecycle, load_ontology (OWL API read)
+│   ├── hypothesis_reasoner.py       # HypothesisReasoner — general-purpose ELK entailment wrapper over OWLGateway
 │   ├── owl_parser.py                # OWL/Turtle ontology parser and writer (rdflib-based)
 │   ├── el_syntax.py                 # EL as text: Manchester syntax and natural language, written and parsed
 │   ├── config_schema.py             # JSON run configuration schema, validation, and CLI flag mapping
@@ -120,7 +121,7 @@ This produces `OWLGateway.class` (Java 11 bytecode, also when compiled with a ne
 
 ### Oracle abstraction
 
-The learning algorithm interacts with the outside world exclusively through the `Oracle` ABC defined in `el_algorithm.py`. The learner uses these members:
+The learning algorithm interacts with the outside world exclusively through the `Oracle` ABC defined in `el_types.py` (re-exported by `el_algorithm.py`). The learner uses these members:
 
 | Method | Description |
 |---|---|
@@ -262,7 +263,7 @@ The `LLMOracle` uses a local HuggingFace model as the O-oracle. The model is loa
 ```python
 import os
 from utils.java_utils import build_classpath
-from learner.oracles.hypothesis_reasoner import HypothesisReasoner
+from utils.hypothesis_reasoner import HypothesisReasoner
 from learner.oracles.llm_oracle import LLMOracle
 from learner.el_algorithm import learn_el_terminology
 

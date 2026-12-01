@@ -3,7 +3,7 @@ import subprocess
 
 from py4j.java_gateway import JavaGateway, GatewayParameters
 
-from learner.el_algorithm import GCI
+from learner.el_types import GCI
 from utils.java_utils import OntologyInfo, encode, find_java, load_ontology, start_gateway
 
 logger = logging.getLogger(__name__)

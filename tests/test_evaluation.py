@@ -69,7 +69,7 @@ def test_3_upstream_counts(name, statements, entailed):
 
 
 def test_4_top_lhs_entailment():
-    from learner.oracles.hypothesis_reasoner import HypothesisReasoner
+    from utils.hypothesis_reasoner import HypothesisReasoner
     from utils.java_utils import build_classpath
     top, person = ELConcept(), ELConcept({"Person"})
     has_head = ELConcept(existentials={("has", ELConcept({"Head"}))})

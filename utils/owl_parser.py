@@ -5,7 +5,7 @@ from typing import Callable
 
 from rdflib import OWL, RDF, RDFS, Graph, Namespace, URIRef, BNode
 from rdflib.collection import Collection
-from learner.el_algorithm import ELConcept, GCI
+from learner.el_types import ELConcept, GCI
 
 
 def _rdf_list(g: Graph, items: list, new_bnode: Callable[[], BNode] = BNode) -> URIRef | BNode:

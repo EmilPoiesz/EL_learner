@@ -23,16 +23,15 @@ from typing import Callable, Optional, TypeVar
 from transformers import pipeline, GenerationConfig, set_seed
 
 from utils.cache.cache import LLMCache
-from learner.el_algorithm import (Oracle, OracleError, HRepaired, ELConcept, GCI, current_step, gci_implies,
-                                  subsumed_without_axioms)
+from learner.el_types import (Oracle, OracleError, HRepaired, ELConcept, GCI, current_step, gci_implies,
+                              rhs_conjuncts, subsumed_without_axioms)
 from utils.el_syntax import (IS_A_PATTERN, NAME_PATTERN, gci_names, gci_to_manchester, gci_to_nl,
                              parse_manchester_gci, parse_nl_gci, without_brackets)
-from learner.oracles.hypothesis_reasoner import HypothesisReasoner
+from utils.hypothesis_reasoner import HypothesisReasoner
 from learner.oracles import llm_prompts as prompts
 from learner.oracles.llm_prompts import CHECK_DOMAINS, CHECK_QUESTIONS, CHECK_SYSTEM_PROMPTS, GENERATIONS
 from learner.oracles.upstream import (OLLAMA_SAMPLING, PAPER_NL_STYLES, PAPER_SYSTEM_PROMPTS, desaturate,
-                                      paper_is_true, rhs_conjuncts, upstream_gci_text,
-                                      upstream_natural_language)
+                                      paper_is_true, upstream_gci_text, upstream_natural_language)
 
 logger = logging.getLogger(__name__)
 

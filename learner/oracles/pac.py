@@ -21,24 +21,9 @@ import math
 import random
 from typing import Callable, Iterable, Optional
 
-from learner.el_algorithm import ELConcept, GCI, Oracle
+from learner.el_types import ELConcept, GCI, Oracle, role_names
 
 logger = logging.getLogger(__name__)
-
-
-def role_names(gcis: Iterable[GCI]) -> set[str]:
-    """Every role name that occurs in an existential of the given GCIs."""
-    roles: set[str] = set()
-
-    def _walk(concept: ELConcept) -> None:
-        for role, filler in concept.existentials:
-            roles.add(role)
-            _walk(filler)
-
-    for gci in gcis:
-        _walk(gci.lhs)
-        _walk(gci.rhs)
-    return roles
 
 
 class PACSampler:

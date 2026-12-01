@@ -11,7 +11,7 @@ import ast
 import re
 from typing import Sequence
 
-from learner.el_algorithm import GCI, existential_key
+from learner.el_types import GCI, existential_key
 from utils.el_syntax import gci_to_manchester, gci_to_nl, hypothesis_to_manchester, hypothesis_to_nl
 
 

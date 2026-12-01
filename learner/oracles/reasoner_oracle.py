@@ -5,13 +5,13 @@ import os
 
 from py4j.java_gateway import JavaGateway, GatewayParameters
 
-from learner.el_algorithm import Oracle, ELConcept, GCI
+from learner.el_types import Oracle, ELConcept, GCI
 from typing import Optional
 
 from utils.java_utils import (OntologyInfo, build_classpath, encode, find_java,
                               load_ontology, start_gateway)
 from utils.evaluation import all_statements
-from learner.oracles.hypothesis_reasoner import HypothesisReasoner
+from utils.hypothesis_reasoner import HypothesisReasoner
 from utils.owl_parser import extract_ontology
 
 logger = logging.getLogger(__name__)
