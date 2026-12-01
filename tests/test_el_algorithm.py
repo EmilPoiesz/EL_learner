@@ -80,15 +80,13 @@ Test catalogue
 62  learn_el_terminology    — repair: a queued proposal H already entails is skipped, learning goes on
 63  learn_el_terminology    — repair: the no-progress guard forgets a counterexample once the repair changed H
 64  learn_el_terminology    — repair: a counterexample's part refuted in the same EQ never enters H
-65  repair                  — repair_majority: a denied part is asked again; refuted only when "no" has 2 of 3
-66  learn_el_terminology    — repair_at_once: an EQ whose proposal repaired H ends; learning goes on, H right
-67  learn_el_terminology    — refuted_per_repair: the list is empty after each repair; a removed wrong axiom comes back and is repaired again
-68  learn_el_terminology    — repair_at_once: a proposal the repair confirms (H now misses it) is that EQ's counterexample, learned in the same round
+66  learn_el_terminology    — repair: an EQ whose proposal repaired H ends immediately; learning goes on, H right
+68  learn_el_terminology    — repair: a proposal the repair confirms (H now misses it) is that EQ's counterexample, learned in the same round
 69  repair                  — each repair's exit is recorded: α confirmed, H changed (H still implies α / the model denies α), H unchanged
-70  repair                  — repair_until_confirmed: α also follows from a second H′; its wrong part is found in the same repair
 73  learn_el_terminology    — a second run on the same oracle goes as on a fresh one: no refutations, repair log or counts carried over
 74  learn_el_terminology    — events: a round that adds only a decomposition link reports the link, not α as added
 75  learn_el_terminology    — the oracle records proposals that follow from H only in a run with repair
+76  learn_el_terminology    — a custom HypothesisRepairer subclass plugs into learning and reporting without touching the loop
 """
 
 from __future__ import annotations
@@ -96,9 +94,6 @@ from __future__ import annotations
 import pytest
 
 from learner.el_algorithm import (
-    ELConcept,
-    GCI,
-    Oracle,
     compute_left_essential,
     compute_right_essential,
     decompose_left,
@@ -109,6 +104,25 @@ from learner.el_algorithm import (
     saturate_left,
     sibling_merge,
     unsaturate_left,
+)
+from learner.el_types import (
+    ELConcept,
+    GCI,
+    conjoin,
+    gci_implies,
+    remove_subtree,
+    rhs_conjuncts,
+    subsumed_without_axioms,
+)
+from learner.oracles.base import HRepaired, Oracle, OracleError
+from learner import repair as repair_mod
+from learner.repair import (
+    EXIT_CONFIRMED,
+    EXIT_DENIED,
+    EXIT_STILL_IMPLIED,
+    EXIT_UNCHANGED,
+    check_refuted,
+    repair_followed,
 )
 
 # ---------------------------------------------------------------------------
@@ -783,7 +797,6 @@ def test_42_unnormalisable_counterexample_skipped(caplog, repeat, expected_eqs):
 def test_43_oracle_error_returns_h_so_far(caplog, where):
     # An oracle with no usable answer (an LLM reply that does not parse) ends the
     # run with a warning; the H learned before it is kept, not lost to a crash.
-    from learner.el_algorithm import OracleError
     C = ELConcept(frozenset({"C"}))
 
     class MockOracle:
@@ -816,7 +829,6 @@ def test_43_oracle_error_returns_h_so_far(caplog, where):
 def test_44_remove_subtree_by_path():
     # The same filler object under r and under s: removing ∃t.C below r must leave
     # the s-branch alone.  (By object identity, both branches would lose it.)
-    from learner.el_algorithm import remove_subtree
     C = ELConcept(frozenset({"C"}))
     X = ELConcept(frozenset({"B"}), frozenset({("t", C)}))
     shared = ELConcept(frozenset({"A"}), frozenset({("r", X), ("s", X)}))
@@ -878,8 +890,6 @@ def test_46_precomputation_off_skips_phase1(precomputation, expected_mqs):
     (1, 3, {GCI(A, B)}),      # EQ 1 fails, EQ 2 gives A ⊑ B, EQ 3 says H ≡ O
 ])
 def test_47_failed_eqs_tolerated(caplog, max_failed_eqs, expected_eqs, expected_h):
-    from learner.el_algorithm import OracleError
-
     class MockOracle:
         signature = {"A", "B"}
 
@@ -985,7 +995,6 @@ def _entails(tbox, gci: GCI) -> bool:
     """tbox ⊨ gci for a small acyclic EL TBox: grow the left side's tree with every
     right side whose left side it matches (structurally), children first, until
     nothing changes; then check the right side structurally."""
-    from learner.el_algorithm import subsumed_without_axioms
 
     def grow(c: ELConcept, depth: int = 0) -> ELConcept:
         assert depth < 20, "cyclic TBox"
@@ -1164,12 +1173,11 @@ class _BeliefOracle(Oracle):
         return _entails(self.O, gci)
 
     def _EQ(self, H):
-        from learner.el_algorithm import _conj, _conjuncts
         for h in sorted(H, key=str):
             if _entails(self.O, h):
                 continue
-            core = [c for c in _conjuncts(h.rhs) if _entails(self.O, GCI(h.lhs, c))]
-            alpha = GCI(h.lhs, _conj(core)) if core else None
+            core = [c for c in rhs_conjuncts(h.rhs) if _entails(self.O, GCI(h.lhs, c))]
+            alpha = GCI(h.lhs, conjoin(core)) if core else None
             if alpha is not None and (h, alpha) not in self.proposed:
                 self.proposed.add((h, alpha))
                 self.__dict__.setdefault("followed_from_H", []).append(alpha)
@@ -1192,13 +1200,12 @@ _BIRD, _ANIMAL, _BACKBONE, _EGG = (ELConcept(frozenset({n})) for n in ("Bird", "
 
 
 def test_56_repair_refutes_the_denied_part_and_weakens_H():
-    from learner.el_algorithm import _repair_followed
     O = {GCI(_BIRD, _ANIMAL)}
     oracle = _BeliefOracle(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird"})
     H = {GCI(_BIRD, ELConcept(frozenset({"Animal", "Backbone"})))}
     oracle.followed_from_H = [GCI(_BIRD, _ANIMAL)]
     queue = []
-    assert _repair_followed(oracle, H, lambda g: _entails(H, g), 1, queue)
+    assert repair_followed(oracle, H, lambda g: _entails(H, g), 1, queue)
     assert oracle.refuted == [GCI(_BIRD, _BACKBONE)]
     assert H == {GCI(_BIRD, _ANIMAL)}
     # The wrong belief still holds for the teacher's MQs, but the refutation comes first.
@@ -1207,7 +1214,6 @@ def test_56_repair_refutes_the_denied_part_and_weakens_H():
 
 
 def test_57_repair_refutes_a_filler_part_by_part():
-    from learner.el_algorithm import _repair_followed
     lays = lambda f: ELConcept(existentials=frozenset({("lays", f)}))
     O = {GCI(_BIRD, lays(_EGG))}
     oracle = _BeliefOracle(O, {GCI(_BIRD, lays(ELConcept(frozenset({"Animal", "Egg"}))))},
@@ -1215,7 +1221,7 @@ def test_57_repair_refutes_a_filler_part_by_part():
     H = {GCI(_BIRD, lays(ELConcept(frozenset({"Animal", "Egg"}))))}
     oracle.followed_from_H = [GCI(_BIRD, lays(_EGG))]
     queue = []
-    _repair_followed(oracle, H, lambda g: _entails(H, g), 1, queue)
+    repair_followed(oracle, H, lambda g: _entails(H, g), 1, queue)
     # Only the part denied on its own is refuted: it blocks every filler holding Animal.
     assert oracle.refuted == [GCI(_BIRD, lays(_ANIMAL))]
     assert H == set()
@@ -1237,13 +1243,12 @@ def test_58_learning_with_repair_removes_the_wrong_belief(repair):
 
 
 def test_59_repair_skips_a_proposal_true_of_anything():
-    from learner.el_algorithm import _repair_followed
     O = {GCI(_BIRD, _ANIMAL)}
     oracle = _BeliefOracle(O, set(), {"Animal", "Bird"})
     H = {GCI(_BIRD, _ANIMAL)}
     oracle.followed_from_H = [GCI(_BIRD, ELConcept())]   # Bird ⊑ ⊤
     asked = oracle.mq_count
-    assert not _repair_followed(oracle, H, lambda g: _entails(H, g), 1, [])
+    assert not repair_followed(oracle, H, lambda g: _entails(H, g), 1, [])
     assert oracle.mq_count == asked and H == {GCI(_BIRD, _ANIMAL)}
     assert oracle.repair_log[0]["outcome"] == "follows from the empty H, skipped"
 
@@ -1252,7 +1257,6 @@ def test_60_failed_eq_repaired_is_no_failed_eq():
     # EQ 1 teaches Bird ⊑ Animal, saturated with the wrong belief to Bird ⊑ Animal ⊓ Backbone.
     # EQ 2 gives no usable counterexample, only a proposal that follows from H; the repair
     # refutes the wrong part.  With max_failed_eqs 0 the run goes on, and the oracle is told.
-    from learner.el_algorithm import OracleError
 
     class FailsOnce(_BeliefOracle):
         rescued = 0
@@ -1275,20 +1279,19 @@ def test_60_failed_eq_repaired_is_no_failed_eq():
 
 
 def test_61_round_cap_reported(monkeypatch):
-    # H entails the refuted A ⊑ C through A ⊑ B and B ⊑ C, which _weaken alone cannot see.
+    # H entails the refuted A ⊑ C through A ⊑ B and B ⊑ C, which weaken alone cannot see.
     # With no rounds left, the outcome must not read "repaired".
-    from learner import el_algorithm
     A, B_, C_ = (ELConcept(frozenset({n})) for n in "ABC")
     oracle = _BeliefOracle({GCI(A, B_)}, set(), {"A", "B", "C"})
     oracle.refuted = [GCI(A, C_)]
     H = {GCI(A, B_), GCI(B_, C_)}
-    monkeypatch.setattr(el_algorithm, "ENFORCE_ROUNDS", 0)
-    el_algorithm._check_refuted(oracle, H, lambda g: _entails(H, g), 1)
+    monkeypatch.setattr(repair_mod, "ENFORCE_ROUNDS", 0)
+    check_refuted(oracle, H, lambda g: _entails(H, g), 1)
     event = oracle.repair_log[-1]
     assert event["outcome"] == "H still entails a refuted statement"
     assert event["still_entailed"] == [str(GCI(A, C_))]
-    monkeypatch.setattr(el_algorithm, "ENFORCE_ROUNDS", 20)    # with rounds: B ⊑ C is denied and dropped
-    el_algorithm._check_refuted(oracle, H, lambda g: _entails(H, g), 2)
+    monkeypatch.setattr(repair_mod, "ENFORCE_ROUNDS", 20)    # with rounds: B ⊑ C is denied and dropped
+    check_refuted(oracle, H, lambda g: _entails(H, g), 2)
     assert oracle.repair_log[-1]["outcome"] == "repaired" and not _entails(H, GCI(A, C_))
 
 
@@ -1371,7 +1374,6 @@ def test_64_refuted_part_of_counterexample_never_enters_h():
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
     from learner.el_algorithm import _learn
     _learn(oracle, H, 20, precomputation=False, repair=True)
-    from learner.el_algorithm import gci_implies
     refuted = GCI(_BIRD, _lays("Animal"))
     assert refuted in oracle.refuted
     assert not any(gci_implies(g, refuted) for g in added)          # never added, not even for a round
@@ -1379,52 +1381,10 @@ def test_64_refuted_part_of_counterexample_never_enters_h():
     assert all(_entails(H, ax) for ax in O)
 
 
-class _Scripted:
-    """The repair questions' answers, in order (direct_MQ), for _dispute alone."""
-
-    def __init__(self, answers):
-        self.answers, self.calls = list(answers), 0
-
-    def direct_MQ(self, gci):
-        self.calls += 1
-        return self.answers.pop(0)
-
-
-@pytest.mark.parametrize("majority, answers, refuted, calls, note", [
-    (False, [False], True, 1, None),                        # today: one "no" refutes
-    (True, [True], False, 1, None),                         # a first "yes": nothing more asked
-    (True, [False, False], True, 2, "no, no"),              # two "no": settled, no third question
-    (True, [False, True, True], False, 3, "no, yes, yes"),
-    (True, [False, True, False], True, 3, "no, yes, no"),
-])
-def test_65_repair_majority(majority, answers, refuted, calls, note):
-    from learner.el_algorithm import _dispute
-    oracle = _Scripted(answers)
-    event = {"refuted": []}
-    assert _dispute(oracle, [GCI(_BIRD, _BACKBONE)], event, majority) is refuted
-    assert (GCI(_BIRD, _BACKBONE) in oracle.refuted) is refuted and oracle.calls == calls
-    assert event.get("second_opinion", [None])[-1] in (None, f"{GCI(_BIRD, _BACKBONE)}: {note}")
-    assert oracle.answers == []
-
-
-def test_65_repair_majority_filler_part_by_part():
-    # Bird ⊑ ∃lays.(Animal ⊓ Egg) denied (no, no); then each filler part: Animal denied
-    # (no, no), Egg confirmed after all (no, yes, yes): only Bird ⊑ ∃lays.Animal is refuted.
-    from learner.el_algorithm import _dispute
-    oracle = _Scripted([False, False, False, False, False, True, True])
-    event = {"refuted": []}
-    assert _dispute(oracle, [GCI(_BIRD, _lays("Animal", "Egg"))], event, majority=True)
-    assert oracle.refuted == [GCI(_BIRD, _lays("Animal"))] and oracle.calls == 7
-    assert len(event["second_opinion"]) == 3
-
-
-@pytest.mark.parametrize("at_once", [False, True])
-def test_66_repair_at_once(at_once):
+def test_66_repair_during_eq():
     # EQ 1 teaches Bird ⊑ Animal, saturated with the wrong belief to Bird ⊑ Animal ⊓ Backbone.
-    # EQ 2's first proposal, Bird ⊑ Animal, follows from H.  At once: the repair runs during
-    # the EQ, changes H, and the EQ ends before its counterexample; after: the EQ goes on,
-    # returns Bird ⊑ Egg, and the repair runs afterwards.  Both end with H right.
-    from learner.el_algorithm import HRepaired
+    # EQ 2's first proposal, Bird ⊑ Animal, follows from H: repair runs immediately during the
+    # EQ, changes H, and the EQ ends before its counterexample; learning goes on and ends right.
 
     class Proposes(_BeliefOracle):
         ended_early = 0
@@ -1444,42 +1404,22 @@ def test_66_repair_at_once(at_once):
 
     O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, _EGG)}
     oracle = Proposes(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird", "Egg"})
-    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=True,
-                             repair_at_once=at_once)
+    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=True)
     assert all(_entails(H, ax) for ax in O) and not _entails(H, GCI(_BIRD, _BACKBONE))
     assert GCI(_BIRD, _BACKBONE) in oracle.refuted
-    assert oracle.ended_early == (1 if at_once else 0)
-    assert set(oracle.hook_seen) == {at_once}
-    from learner.el_algorithm import EXIT_STILL_IMPLIED
+    assert oracle.ended_early == 1
+    assert set(oracle.hook_seen) == {True}
     assert [ev["exit"] for ev in oracle.repair_log] == [EXIT_STILL_IMPLIED]
     assert oracle.repair_now is None                    # the hook is gone after learning
 
 
-@pytest.mark.parametrize("per_repair", [False, True])
-def test_67_refuted_per_repair(per_repair):
-    # EQ 1 teaches Bird ⊑ Animal, saturated with the wrong belief to Bird ⊑ Animal ⊓ Backbone;
-    # EQ 2's proposal Bird ⊑ Animal makes the repair refute Bird ⊑ Backbone.  EQ 2's
-    # counterexample Bird ⊑ ∃lays.Egg is then saturated: kept for the run, the refuted
-    # Backbone is answered no; per repair the model is asked, believes it, and EQ 3 repairs
-    # it again.  Both end with H right.
-    O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, _lays("Egg"))}
-    oracle = _BeliefOracle(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird", "Egg"})
-    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=True,
-                             refuted_per_repair=per_repair)
-    assert all(_entails(H, ax) for ax in O) and not _entails(H, GCI(_BIRD, _BACKBONE))
-    assert oracle.refuted == ([] if per_repair else [GCI(_BIRD, _BACKBONE)])
-    refutations = [ev for ev in oracle.repair_log if str(GCI(_BIRD, _BACKBONE)) in ev["refuted"]]
-    assert len(refutations) == (2 if per_repair else 1)
-    assert oracle.eq_count == (4 if per_repair else 3)
-
-
-def test_68_repair_at_once_learns_the_confirmed_proposal_at_once(caplog):
+def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
     # H holds the wrong Bird ⊑ ∃lays.(Animal ⊓ Egg).  EQ 1 proposes its correct core,
     # Bird ⊑ ∃lays.Egg; the repair refutes Bird ⊑ ∃lays.Animal, which drops the whole
     # filler, and confirms the proposal.  It is EQ 1's counterexample: learned in the same
     # round, not queued for a round of its own.  EQ 2 then finds H complete.
     import logging
-    from learner.el_algorithm import HRepaired, _learn
+    from learner.el_algorithm import _learn
     alpha = GCI(_BIRD, _lays("Egg"))
 
     class AtOnce(_BeliefOracle):
@@ -1496,13 +1436,12 @@ def test_68_repair_at_once_learns_the_confirmed_proposal_at_once(caplog):
     oracle = AtOnce({alpha}, set(), {"Animal", "Bird", "Egg"})
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
     with caplog.at_level(logging.INFO, logger="learner.el_algorithm"):
-        _learn(oracle, H, 10, precomputation=False, repair=True, repair_at_once=True)
+        _learn(oracle, H, 10, precomputation=False, repair=True)
     assert _entails(H, alpha) and not _entails(H, GCI(_BIRD, _lays("Animal")))
     assert oracle.eq_count == 2
     assert "(the proposal the repair confirmed)" in caplog.text
     assert "reused" not in caplog.text                                  # never through the queue
     assert [ev.get("queued") for ev in oracle.repair_log] == [True]
-    from learner.el_algorithm import EXIT_CONFIRMED
     assert [ev["exit"] for ev in oracle.repair_log] == [EXIT_CONFIRMED]
 
 
@@ -1511,7 +1450,6 @@ def test_69_repair_exits():
     # refutes Bird ⊑ ∃lays.Animal and drops the filler, so H misses the proposal; asked once more,
     # the model denies it: "H changed", not learned.  A proposal whose parts the model all confirms
     # leaves H unchanged.
-    from learner.el_algorithm import EXIT_DENIED, EXIT_UNCHANGED, _repair_followed
     alpha = GCI(_BIRD, _lays("Egg"))
 
     class Denies(_BeliefOracle):
@@ -1522,43 +1460,19 @@ def test_69_repair_exits():
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
     oracle.followed_from_H = [alpha]
     queue = []
-    assert _repair_followed(oracle, H, lambda g: _entails(H, g), 1, queue)
+    assert repair_followed(oracle, H, lambda g: _entails(H, g), 1, queue)
     assert queue == [] and oracle.repair_log[-1]["exit"] == EXIT_DENIED == oracle.repair_exit
     # Every part confirmed: nothing refuted, H unchanged.
     oracle = _BeliefOracle({alpha}, set(), {"Animal", "Bird", "Egg"})
     H = {alpha}
     oracle.followed_from_H = [alpha]
-    assert not _repair_followed(oracle, H, lambda g: _entails(H, g), 1, [])
+    assert not repair_followed(oracle, H, lambda g: _entails(H, g), 1, [])
     assert oracle.repair_log[-1]["exit"] == EXIT_UNCHANGED == oracle.repair_exit
-
-
-@pytest.mark.parametrize("until_confirmed", [False, True])
-def test_70_repair_until_confirmed(until_confirmed):
-    # α = Bird ⊑ ∃lays.Egg follows from Bird ⊑ ∃lays.(Animal ⊓ Egg) (the H′ found first) and from
-    # {Bird ⊑ Oviparous ⊓ Backbone, Oviparous ⊑ ∃lays.Egg}.  The repair denies ∃lays.Animal and drops
-    # the first axiom; α still follows from the second H′, whose parts nobody asked about.  Only with
-    # the option is that H′ disputed too, and the wrong Bird ⊑ Backbone found.
-    from learner.el_algorithm import EXIT_STILL_IMPLIED, _repair_followed
-    ovi = ELConcept(frozenset({"Oviparous"}))
-    alpha = GCI(_BIRD, _lays("Egg"))
-    O = {alpha, GCI(_BIRD, ovi), GCI(ovi, _lays("Egg"))}
-    oracle = _BeliefOracle(O, set(), {"Animal", "Backbone", "Bird", "Egg", "Oviparous"})
-    H = {GCI(_BIRD, _lays("Animal", "Egg")),
-         GCI(_BIRD, ELConcept(frozenset({"Oviparous", "Backbone"}))),
-         GCI(ovi, _lays("Egg"))}
-    oracle.followed_from_H = [alpha]
-    assert _repair_followed(oracle, H, lambda g: _entails(H, g), 1, [], until_confirmed=until_confirmed)
-    ev = oracle.repair_log[-1]
-    assert _entails(H, alpha) and ev["exit"] == EXIT_STILL_IMPLIED
-    assert ("Bird ⊑ Backbone" in ev["refuted"]) is until_confirmed
-    assert _entails(H, GCI(_BIRD, _BACKBONE)) is not until_confirmed
-    assert ev.get("alpha_rounds", 0) == (1 if until_confirmed else 0)
 
 
 def test_71_hierarchy_saturation_matches_paper_in_fillers():
     # Code review #4 (Option B): inside ∃r fillers, hierarchy saturation keeps
     # alphabetical order so it learns the exact same GCI as "paper" when H is sound.
-    from learner.el_algorithm import saturate_concept_rhs, subsumed_without_axioms
 
     at = lambda *n: ELConcept(frozenset(n), frozenset())
 
@@ -1585,10 +1499,9 @@ def test_71_hierarchy_saturation_matches_paper_in_fillers():
 
 
 def test_72_repair_keeps_later_proposals_after_h_weakened():
-    # Code review #13: when several proposals follow from H in one _repair_followed call
+    # Code review #13: when several proposals follow from H in one repair_followed call
     # and the first repair weakens H so it no longer entails the second, the second is
     # still checked with direct_MQ, queued if confirmed, and logged in repair_log.
-    from learner.el_algorithm import EXIT_CONFIRMED, _repair_followed
 
     O = {GCI(_BIRD, _lays("Egg", "Shell"))}
     H = {GCI(_BIRD, _lays("Animal", "Egg", "Shell"))}
@@ -1596,7 +1509,7 @@ def test_72_repair_keeps_later_proposals_after_h_weakened():
     a1, a2 = GCI(_BIRD, _lays("Egg")), GCI(_BIRD, _lays("Shell"))
     o.followed_from_H = [a1, a2]
     queue = []
-    assert _repair_followed(o, H, lambda g: _entails(H, g), 1, queue)
+    assert repair_followed(o, H, lambda g: _entails(H, g), 1, queue)
     assert queue == [a1, a2]
     assert [e["proposal"] for e in o.repair_log] == [str(a1), str(a2)]
     assert o.repair_log[1]["queued"] is True and o.repair_log[1]["exit"] == EXIT_CONFIRMED
@@ -1624,8 +1537,9 @@ def test_73_second_run_on_the_same_oracle_starts_from_scratch():
 def test_74_learned_event_reports_only_what_was_added(monkeypatch):
     # An inconsistent oracle's round: α (Cat ⊑ Cat here) already follows from H, but
     # decomposition found the new link Cat ⊑ Carnivore.  Only the link enters H, so the
-    # "learned" row must say added: None and list the link (code review 2026-12-01, 28).
+    # "learned" event must say added: None and list the link (code review 2026-12-01, 28).
     import learner.el_algorithm as el
+    from utils.reporting import format_round_event
     real = el.compute_right_essential
     calls = []
 
@@ -1637,11 +1551,12 @@ def test_74_learned_event_reports_only_what_was_added(monkeypatch):
         return real(**kw)
 
     monkeypatch.setattr(el, "compute_right_essential", first_round_only_link)
-    rows = []
+    events = []
     oracle = _FamilyOracle(O=_CAT_O, ce=_CAT_CE, signature=_CAT_SIG)
     H = el.learn_el_terminology(oracle, max_iterations=10, precomputation=False,
-                                reuse_counterexamples=True, on_round=rows.append)
+                                reuse_counterexamples=True, on_round=events.append)
     assert all(_entails(H, ax) for ax in _CAT_O)
+    rows = [format_round_event(ev) for ev in events]
     first = next(r for r in rows if r["event"] == "learned")
     assert first["added"] is None and first["links"] == [str(_CAT_LINK)]
     later = [r for r in rows if r["event"] == "learned"][1:]
@@ -1659,3 +1574,36 @@ def test_75_collect_followed_from_H_only_with_repair(repair):
     assert seen and set(seen) == {repair}
     oracle.start_run()                                   # the next run decides afresh
     assert oracle.collect_followed_from_H is False
+
+
+def test_76_custom_repairer_subclass_and_notes_reporting(capsys):
+    from learner.repair import HypothesisRepairer, RepairConfig, build_repairer
+    from utils.reporting import print_repairs
+
+    assert build_repairer(False) is None
+    assert build_repairer(None) is None
+    assert build_repairer(RepairConfig(enabled=False)) is None
+    assert isinstance(build_repairer(RepairConfig(enabled=True)), HypothesisRepairer)
+
+    class AnnotatedRepairer(HypothesisRepairer):
+        def __init__(self):
+            super().__init__()
+            self.checked = []
+
+        def is_denied(self, q, event):
+            denied = super().is_denied(q, event)
+            self.checked.append((q, denied))
+            if denied:
+                event.setdefault("notes", []).append(("policy", f"denied {q}"))
+            return denied
+
+    O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, _lays("Egg"))}
+    oracle = _BeliefOracle(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird", "Egg"})
+    repairer = AnnotatedRepairer()
+    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=repairer)
+    assert all(_entails(H, ax) for ax in O) and not _entails(H, GCI(_BIRD, _BACKBONE))
+    assert (GCI(_BIRD, _BACKBONE), True) in repairer.checked
+    assert oracle.repair_now is None
+    print_repairs(oracle)
+    out = capsys.readouterr().out
+    assert "policy       denied Bird ⊑ Backbone" in out

@@ -16,11 +16,8 @@ Tests for utils/config_schema.py and ``run.py --config``.
    max_new_tokens 0, ε 0, δ 0 or 1 (code review 2026-11-26, finding 14)
 12 --repair needs an LLM's own EQs: with the reasoner or PAC sampling it is an error (finding 23)
 13 every bool a config can set, the command line can undo: --no-repair, --thinking (finding 22)
-14 --repair-majority needs --repair, and with an LLM oracle a repair temperature above 0
-15 to_argv: a bool on by default and off in the config is passed as --no-<flag> (oracle.eq.judge)
-16 --repair-at-once needs --repair
-17 --refuted-per-repair needs --repair; the config option becomes the flag
-18 --repair-until-confirmed needs --repair; the config option becomes the flag
+14 retired repair keys in historical configs are ignored cleanly (no error, no CLI flags)
+15 to_argv: a bool on by default and off in the config is passed as --no-<flag>
 """
 
 from __future__ import annotations
@@ -276,16 +273,20 @@ def test_13_command_line_undoes_config_bools(tmp_path):
             assert undo in flags, opt.flag
 
 
-def test_14_repair_majority_needs_repair_and_fresh_samples(capsys):
-    parser = run.build_parser()
-    for argv, message in ((["--oracle", "signature", "--repair-majority"], "needs --repair"),
-                          (["--oracle", "signature", "--repair", "--repair-majority"], "repair-temperature above 0")):
-        with pytest.raises(SystemExit):
-            run.parse_args(parser, argv)
-        assert message in capsys.readouterr().err
-    args = run.parse_args(parser, ["--oracle", "signature", "--repair", "--repair-temperature", "0.6",
-                                    "--repair-majority"])
-    assert args.repair_majority
+def test_14_deprecated_repair_keys_load_cleanly(tmp_path):
+    legacy = json.loads(json.dumps(STANDARD))
+    legacy["learner"].update({
+        "repair": True,
+        "repair_majority": True,
+        "repair_at_once": True,
+        "refuted_per_repair": True,
+        "repair_until_confirmed": True,
+    })
+    loaded = config_schema.load(_write(tmp_path, legacy))
+    argv = config_schema.to_argv(loaded)
+    assert "--repair" in argv
+    for retired in ("--repair-majority", "--repair-at-once", "--refuted-per-repair", "--repair-until-confirmed"):
+        assert retired not in argv
 
 
 def test_15_default_on_bool_turned_off(tmp_path):
@@ -298,38 +299,6 @@ def test_15_default_on_bool_turned_off(tmp_path):
                                                   "ontologies/animals.owl", "--seed", "0"])
     assert args.eq_none is False
     assert "--eq-none" not in config_schema.to_argv(STANDARD)       # on, the default: no flag
-
-
-def test_16_repair_at_once_needs_repair(capsys):
-    parser = run.build_parser()
-    with pytest.raises(SystemExit):
-        run.parse_args(parser, ["--oracle", "signature", "--repair-at-once"])
-    assert "--repair-at-once needs --repair" in capsys.readouterr().err
-    assert run.parse_args(parser, ["--oracle", "signature", "--repair", "--repair-at-once"]).repair_at_once
-
-
-def test_17_refuted_per_repair_needs_repair(capsys):
-    parser = run.build_parser()
-    with pytest.raises(SystemExit):
-        run.parse_args(parser, ["--oracle", "signature", "--refuted-per-repair"])
-    assert "--refuted-per-repair needs --repair" in capsys.readouterr().err
-    assert run.parse_args(parser, ["--oracle", "signature", "--repair", "--refuted-per-repair"]).refuted_per_repair
-    config = json.loads(json.dumps(STANDARD))
-    config["learner"]["refuted_per_repair"] = True
-    assert "--refuted-per-repair" in config_schema.to_argv(config)
-    assert "--refuted-per-repair" not in config_schema.to_argv(STANDARD)
-
-
-def test_18_repair_until_confirmed_needs_repair(capsys):
-    parser = run.build_parser()
-    with pytest.raises(SystemExit):
-        run.parse_args(parser, ["--oracle", "signature", "--repair-until-confirmed"])
-    assert "--repair-until-confirmed needs --repair" in capsys.readouterr().err
-    assert run.parse_args(parser, ["--oracle", "signature", "--repair", "--repair-until-confirmed"]).repair_until_confirmed
-    config = json.loads(json.dumps(STANDARD))
-    config["learner"]["repair_until_confirmed"] = True
-    assert "--repair-until-confirmed" in config_schema.to_argv(config)
-    assert "--repair-until-confirmed" not in config_schema.to_argv(STANDARD)
 
 
 def test_19_extends_inheritance_and_resolve(tmp_path, capsys):

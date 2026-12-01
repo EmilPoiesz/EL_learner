@@ -21,7 +21,8 @@ import math
 import random
 from typing import Callable, Iterable, Optional
 
-from learner.el_types import ELConcept, GCI, Oracle, role_names
+from learner.el_types import ELConcept, GCI, role_names
+from learner.oracles.base import Oracle
 
 logger = logging.getLogger(__name__)
 

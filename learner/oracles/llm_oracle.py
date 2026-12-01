@@ -15,9 +15,10 @@ from dataclasses import dataclass
 from typing import Callable, Optional, TypeVar
 
 from learner.el_types import (
-    ELConcept, GCI, HRepaired, Oracle, OracleError, current_step, desaturate,
-    gci_implies, rhs_conjuncts, subsumed_without_axioms,
+    ELConcept, GCI, existential_key, gci_implies, rhs_conjuncts,
+    subsumed_without_axioms,
 )
+from learner.oracles.base import HRepaired, Oracle, OracleError, current_step
 from learner.prompts import llm_prompts as prompts
 from learner.prompts.llm_prompts import CHECK_DOMAINS, CHECK_SYSTEM_PROMPT
 from learner.prompts.paper_prompts import (
@@ -48,6 +49,31 @@ _subsumed = subsumed_without_axioms
 def _trivial(gci: GCI) -> bool:
     """Whether *gci* holds tautologically regardless of H."""
     return _subsumed(gci.lhs, gci.rhs)
+
+
+def desaturate(
+    concept: ELConcept,
+    holds: Callable[[ELConcept], bool],
+    rebuild: Callable[[ELConcept], ELConcept] = lambda c: c,
+) -> ELConcept:
+    """Upstream's AxiomSimplifier.desaturate on one side of an MQ: in every node, each
+    concept name is removed in turn, and stays removed if ``holds(whole concept without
+    it)``, which the caller makes "H entails it equivalent to the original" (the paper's
+    "concept simplification for H"). Names are tried in sorted order, as the OWL API
+    orders an intersection's operands; nodes root first. ``rebuild`` puts a filler back
+    into the whole concept."""
+    atoms, existentials = set(concept.atoms), set(concept.existentials)
+    node = lambda: ELConcept(atoms, existentials)
+    for name in sorted(concept.atoms):
+        atoms.discard(name)
+        if not holds(rebuild(node())):
+            atoms.add(name)
+    for role, filler in sorted(concept.existentials, key=existential_key):
+        def child_rebuild(f, role=role, filler=filler):
+            return rebuild(ELConcept(atoms, (existentials - {(role, filler)}) | {(role, f)}))
+        simplified = desaturate(filler, holds, child_rebuild)
+        existentials = (existentials - {(role, filler)}) | {(role, simplified)}
+    return node()
 
 
 def query_kind(label: str) -> str:

@@ -28,8 +28,8 @@ import pytest
 
 from utils.cache.cache import LLMCache
 from utils.llm_backend import HFBackend
-from learner.el_types import ELConcept, GCI, desaturate, role_names
-from learner.oracles.llm_oracle import LLMOracle
+from learner.el_types import ELConcept, GCI, role_names
+from learner.oracles.llm_oracle import LLMOracle, desaturate
 from learner.prompts.paper_prompts import (PAPER_SYSTEM_PROMPTS, paper_is_true, upstream_gci_text,
                                            upstream_natural_language)
 from learner.oracles.pac_oracle import PACOracle, PACSampler

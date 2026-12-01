@@ -53,7 +53,8 @@ import pytest
 
 from utils.cache.cache import LLMCache
 from utils.llm_backend import HFBackend
-from learner.el_algorithm import ELConcept, GCI, OracleError, step
+from learner.el_types import ELConcept, GCI
+from learner.oracles.base import OracleError, step
 from learner.prompts import llm_prompts as prompts
 from utils.el_syntax import parse_manchester_gci
 from learner.oracles.llm_oracle import EQ_MIN_NEW_TOKENS, EQSettings, LLMOracle, query_kind, template_keeps_system
@@ -921,7 +922,7 @@ def test_66_failed_eq_repaired_starts_the_next_eq_clean(tmp_path):
 
 
 def test_68_repair_now_ends_the_eq_when_h_changed(tmp_path, capsys):
-    from learner.el_algorithm import HRepaired
+    from learner.oracles.base import HRepaired
     other = GCI(ELConcept({"B"}), ELConcept({"A"}))
     # The repair changed H: the EQ ends after the proposal, as a success for the next EQ.
     (tmp_path / "changed").mkdir()
@@ -1033,7 +1034,7 @@ def test_70_refuted_checked_after_desaturation(tmp_path):
     # Code review #3: H = {A ⊑ B}, refuted = [A ⊑ ∃r.C]. MQ(A ⊓ B ⊑ ∃r.C) passes
     # Oracle.MQ's structural check, then _paper_MQ desaturates A ⊓ B to A and must
     # still block the refuted statement without hitting the cached "True".
-    from learner.el_algorithm import subsumed_without_axioms
+    from learner.el_types import subsumed_without_axioms
 
     def hnorm(c):
         atoms = set(c.atoms) | ({"B"} if "A" in c.atoms else set())

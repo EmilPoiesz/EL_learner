@@ -21,7 +21,8 @@ import pytest
 
 import run
 from utils import reporting
-from learner.el_algorithm import ELConcept, GCI, Oracle
+from learner.el_types import ELConcept, GCI
+from learner.oracles.base import Oracle
 
 A, B, C = (ELConcept(frozenset({n})) for n in "ABC")
 
@@ -33,8 +34,7 @@ def test_1_learned_h_tags(monkeypatch, capsys):
         run,
         "learn_el_terminology",
         lambda oracle, max_iterations, precomputation, max_failed_eqs, reuse_counterexamples,
-               saturation="paper", repair=False, repair_majority=False, repair_at_once=False,
-               refuted_per_repair=False, repair_until_confirmed=False: H,
+               saturation="paper", repair=False: H,
     )
     oracle = SimpleNamespace(
         mq_count=0, eq_count=0, axioms={axiom}, signature={"A", "B", "C"},

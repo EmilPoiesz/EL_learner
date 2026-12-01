@@ -7,7 +7,7 @@ own prompts are in learner/prompts/llm_prompts.py.
 
 from __future__ import annotations
 
-from learner.el_types import ELConcept, GCI, desaturate, existential_key, rhs_conjuncts
+from learner.el_types import ELConcept, GCI, existential_key, rhs_conjuncts
 from utils.llm_backend import OLLAMA_SAMPLING
 
 

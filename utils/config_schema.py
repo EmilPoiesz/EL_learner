@@ -38,6 +38,10 @@ META_KEYS = ("experiment", "description", "based_on", "extends")
 
 # Legacy fixed/dismissed keys retained so historical experiment configs load cleanly.
 DEPRECATED_KEYS: frozenset[str] = frozenset({
+    "learner.repair_majority",
+    "learner.repair_at_once",
+    "learner.refuted_per_repair",
+    "learner.repair_until_confirmed",
     "oracle.eq.mode",
     "oracle.eq.judge",
     "oracle.eq.language",
@@ -97,20 +101,8 @@ OPTIONS: tuple[Option, ...] = (
            "Reprocess a counterexample while H still misses it after an extending round.",
            flag="--reuse-counterexamples", default=False),
     Option("learner.repair", "bool",
-           "Dispute and weaken H axioms when a counterexample proposal already follows from H.",
+           "Dispute and weaken H axioms immediately during an EQ when a proposal already follows from H.",
            flag="--repair", default=False),
-    Option("learner.repair_majority", "bool",
-           "Require a 2-of-3 majority before refuting a part during repair.",
-           flag="--repair-majority", default=False),
-    Option("learner.repair_at_once", "bool",
-           "Run repair immediately during an EQ when a proposal follows from H.",
-           flag="--repair-at-once", default=False),
-    Option("learner.refuted_per_repair", "bool",
-           "Keep refutations only for the repair that produced them.",
-           flag="--refuted-per-repair", default=False),
-    Option("learner.repair_until_confirmed", "bool",
-           "Repeat repair until the proposal follows from confirmed parts alone.",
-           flag="--repair-until-confirmed", default=False),
     Option("learner.saturation", "choice", "Order and pruning strategy for right-side saturation.",
            flag="--saturation", default="paper", choices=("paper", "hierarchy")),
     # --- Oracle ---
@@ -225,7 +217,7 @@ def _check_value(opt: Option, val: Any) -> None:
             raise ConfigError(where + f"expected a non-empty list of whole numbers, not {val!r}")
 
 
-def flatten(config: dict, prefix: str = "") -> dict[str, Any]:
+def flatten(config: dict, prefix: str = "", *, include_deprecated: bool = False) -> dict[str, Any]:
     """{dotted key: value} for every option set in *config*; ConfigError on an unknown key."""
     out: dict[str, Any] = {}
     groups = set(GROUP_KEYS)
@@ -234,6 +226,8 @@ def flatten(config: dict, prefix: str = "") -> dict[str, Any]:
         if not prefix and name in META_KEYS:
             continue
         if key in DEPRECATED_KEYS:
+            if include_deprecated:
+                out[key] = val
             continue
         if key in BY_KEY:
             val = dict(BY_KEY[key].aliases).get(val, val) if isinstance(val, str) else val
@@ -242,7 +236,7 @@ def flatten(config: dict, prefix: str = "") -> dict[str, Any]:
         elif key in groups:
             if not isinstance(val, dict):
                 raise ConfigError(f"{key}: expected an object of settings")
-            out.update(flatten(val, key + "."))
+            out.update(flatten(val, key + ".", include_deprecated=include_deprecated))
         else:
             here = sorted({
                 k[len(prefix):].split(".")[0]

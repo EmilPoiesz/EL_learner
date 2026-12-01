@@ -1,24 +1,21 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import Callable, Optional, Sequence, Tuple
 
 from learner.el_types import (
     ELConcept,
     GCI,
-    HRepaired,
-    Oracle,
-    OracleError,
-    STEPS,
-    _in_step,
-    current_step,
+    TreePath,
+    conjoin,
     existential_key,
-    gci_implies,
-    rhs_conjuncts,
-    role_names,
-    step,
+    minimise_hypothesis as _minimise,
+    remove_subtree,
     subsumed_without_axioms,
 )
+from learner.oracles.base import HRepaired, Oracle, OracleError, _in_step, step
+from learner.repair import HypothesisRepairer, RepairSpec, build_repairer
 
 logger = logging.getLogger(__name__)
 
@@ -224,26 +221,6 @@ def sibling_merge(concept: ELConcept, lhs: ELConcept, MQ: Callable) -> ELConcept
         current = new
     return current
 
-
-# A position in a concept tree: the (role, filler) steps from the root to a node,
-# () for the root.  Within a node the existentials are a set, so each step is
-# unique and a path names exactly one position, however the tree shares objects.
-TreePath = Tuple[Tuple[str, ELConcept], ...]
-
-
-def remove_subtree(root: ELConcept, path: TreePath, role: str, sub_to_remove: ELConcept) -> ELConcept:
-    """
-    *root* without the conjunct ∃role.sub_to_remove of the node at *path*.  Only
-    that position changes, also when an equal subtree occurs elsewhere in *root*.
-    """
-    if not path:
-        return ELConcept(root.atoms, root.existentials - {(role, sub_to_remove)})
-    step, rest = path[0], path[1:]
-    r, child = step
-    return ELConcept(
-        root.atoms,
-        (root.existentials - {step}) | {(r, remove_subtree(child, rest, role, sub_to_remove))},
-    )
 
 def decompose_rhs(lhs, concept, MQ, H_MQ):
     """
@@ -476,23 +453,12 @@ def compute_right_essential(lhs: ELConcept, rhs: ELConcept, hypothesis: set[GCI]
     add the links.
     """
 
-    # Collect all right-hand sides of H-axioms whose lhs == C'
+    # Collect all right-hand sides of H-axioms whose lhs == C' and conjoin with D'
     rhs_parts_from_H = [
         gci.rhs for gci in hypothesis
         if gci.lhs == lhs
     ]
-
-    # Conjoin them all with D' by merging atoms and existentials
-    combined_atoms = set(rhs.atoms)
-    combined_existentials = set(rhs.existentials)
-    for part in rhs_parts_from_H:
-        combined_atoms |= part.atoms
-        combined_existentials |= part.existentials
-
-    rhs_refined = ELConcept(
-        atoms=frozenset(combined_atoms),
-        existentials=frozenset(combined_existentials),
-    )
+    rhs_refined = conjoin([rhs, *rhs_parts_from_H])
 
     # 1) Concept Saturation
     saturate, merge = _in_step("saturation", MQ), _in_step("sibling merge", MQ)
@@ -634,18 +600,7 @@ def normalise_counterexample(
     The caller decides what to do (learn_el_terminology skips the counterexample).
     """
     # Already normalised?
-    lhs_atomic = (
-        len(counterexample.lhs.atoms) == 1
-        and not counterexample.lhs.existentials
-        and next(iter(counterexample.lhs.atoms)) in signature
-    )
-    rhs_atomic = (
-        len(counterexample.rhs.atoms) == 1
-        and not counterexample.rhs.existentials
-        and next(iter(counterexample.rhs.atoms)) in signature
-    )
-
-    if lhs_atomic or rhs_atomic:
+    if counterexample.lhs.is_atomic_in(signature) or counterexample.rhs.is_atomic_in(signature):
         return counterexample
 
     # Search all of Σ_O for an atomic rhs that gives a positive counterexample
@@ -693,12 +648,30 @@ def normalise_counterexample(
 # Algorithm 1 – main learning procedure
 # ---------------------------------------------------------------------------
 
-def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputation: bool = True,
-                         max_failed_eqs: int = 0, reuse_counterexamples: bool = False,
-                         saturation: str = "paper", repair: bool = False,
-                         repair_majority: bool = False, repair_at_once: bool = False,
-                         refuted_per_repair: bool = False, repair_until_confirmed: bool = False,
-                         on_round: Optional[Callable[[dict], None]] = None) -> set[GCI]:
+@dataclass(frozen=True)
+class RoundEvent:
+    """Snapshot emitted to ``on_round`` after each learning round or terminal event."""
+    eq: int
+    event: str
+    H: frozenset[GCI]
+    mq_count: int
+    eq_count: int
+    counterexample: Optional[GCI] = None
+    added: Optional[GCI] = None
+    links: Tuple[GCI, ...] = ()
+    reason: Optional[str] = None
+
+
+def learn_el_terminology(
+    oracle: Oracle,
+    max_iterations: int = 1000,
+    precomputation: bool = True,
+    max_failed_eqs: int = 0,
+    reuse_counterexamples: bool = False,
+    saturation: str = "paper",
+    repair: RepairSpec = False,
+    on_round: Optional[Callable[[RoundEvent], None]] = None,
+) -> set[GCI]:
     """
     Algorithm 1: Learn an EL terminology from an equivalence oracle.
 
@@ -750,61 +723,40 @@ def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputat
     a name A′ of the root's label, A ⊑ A′ is added to H too if H lacks it (O ⊨
     it is already confirmed; Phase 1 would have added it).  (2) After a round
     that extended H, the same counterexample is processed again, without an EQ,
-    as long as H does not entail it.  It is still a positive counterexample: O ⊨ it (the
-    teacher said so) and H ⊭ it (checked).  A round often learns a smaller
-    inclusion than the one sent (a zoom in Lemma 6, a decomposition in Lemma
-    5), so the counterexample can hold more for H to learn.  Reused rounds
-    don't count towards ``max_iterations``, which counts EQs.  A reused round
-    that adds nothing (an inconsistent oracle) ends the reuse, and the next
-    round asks an EQ.  Each reused round adds a new GCI to H, so the reuse ends.
+    as long as H does not entail it.  Reused rounds don't count towards
+    ``max_iterations`` (which counts EQs); an unproductive reused round ends
+    reuse and asks an EQ next.
 
     ``saturation`` (not in the paper): ``"paper"`` (default) tries every name at
-    every node in alphabetical order; ``"hierarchy"`` tries names general first by
-    H's subclass hierarchy and skips a candidate H shows to be at least as specific
-    as a rejected one (``saturate_concept_rhs``).  Same result with a sound H, fewer
-    MQs.  Added 2026-11-23: saturation is ~3/4 of a run's model calls, ~7 in 8 of
-    its fresh answers a no.
+    every node in alphabetical order; ``"hierarchy"`` orders root names general
+    first by H's subclass hierarchy and skips candidates H shows to be at least
+    as specific as a rejected one (``saturate_concept_rhs``).
 
-    ``repair`` (not in the paper): use counterexample proposals that already follow
-    from H to find and remove wrong GCIs (see "The repair step" above ``_minimise``).
-    Needs an oracle with ``on_H_replace``.  Repair events are kept in
-    ``oracle.repair_log``, the refuted statements in ``oracle.refuted``.
-    ``repair_majority`` (with repair): a part the teacher denies is asked again
-    before it is refuted: a second "no" refutes it, after a "yes" a third answer
-    decides (``_denied``).  A refutation is permanent, and one sampled "no" can be
-    wrong (simulation 2026-11-26: a model that doubts true statements refuted several
-    per run); this costs about 1.3 more questions per "no".
-    ``repair_at_once`` (with repair): a proposal that follows from H is repaired
-    from during the EQ, not after it; if that changes H, the EQ ends (``HRepaired``).
-    If the repair confirmed the proposal and H now misses it, it is that EQ's
-    counterexample, learned in the same round; else the next round's EQ shows the
-    repaired H.  Otherwise the model works against
-    the unrepaired H for the rest of the EQ (2-3 attempts on average in cex53-54) and
-    is told its proposal could not be used.
-    ``refuted_per_repair`` (with repair): the refuted list holds only while one
-    proposal α is repaired from, so that the dispute and the weakening agree; it is
-    emptied before and after each.  Outside a repair nothing is refuted: MQs and the
-    counterexample check ask the model again, nothing checks H against earlier
-    refutations at the start of a round, and a wrong axiom a repair removed can come
-    back (and be repaired again).  Added 2026-11-27 to test whether the persistent
-    list matters.
-    ``repair_until_confirmed`` (with repair): the repair remembers the parts the model
-    confirmed and does not ask them again; after the weakening, while H still entails α
-    but the confirmed parts still in H do not (α also follows from axioms nobody asked
-    about), it disputes one more minimal H′ ⊨ α and weakens again (``_until_confirmed``).
-    Added 2026-11-27: one H′ per repair left other justifications of α unexamined.
+    ``repair`` (not in the paper): ``False`` (default), ``True``, a
+    ``RepairConfig``, or a custom ``HypothesisRepairer`` instance configuring
+    immediate hypothesis repair during EQs (see ``learner.repair``).
     """
     # Start from scratch (Oracle.start_run).  Duck-typed oracles without it (tests) have
     # no state to forget.
     start_run = getattr(oracle, "start_run", None)
     if start_run is not None:
         start_run()
-    if repair:
-        oracle.collect_followed_from_H = True
+    repairer = build_repairer(repair)
+    if repairer is not None:
+        repairer.prepare_oracle(oracle)
     H: set[GCI] = set()
     try:
-        _learn(oracle, H, max_iterations, precomputation, max_failed_eqs, reuse_counterexamples, saturation,
-               repair, repair_majority, repair_at_once, refuted_per_repair, repair_until_confirmed, on_round)
+        _learn(
+            oracle,
+            H,
+            max_iterations,
+            precomputation,
+            max_failed_eqs,
+            reuse_counterexamples,
+            saturation,
+            repairer,
+            on_round,
+        )
     except OracleError as exc:
         logger.warning(
             "Stopping: the oracle could not give a usable answer (%s). "
@@ -812,28 +764,31 @@ def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputat
             exc, len(H),
         )
         if on_round is not None:
-            minimised = sorted(str(g) for g in _minimise(H))
-            on_round({
-                "eq": oracle.eq_count,
-                "event": "stopped",
-                "reason": str(exc),
-                "counterexample": None,
-                "added": None,
-                "H_size": len(minimised),
-                "H_axioms": minimised,
-                "mq_count": oracle.mq_count,
-                "eq_count": oracle.eq_count,
-            })
+            on_round(RoundEvent(
+                eq=oracle.eq_count,
+                event="stopped",
+                H=frozenset(H),
+                mq_count=oracle.mq_count,
+                eq_count=oracle.eq_count,
+                reason=str(exc),
+            ))
     finally:
-        oracle.__dict__.pop("repair_now", None)     # the hook belongs to this learning run
+        if repairer is not None:
+            repairer.detach(oracle)
     return _minimise(H)
 
 
-def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: bool = True,
-           max_failed_eqs: int = 0, reuse_counterexamples: bool = False, saturation: str = "paper",
-           repair: bool = False, repair_majority: bool = False, repair_at_once: bool = False,
-           refuted_per_repair: bool = False, repair_until_confirmed: bool = False,
-           on_round: Optional[Callable[[dict], None]] = None) -> None:
+def _learn(
+    oracle: Oracle,
+    H: set[GCI],
+    max_iterations: int,
+    precomputation: bool = True,
+    max_failed_eqs: int = 0,
+    reuse_counterexamples: bool = False,
+    saturation: str = "paper",
+    repair: RepairSpec = False,
+    on_round: Optional[Callable[[RoundEvent], None]] = None,
+) -> None:
     """Phase 1 and the refinement loop of ``learn_el_terminology``, adding to *H*
     in place, so that what was learned survives an ``OracleError``."""
 
@@ -879,41 +834,41 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
     # after a round that extended H; the next round processes it without an EQ.
     pending: Optional[GCI] = None
     iteration = 0    # EQs asked so far; reused rounds don't count
-    repaired: list[GCI] = []   # with repair: confirmed proposals H misses after a repair
 
-    def _emit(event: str, cex: Optional[GCI] = None, added: Optional[GCI] = None,
-              reason: Optional[str] = None, links: Sequence[GCI] = ()) -> None:
-        # "added": the O-essential α put into H this round (None if H already entailed
-        # it); "links": the decomposition links added with it (reuse_counterexamples).
+    repairer: Optional[HypothesisRepairer] = build_repairer(repair)
+
+    def _emit(
+        event: str,
+        cex: Optional[GCI] = None,
+        added: Optional[GCI] = None,
+        reason: Optional[str] = None,
+        links: Sequence[GCI] = (),
+    ) -> None:
         if on_round is None:
             return
-        minimised = sorted(str(g) for g in _minimise(H))
-        rec = {
-            "eq": iteration,
-            "event": event,
-            "counterexample": str(cex) if cex is not None else None,
-            "added": str(added) if added is not None else None,
-            "links": [str(g) for g in links],
-            "H_size": len(minimised),
-            "H_axioms": minimised,
-            "mq_count": oracle.mq_count,
-            "eq_count": oracle.eq_count,
-        }
-        if reason is not None:
-            rec["reason"] = reason
-        on_round(rec)
+        on_round(RoundEvent(
+            eq=iteration,
+            event=event,
+            H=frozenset(H),
+            mq_count=oracle.mq_count,
+            eq_count=oracle.eq_count,
+            counterexample=cex,
+            added=added,
+            links=tuple(links),
+            reason=reason,
+        ))
 
-    if repair and repair_at_once:
+    if repairer is not None:
         # Called by the oracle during an EQ (the EQ about to be asked is iteration + 1).
-        oracle.repair_now = lambda: _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority,
-                                                     refuted_per_repair, repair_until_confirmed)
+        repairer.attach(oracle, H, H_MQ, lambda: iteration + 1)
+
     while True:
 
-        if repair:
-            if _check_refuted(oracle, H, H_MQ, iteration, repair_majority):
-                unproductive_counterexample = None     # H changed (code review 2026-11-26)
-            if pending is None and repaired:
-                pending = repaired.pop(0)
+        if repairer is not None:
+            if repairer.check_refuted(iteration):
+                unproductive_counterexample = None
+            if pending is None:
+                pending = repairer.pop_queued()
 
         # A queued or reused statement may already follow from H when its turn comes
         # (the round before covered it): it is skipped, not a reason to stop.
@@ -936,22 +891,20 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
                 with step("EQ"):   # the EQ's own MQs: the check, PAC sampling
                     counterexample = oracle.EQ(H)
             except HRepaired:
-                # repair_at_once: a proposal repaired H during the EQ.
+                # A proposal repaired H during the EQ.
                 iteration += 1
                 failed_eqs = 0
                 unproductive_counterexample = None
-                if not repaired:
+                counterexample = repairer.pop_queued() if repairer is not None else None
+                if counterexample is None:
                     _emit("repaired")
                     continue                       # nothing to learn: the next EQ shows the repaired H
                 # The repair confirmed the proposal and H now misses it: it is this EQ's
-                # counterexample, learned in this round (it used to wait in the queue for a
-                # round of its own, with nothing done in between; 2026-11-27).
-                counterexample = repaired.pop(0)
+                # counterexample, learned in this round.
                 logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
                             iteration, counterexample)
             except OracleError as exc:
-                if repair and _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority,
-                                                refuted_per_repair, repair_until_confirmed):
+                if repairer is not None and repairer.repair_followed(iteration + 1):
                     # No usable answer, but its proposals repaired H: not a failed EQ, for
                     # the oracle either (it would tell the next EQ that this one failed).
                     oracle.failed_eq_repaired()
@@ -971,8 +924,7 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
             else:
                 failed_eqs = 0
 
-                if repair and _repair_followed(oracle, H, H_MQ, iteration + 1, repaired, repair_majority,
-                                                    refuted_per_repair, repair_until_confirmed):
+                if repairer is not None and repairer.repair_followed(iteration + 1):
                     unproductive_counterexample = None     # H changed
                     if counterexample is None:
                         # "H is complete" was about the H before the repair: go on.
@@ -989,10 +941,10 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
 
                 logger.info("Iteration %d | Counterexample: %s", iteration, counterexample)
 
-        # The counterexample passed the oracle's check before this round's repair; the
-        # parts that imply a statement refuted since are dropped (code review 2026-11-26).
-        if repair:
-            weaker = _without_refuted(oracle, counterexample, iteration)
+        # The counterexample passed the oracle's check before this round's repair; drop
+        # parts that imply a statement refuted since.
+        if repairer is not None:
+            weaker = repairer.filter_counterexample(counterexample, iteration)
             if weaker is None:
                 continue
             if weaker != counterexample:
@@ -1052,16 +1004,8 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
         links: Optional[list[GCI]] = [] if reuse_counterexamples else None
 
         # Determine whether C' or D' is atomic (∈ Σ_O ∩ N_C)
-        C_prime_is_atomic = (
-            len(C_prime.atoms) == 1
-            and not C_prime.existentials
-            and next(iter(C_prime.atoms)) in oracle.signature
-        )
-        D_prime_is_atomic = (
-            len(D_prime.atoms) == 1
-            and not D_prime.existentials
-            and next(iter(D_prime.atoms)) in oracle.signature
-        )
+        C_prime_is_atomic = C_prime.is_atomic_in(oracle.signature)
+        D_prime_is_atomic = D_prime.is_atomic_in(oracle.signature)
 
         if not C_prime_is_atomic and not D_prime_is_atomic:
             # normalise_counterexample returns None rather than such a GCI, so this
@@ -1072,14 +1016,12 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
             )
 
         if C_prime_is_atomic:
-
             # Lines 5–6: C' ∈ Σ_O ∩ N_C  →  compute a RIGHT O-essential
             #
             # We conjoin D' with all rhs-parts of current H-axioms whose lhs = C'.
             # Rationale: H already says "C' ⊑ F'" for some F's, but that is not
             # enough to derive the counterexample.  We need to add a *stronger*
             # right-hand side.
-
             logger.info("  C' is atomic → computing RIGHT O-essential")
             alpha = compute_right_essential(
                 lhs=C_prime,
@@ -1156,343 +1098,3 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
         # counterexample, so the next round takes it again instead of an EQ.
         if reuse_counterexamples and not H_MQ(counterexample):
             pending = counterexample
-
-
-# ---------------------------------------------------------------------------
-# The repair step (learn_el_terminology(repair=True); not in the paper)
-# ---------------------------------------------------------------------------
-#
-# A teacher that answers isolated questions wrongly can still notice the mistake
-# when it reads H as a whole: the LLM then proposes a counterexample that already
-# follows from H, mostly the correct core of a wrong H axiom (H: Bird ⊑ ∃lays.(Animal
-# ⊓ Egg), proposed: Bird ⊑ ∃lays.Egg).  The repair step uses that signal:
-#
-#   1. the H axioms that entail the proposal (one, else a justification);
-#   2. each of their right-hand conjuncts asked on its own (direct_MQ, without the
-#      teacher's knowledge of H); a denied ∃r.F is asked part by part, and each part
-#      denied on its own is refuted (else ∃r.F itself): small refutations block
-#      every larger filler that contains them;
-#   3. the refuted statements are kept (oracle.refuted) and answered no by every
-#      later MQ, so saturation cannot bring them back from a cached or greedy yes
-#      (with refuted_per_repair only until this proposal's repair is done);
-#   4. H is weakened until it entails none of them (conjuncts that imply one are
-#      dropped; a refuted statement H still entails through several axioms gets
-#      its justification disputed in turn), also at every EQ;
-#   5. the proposal, if H now misses it and the teacher confirms it on its own,
-#      is processed as a counterexample without an EQ.
-#
-# Weakening only removes, so H never entails more than before; every repair adds a
-# refuted statement, so there are finitely many repairs.  Exploration page,
-# section "Finding mistakes: proposals that follow from H".
-
-def _conjuncts(c: ELConcept) -> list[ELConcept]:
-    return ([ELConcept(frozenset({a})) for a in sorted(c.atoms)]
-            + [ELConcept(existentials=frozenset({e})) for e in sorted(c.existentials, key=existential_key)])
-
-
-def _conj(parts: list[ELConcept]) -> ELConcept:
-    return ELConcept(frozenset().union(*(p.atoms for p in parts)) if parts else frozenset(),
-                     frozenset().union(*(p.existentials for p in parts)) if parts else frozenset())
-
-
-def _refuted(oracle: Oracle) -> list[GCI]:
-    return oracle.__dict__.setdefault("refuted", [])
-
-
-def _repair_log(oracle: Oracle, event: dict) -> None:
-    oracle.__dict__.setdefault("repair_log", []).append(event)
-
-
-def _justification(oracle: Oracle, H: set[GCI], gci: GCI) -> list[GCI]:
-    """One H axiom that implies *gci* without other axioms, else a minimal subset of H
-    that entails it (deletion, with the oracle's H-reasoner)."""
-    single = [h for h in sorted(H, key=str) if gci_implies(h, gci)]
-    if single:
-        return single[:1]
-    J = sorted(H, key=str)
-    for h in list(J):
-        rest = [x for x in J if x != h]
-        if oracle.H_entails_in(set(rest), gci, H):
-            J = rest
-    return J
-
-
-def _denied(oracle: Oracle, q: GCI, majority: bool, event: dict) -> bool:
-    """Whether the teacher denies *q*, asked on its own (``direct_MQ``).  With
-    *majority*: a "no" is asked again; a second "no" settles it (2 of 3), after a
-    "yes" a third answer decides.  Each further answer is a fresh sample
-    (repair_temperature > 0); the event records them as "second opinion"."""
-    if oracle.direct_MQ(q):
-        return False
-    if not majority:
-        return True
-    if not oracle.direct_MQ(q):
-        event.setdefault("second_opinion", []).append(f"{q}: no, no")
-        return True
-    third = oracle.direct_MQ(q)
-    event.setdefault("second_opinion", []).append(f"{q}: no, yes, {'yes' if third else 'no'}")
-    return not third
-
-
-def _dispute(oracle: Oracle, J: list[GCI], event: dict, majority: bool = False,
-             confirmed: Optional[set[GCI]] = None) -> bool:
-    """Ask about each right-hand conjunct of the axioms in *J* on its own; refute the
-    denied ones (a denied ∃r.F part by part; with *majority*, denied by 2 of 3
-    answers, ``_denied``).  Whether anything new was refuted.  *confirmed*
-    (``repair_until_confirmed``): the parts confirmed so far in this repair; they are
-    not asked again, and every part confirmed here is added."""
-    refuted, new = _refuted(oracle), False
-
-    def refute(q: GCI) -> None:
-        nonlocal new
-        if q not in refuted:
-            refuted.append(q)
-            event["refuted"].append(str(q))
-            new = True
-
-    def denied_(q: GCI) -> bool:
-        if confirmed is not None and q in confirmed:
-            return False                                  # asked and confirmed in this repair
-        no = _denied(oracle, q, majority, event)
-        if not no and confirmed is not None:
-            confirmed.add(q)
-        return no
-
-    for h in J:
-        for c in _conjuncts(h.rhs):
-            q = GCI(h.lhs, c)
-            if any(gci_implies(q, n) for n in refuted) or not denied_(q):
-                continue
-            if c.existentials:
-                (role, filler), = c.existentials
-                parts = _conjuncts(filler)
-                if len(parts) > 1:
-                    denied = [GCI(h.lhs, ELConcept(existentials=frozenset({(role, p)}))) for p in parts]
-                    denied = [pq for pq in denied if denied_(pq)]
-                    if denied:
-                        for pq in denied:
-                            refute(pq)
-                        continue
-            refute(q)
-    return new
-
-
-def _weaken(oracle: Oracle, H: set[GCI], event: dict) -> None:
-    """Drop from H every conjunct that implies a refuted statement."""
-    refuted, changed = _refuted(oracle), False
-    for g in sorted(H, key=str):
-        parts = _conjuncts(g.rhs)
-        keep = [c for c in parts if not any(gci_implies(GCI(g.lhs, c), n) for n in refuted)]
-        if len(keep) < len(parts):
-            H.discard(g)
-            weaker = GCI(g.lhs, _conj(keep)) if keep else None
-            if weaker is not None:
-                H.add(weaker)
-            event["weakened"].append(f"{g}  →  {weaker if weaker is not None else 'removed'}")
-            changed = True
-    if changed:
-        oracle.on_H_replace(H)
-
-
-# Rounds of dispute and weakening in one repair.  Each round refutes something new, so
-# it ends anyway; the cap guards against a bug.  cex50-55 needed at most 6.
-ENFORCE_ROUNDS = 20
-
-
-def _enforce(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], event: dict,
-             majority: bool = False, confirmed: Optional[set[GCI]] = None) -> None:
-    """Weaken H until it entails no refuted statement."""
-    _weaken(oracle, H, event)
-    for _ in range(ENFORCE_ROUNDS):
-        left = [n for n in _refuted(oracle) if H_MQ(n)]
-        if not left:
-            return
-        J = _justification(oracle, H, left[0])
-        event["culprits"] += [str(h) for h in J if str(h) not in event["culprits"]]
-        if not _dispute(oracle, J, event, majority, confirmed):
-            event["still_entailed"] = [str(n) for n in left]
-            logger.warning("Repair: H still entails the refuted %s; nothing in %s was denied.", left[0], J)
-            return
-        _weaken(oracle, H, event)
-    else:
-        # The cap reached: say so, or the outcome would read "repaired" (code review
-        # 2026-11-26).  The check at the next EQ (_check_refuted) tries again.
-        left = [n for n in _refuted(oracle) if H_MQ(n)]
-        if left:
-            event["still_entailed"] = [str(n) for n in left]
-            logger.warning("Repair: H still entails the refuted %s after %d rounds.", left[0], ENFORCE_ROUNDS)
-
-
-def _repair_followed(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], eq: int,
-                     queue: list[GCI], majority: bool = False, per_repair: bool = False,
-                     until_confirmed: bool = False) -> bool:
-    """Repair H from the proposals of the last EQ that already followed from it.  A
-    proposal H misses afterwards and the teacher confirms is queued as a
-    counterexample (one question: a "no" there refutes nothing).  *majority*: see
-    ``_denied``.  *per_repair*: the refuted list is emptied before and after each
-    proposal's repair (``learn_el_terminology``'s ``refuted_per_repair``).  Whether H
-    changed."""
-    changed = False
-    oracle.__dict__["repair_exit"] = None
-    for alpha in dict.fromkeys(oracle.take_followed_from_H()):
-        if per_repair:
-            _refuted(oracle).clear()
-        try:
-            changed = _repair_one(oracle, H, H_MQ, eq, queue, majority, alpha, until_confirmed) or changed
-        finally:
-            if per_repair:
-                _refuted(oracle).clear()
-    return changed
-
-
-# Which way a repair leaves (its event's "exit", the oracle's ``repair_exit``): the
-# learning loop chart's three edges out of the repair, with the reason for "H changed".
-EXIT_CONFIRMED = "α confirmed: H now misses it and the model confirms it, learned in this round"
-EXIT_STILL_IMPLIED = "H changed: H still implies α, nothing to learn"
-EXIT_DENIED = "H changed: H now misses α, but the model denies it"
-EXIT_UNCHANGED = "H unchanged"
-
-
-def _still_in(H: set[GCI], parts: set[GCI]) -> set[GCI]:
-    """The *parts* (C ⊑ Dᵢ) that are still a conjunct of an axiom of H with left side C."""
-    present = {GCI(g.lhs, c) for g in H for c in _conjuncts(g.rhs)}
-    return {q for q in parts if q in present}
-
-
-def _until_confirmed(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], alpha: GCI, event: dict,
-                     majority: bool, confirmed: set[GCI]) -> None:
-    """``repair_until_confirmed``: while H still entails *alpha* but the confirmed parts
-    still in H do not, some minimal H′ ⊨ α has a part not asked yet: dispute one
-    (skipping the parts already asked) and weaken again.  Each round asks at least one
-    new question, so it ends; capped at ``ENFORCE_ROUNDS``."""
-    for _ in range(ENFORCE_ROUNDS):
-        if not H_MQ(alpha) or oracle.H_entails_in(_still_in(H, confirmed), alpha, H):
-            return
-        J = _justification(oracle, H, alpha)
-        event["alpha_rounds"] = event.get("alpha_rounds", 0) + 1
-        event["culprits"] += [str(h) for h in J if str(h) not in event["culprits"]]
-        if _dispute(oracle, J, event, majority, confirmed):
-            _enforce(oracle, H, H_MQ, event, majority, confirmed)
-    if H_MQ(alpha) and not oracle.H_entails_in(_still_in(H, confirmed), alpha, H):
-        event["unexplained"] = True
-        logger.warning("Repair: %s still follows from parts not confirmed after %d rounds.", alpha, ENFORCE_ROUNDS)
-
-
-def _repair_one(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], eq: int,
-                queue: list[GCI], majority: bool, alpha: GCI, until_confirmed: bool = False) -> bool:
-    """The repair from one proposal *alpha* (``_repair_followed``).  Whether H changed.
-    Its exit (``EXIT_*``) goes into the event and ``oracle.repair_exit``."""
-    changed = False
-    if not H_MQ(alpha):
-        # An earlier proposal's repair in this call already weakened H so it no longer
-        # implies alpha: still check alpha with direct_MQ, queue if confirmed, and log it
-        # (code review #13).
-        event = {"eq": eq, "proposal": str(alpha), "culprits": [], "refuted": [], "weakened": []}
-        with step("repair"):
-            if alpha in queue:
-                exit_ = EXIT_CONFIRMED
-                event["outcome"] = "H already weakened; already queued"
-            elif oracle.direct_MQ(alpha):
-                queue.append(alpha)
-                event["queued"] = True
-                exit_ = EXIT_CONFIRMED
-                event["outcome"] = "H already weakened; confirmed and queued"
-            else:
-                exit_ = EXIT_DENIED
-                event["outcome"] = "H already weakened; denied"
-        event["exit"] = oracle.__dict__["repair_exit"] = exit_
-        _repair_log(oracle, event)
-        return False
-    event = {"eq": eq, "proposal": str(alpha), "culprits": [], "refuted": [], "weakened": []}
-    if oracle.H_entails_in(set(), alpha, H):
-        # True of anything (e.g. ⊤ on the right): it points at no axiom of H, and
-        # any axiom _justification would name is correct for all it shows.
-        event["outcome"] = "follows from the empty H, skipped"
-        event["exit"] = oracle.__dict__["repair_exit"] = EXIT_UNCHANGED
-        _repair_log(oracle, event)
-        return False
-    J = _justification(oracle, H, alpha)
-    event["culprits"] = [str(h) for h in J]
-    exit_ = EXIT_UNCHANGED
-    confirmed: Optional[set[GCI]] = set() if until_confirmed else None
-    with step("repair"):
-        if _dispute(oracle, J, event, majority, confirmed):
-            _enforce(oracle, H, H_MQ, event, majority, confirmed)
-            if confirmed is not None:
-                _until_confirmed(oracle, H, H_MQ, alpha, event, majority, confirmed)
-            changed = bool(event["weakened"])
-            # (the same questions in the same order as before the exits were logged)
-            if H_MQ(alpha):
-                exit_ = EXIT_STILL_IMPLIED
-            elif alpha in queue:
-                exit_ = EXIT_CONFIRMED                 # already waiting to be learned
-            elif oracle.direct_MQ(alpha):
-                queue.append(alpha)
-                event["queued"] = True
-                exit_ = EXIT_CONFIRMED
-            else:
-                exit_ = EXIT_DENIED
-    event["exit"] = oracle.__dict__["repair_exit"] = exit_ if changed else EXIT_UNCHANGED
-    event["outcome"] = ("nothing denied" if not event["refuted"] else
-                        "H still entails a refuted statement" if event.get("still_entailed") else "repaired")
-    logger.info("Repair at EQ %d: %s follows from %s; refuted %s; %s", eq, alpha, event["culprits"],
-                event["refuted"], event["outcome"])
-    _repair_log(oracle, event)
-    return changed
-
-
-def _check_refuted(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], eq: int,
-                   majority: bool = False) -> bool:
-    """At every EQ: H must entail no refuted statement (a later round can make it
-    entail one again, through a wrong axiom with no correct core of its own).  Whether
-    H changed."""
-    if not any(H_MQ(n) for n in _refuted(oracle)):
-        return False
-    event = {"eq": eq, "proposal": "(check at the EQ)", "culprits": [], "refuted": [], "weakened": []}
-    with step("repair"):
-        _enforce(oracle, H, H_MQ, event, majority)
-    event["outcome"] = "H still entails a refuted statement" if event.get("still_entailed") else "repaired"
-    logger.info("Repair check at EQ %d: refuted %s; weakened %s", eq, event["refuted"], event["weakened"])
-    _repair_log(oracle, event)
-    return bool(event["weakened"])
-
-
-def _without_refuted(oracle: Oracle, gci: GCI, eq: int) -> Optional[GCI]:
-    """*gci* without the right-hand conjuncts that imply a refuted statement, as
-    ``_weaken`` treats an axiom of H; None when nothing is left.  A counterexample the
-    oracle's check accepted before this round's repair can hold a part it refuted."""
-    refuted = _refuted(oracle)
-    parts = _conjuncts(gci.rhs)
-    keep = [c for c in parts if not any(gci_implies(GCI(gci.lhs, c), n) for n in refuted)]
-    if len(keep) == len(parts):
-        return gci
-    weaker = GCI(gci.lhs, _conj(keep)) if keep else None
-    _repair_log(oracle, {"eq": eq, "proposal": f"(counterexample) {gci}", "culprits": [], "refuted": [],
-                         "weakened": [f"{gci}  →  {weaker if weaker is not None else 'removed'}"],
-                         "outcome": "counterexample weakened"})
-    logger.info("Counterexample %s implies a refuted statement; processed as %s.", gci, weaker)
-    return weaker
-
-
-def _minimise(H: set[GCI]) -> set[GCI]:
-    """
-    Line 12 of Algorithm 1: H without its structurally redundant GCIs.
-
-    Remove any GCI whose RHS is structurally subsumed by another GCI in H
-    with the same LHS.  A GCI  A ⊑ B  is redundant when H also contains
-    A ⊑ B ⊓ C ⊓ ...  because the stronger GCI entails the weaker one by
-    conjunction elimination.  This prunes GCIs accumulated across iterations
-    (e.g. atomic subsumptions from phase 1 that become absorbed by richer
-    GCIs added during refinement).
-    """
-    def _subsumed(g: GCI) -> bool:
-        for other in H:
-            if other == g:
-                continue
-            if (other.lhs == g.lhs
-                    and g.rhs.atoms <= other.rhs.atoms
-                    and g.rhs.existentials <= other.rhs.existentials):
-                return True
-        return False
-
-    return {g for g in H if not _subsumed(g)}

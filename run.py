@@ -37,7 +37,9 @@ import time
 from typing import TYPE_CHECKING, Callable
 
 from learner.el_algorithm import learn_el_terminology
-from learner.el_types import GCI, Oracle, role_names
+from learner.el_types import GCI, role_names
+from learner.oracles.base import Oracle
+from learner.repair import RepairConfig, RepairSpec
 from utils.reporting import (
     build_error_payload,
     build_result_payload,
@@ -117,11 +119,7 @@ def run_and_report(
     max_failed_eqs: int = 0,
     reuse_counterexamples: bool = False,
     saturation: str = "paper",
-    repair: bool = False,
-    repair_majority: bool = False,
-    repair_at_once: bool = False,
-    refuted_per_repair: bool = False,
-    repair_until_confirmed: bool = False,
+    repair: RepairSpec = False,
     result_json: str | None = None,
     events_jsonl: str | None = None,
     run_meta: dict | None = None,
@@ -151,10 +149,6 @@ def run_and_report(
             reuse_counterexamples=reuse_counterexamples,
             saturation=saturation,
             repair=repair,
-            repair_majority=repair_majority,
-            repair_at_once=repair_at_once,
-            refuted_per_repair=refuted_per_repair,
-            repair_until_confirmed=repair_until_confirmed,
             **learn_kwargs,
         )
     finally:
@@ -179,7 +173,7 @@ def run_and_report(
     # can also put GCIs in H that O does not entail (the extra ones).
     redundant = [g for g in H if g not in target_O and g not in extra]
 
-    print_repairs(oracle, refuted_per_repair)
+    print_repairs(oracle)
 
     # The original ExactLearner-LLM's score: H vs O on every statement of four shapes.
     from utils.evaluation import score_against_reference, score_ontology
@@ -242,7 +236,6 @@ def run_and_report(
             mq_calls=mq_calls,
             eq_calls=eq_calls,
             truncated=truncated,
-            refuted_per_repair=refuted_per_repair,
             project_root=PROJECT_ROOT,
             run_meta=run_meta,
             ref_score=ref_score,
@@ -351,19 +344,9 @@ def run_llm(
         print("  Reuse    : a counterexample H still misses is processed again before the next EQ")
     if args.saturation != "paper":
         print("  Saturate : names tried general first by H's hierarchy; candidates H rules out are not asked")
-    if args.repair:
-        print(
-            "  Repair   : proposals that follow from H are used to find and weaken wrong GCIs"
-            + (
-                f"; its questions sampled afresh at temperature {args.repair_temperature} (never from the cache)"
-                if args.repair_temperature > 0
-                else ""
-            )
-            + ("; a denied part is asked again, refuted by a majority of 3" if args.repair_majority else "")
-            + ("; run at once, during the EQ (an EQ that changed H ends)" if args.repair_at_once else "")
-            + ("; refutations kept only for the repair that made them" if args.refuted_per_repair else "")
-            + ("; repeated until α follows from confirmed parts" if args.repair_until_confirmed else "")
-        )
+    repair_config = RepairConfig(enabled=args.repair)
+    if repair_config.enabled:
+        print(f"  Repair   : {repair_config.describe(args.repair_temperature)}")
     if not thinking:
         print("  Thinking : off (enable_thinking=False in the chat template)")
     if args.mq_asked_as != "paper":
@@ -416,11 +399,7 @@ def run_llm(
                     max_failed_eqs=args.max_failed_eqs,
                     reuse_counterexamples=args.reuse_counterexamples,
                     saturation=args.saturation,
-                    repair=args.repair,
-                    repair_majority=args.repair_majority,
-                    repair_at_once=args.repair_at_once,
-                    refuted_per_repair=args.refuted_per_repair,
-                    repair_until_confirmed=args.repair_until_confirmed,
+                    repair=repair_config,
                     result_json=args.result_json,
                     events_jsonl=args.events_jsonl,
                     run_meta=run_meta,
@@ -549,28 +528,6 @@ def build_parser() -> argparse.ArgumentParser:
              "confirmed by O), and after a round that extended H the same counterexample is "
              "processed again, without an EQ, as long as H does not entail it.  Reused rounds "
              "don't count towards --max-eqs.",
-    )
-    parser.add_argument(
-        "--repair-at-once", action=argparse.BooleanOptionalAction, default=False,
-        help="With --repair: repair from a proposal that follows from H at once, during the EQ; "
-             "if that changes H, the EQ ends and the next one shows the repaired H.",
-    )
-    parser.add_argument(
-        "--repair-until-confirmed", action=argparse.BooleanOptionalAction, default=False,
-        help="With --repair: remember the parts the model confirmed, do not ask them again, and keep "
-             "disputing minimal H' that entail the proposal while it does not follow from confirmed parts alone.",
-    )
-    parser.add_argument(
-        "--refuted-per-repair", action=argparse.BooleanOptionalAction, default=False,
-        help="With --repair: the refuted statements hold only during the repair that refuted them "
-             "(the list is emptied after each proposal's repair); afterwards the model is asked "
-             "about them again as usual.",
-    )
-    parser.add_argument(
-        "--repair-majority", action=argparse.BooleanOptionalAction, default=False,
-        help="With --repair: a part the model denies is asked again before it is refuted; a "
-             "second no refutes it, after a yes a third answer decides. Needs --repair-temperature "
-             "above 0 (fresh samples).",
     )
     parser.add_argument(
         "--repair-temperature", type=float, default=0.0,
@@ -705,19 +662,6 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -
         parser.error(
             "--repair needs an LLM's own equivalence queries (--oracle axioms or signature "
             "with --eq oracle): ELK and PAC sampling never propose a statement H already implies"
-        )
-    if args.repair_majority and not args.repair:
-        parser.error("--repair-majority needs --repair")
-    if args.repair_at_once and not args.repair:
-        parser.error("--repair-at-once needs --repair")
-    if args.refuted_per_repair and not args.repair:
-        parser.error("--refuted-per-repair needs --repair")
-    if args.repair_until_confirmed and not args.repair:
-        parser.error("--repair-until-confirmed needs --repair")
-    if args.repair_majority and args.oracle in ("axioms", "signature") and not args.repair_temperature > 0:
-        parser.error(
-            "--repair-majority needs --repair-temperature above 0: at 0 the second question "
-            "replays the first answer from the cache"
         )
     return args
 

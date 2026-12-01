@@ -5,7 +5,8 @@ import os
 
 from py4j.java_gateway import JavaGateway, GatewayParameters
 
-from learner.el_types import Oracle, ELConcept, GCI
+from learner.el_types import ELConcept, GCI
+from learner.oracles.base import Oracle
 from typing import Optional
 
 from utils.java_utils import (OntologyInfo, build_classpath, encode, find_java,

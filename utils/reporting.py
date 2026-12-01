@@ -11,7 +11,9 @@ import subprocess
 import time
 from typing import TYPE_CHECKING, Callable
 
-from learner.el_types import GCI, STEPS, Oracle
+from learner.el_algorithm import RoundEvent
+from learner.el_types import GCI, minimise_hypothesis
+from learner.oracles.base import STEPS, Oracle
 
 if TYPE_CHECKING:
     from utils.evaluation import OntologyScore
@@ -85,15 +87,35 @@ def write_json_atomic(path: str, payload: dict) -> None:
     os.replace(tmp, path)
 
 
-def make_events_writer(path: str, start: float) -> Callable[[dict], None]:
+def format_round_event(event: RoundEvent) -> dict:
+    """Serialize a ``RoundEvent`` into the JSONL record written by ``make_events_writer``."""
+    minimised = sorted(str(g) for g in minimise_hypothesis(event.H))
+    rec: dict = {
+        "eq": event.eq,
+        "event": event.event,
+        "counterexample": str(event.counterexample) if event.counterexample is not None else None,
+        "added": str(event.added) if event.added is not None else None,
+        "links": [str(g) for g in event.links],
+        "H_size": len(minimised),
+        "H_axioms": minimised,
+        "mq_count": event.mq_count,
+        "eq_count": event.eq_count,
+    }
+    if event.reason is not None:
+        rec["reason"] = event.reason
+    return rec
+
+
+def make_events_writer(path: str, start: float) -> Callable[[RoundEvent | dict], None]:
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
     with open(path, "w", encoding="utf-8"):
         pass
 
-    def write(record: dict) -> None:
-        row = {**record, "elapsed_seconds": round(time.perf_counter() - start, 2)}
+    def write(record: RoundEvent | dict) -> None:
+        payload = format_round_event(record) if isinstance(record, RoundEvent) else record
+        row = {**payload, "elapsed_seconds": round(time.perf_counter() - start, 2)}
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
             f.flush()
@@ -146,15 +168,16 @@ def query_report(oracle: Oracle, seconds: float) -> list[str]:
     return lines + ["QUERIES " + json.dumps(record, ensure_ascii=False)]
 
 
-def refuted_statements(oracle: Oracle, repairs: list[dict] | None, refuted_per_repair: bool) -> list[str]:
+def refuted_statements(oracle: Oracle, repairs: list[dict] | None) -> list[str]:
     if not repairs:
         return []
-    if not refuted_per_repair:
-        return [str(n) for n in getattr(oracle, "refuted", [])]
-    return list(dict.fromkeys(r for ev in repairs for r in ev["refuted"]))
+    active = [str(n) for n in getattr(oracle, "refuted", ())]
+    if active:
+        return active
+    return list(dict.fromkeys(r for ev in repairs for r in ev.get("refuted", ())))
 
 
-def print_repairs(oracle: Oracle, refuted_per_repair: bool) -> None:
+def print_repairs(oracle: Oracle) -> None:
     repairs = getattr(oracle, "repair_log", None)
     if not repairs:
         return
@@ -169,17 +192,11 @@ def print_repairs(oracle: Oracle, refuted_per_repair: bool) -> None:
             print(f"      weakened     {w}")
         for n in ev.get("still_entailed", []):
             print(f"      still entailed {n}")
-        for o in ev.get("second_opinion", []):
-            print(f"      asked again  {o}")
-        if ev.get("alpha_rounds"):
-            print(
-                f"      α rounds     {ev['alpha_rounds']} more H′ disputed for the proposal"
-                + (" (still from unconfirmed parts at the cap)" if ev.get("unexplained") else "")
-            )
+        for label, text in ev.get("notes", ()):
+            print(f"      {label:<12} {text}")
         if ev.get("exit"):
             print(f"      exit         {ev['exit']}")
-    # Per repair the list is emptied after each one: report every refutation made.
-    refuted = refuted_statements(oracle, repairs, refuted_per_repair)
+    refuted = refuted_statements(oracle, repairs)
     print(f"\n  REPAIRS {json.dumps({'repairs': len(repairs), 'refuted': refuted}, ensure_ascii=False)}")
 
 
@@ -287,7 +304,6 @@ def build_result_payload(
     mq_calls: int,
     eq_calls: int,
     truncated: int,
-    refuted_per_repair: bool,
     project_root: str,
     run_meta: dict | None = None,
     ref_score: dict | None = None,
@@ -300,7 +316,7 @@ def build_result_payload(
             queries_record = json.loads(line[len("QUERIES "):])
             break
     repairs = getattr(oracle, "repair_log", None)
-    refuted_list = refuted_statements(oracle, repairs, refuted_per_repair)
+    refuted_list = refuted_statements(oracle, repairs)
     outcomes = getattr(oracle, "eq_outcomes", None)
     proposals = getattr(getattr(oracle, "inner", oracle), "eq_proposals", None)
     sorted_H = sorted(H, key=str)

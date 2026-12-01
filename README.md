@@ -49,9 +49,11 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 ```
 .
 ├── learner/
-│   ├── el_types.py                  # ELConcept, GCI, structural helpers, step tracking, Oracle ABC
-│   ├── el_algorithm.py              # Core learning algorithm and hypothesis repair
+│   ├── el_types.py                  # ELConcept, GCI, and pure structural EL helpers
+│   ├── el_algorithm.py              # Core EL exact learning algorithm (Algorithm 1) and RoundEvent
+│   ├── repair.py                    # Pluggable hypothesis repair for unreliable teachers (RepairConfig, HypothesisRepairer)
 │   ├── oracles/
+│   │   ├── base.py                  # Oracle ABC, OracleError, HRepaired, and MQ step tracking
 │   │   ├── reasoner_oracle.py       # ReasonerOracle — O-oracle backed by OWL API + ELK
 │   │   ├── llm_oracle.py            # LLMOracle — O-oracle backed by a local LLM (vLLM/HF); EQSettings
 │   │   └── pac_oracle.py            # PACOracle — PAC-sampling equivalence queries, as the original paper
@@ -123,7 +125,7 @@ This produces `OWLGateway.class` (Java 11 bytecode, also when compiled with a ne
 
 ### Oracle abstraction
 
-The learning algorithm interacts with the outside world exclusively through the `Oracle` ABC defined in `el_types.py` (re-exported by `el_algorithm.py`). The learner uses these members:
+The learning algorithm interacts with the outside world exclusively through the `Oracle` ABC defined in `learner/oracles/base.py`. The learner uses these members:
 
 | Method | Description |
 |---|---|

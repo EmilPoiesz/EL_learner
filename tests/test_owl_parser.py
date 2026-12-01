@@ -19,7 +19,7 @@ import os
 import pytest
 from rdflib import OWL, RDF, Graph, Namespace, URIRef
 
-from learner.el_algorithm import ELConcept, GCI
+from learner.el_types import ELConcept, GCI
 from utils.owl_parser import extract_ontology, save_ontology
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
