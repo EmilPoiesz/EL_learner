@@ -74,96 +74,44 @@ def query_kind(label: str) -> str:
 
 @dataclass(frozen=True)
 class EQSettings:
-    """
-    How LLMOracle asks its equivalence queries.
+    """Configuration for how ``LLMOracle`` conducts equivalence queries.
 
+    Attributes
+    ----------
     mode : str
-        ``"judge"``: an EQ asks whether H is complete (yes/no), then for a
-        counterexample (``"combined"`` was removed on 2026-11-26).  EQs have their
-        own system message (``llm_prompts.eq_system_message``) and a budget of
-        at least ``EQ_MIN_NEW_TOKENS``.
-    check : str
-        How a counterexample is checked before it is used (it must be O-entailed):
-        ``"nl"``, by the paper's MQ in natural language, whatever the prompt style.
-        Checking with an MQ in the run's own style (``"mq"``) was removed on
-        2026-11-26; every run since cex21 used ``"nl"``.
-    check_system : str
-        The system prompt of that check (``CHECK_SYSTEM_PROMPTS``): ``"s1"``, the
-        paper's simple one.  The MQs of learning keep the paper's (unless asked as the
-        check).  The variants before S1 were removed on 2026-11-26.
-    check_question : str
-        The question of that check (``CHECK_QUESTIONS``): ``"paper"``, the paper's MQ.
-    check_domain : str
-        With a paper prompt style, what the check's system prompt says about the
-        domain (``CHECK_DOMAINS``): ``"off"`` (default), nothing; ``"names"``, a note
-        after it listing the run's concept names and roles, saying they come from one
-        domain, to be read in its sense and answered from the model's knowledge of it
-        (``llm_prompts.domain_note``).  Always the whole signature, also in the masked
-        phase.  Added 2026-11-17: Qwen3-14B rejected true university statements by
-        reading a name in its widest sense (Teacher: school teachers too).
-    explain : bool
-        False (default): a retry line says only why the earlier answer failed.
-        True: it adds a sentence on what to do instead (``llm_prompts.explain_unusable``,
-        ``explain_follows``, ``explain_rejected``): no negation, only the listed
-        names, a statement and not a concept, nothing H already implies (cex28).
-    explain_form : bool
-        With explain: also explain '¬', inverse roles and 'Nothing'/disjointness,
-        which got only a generic line before (``llm_prompts._explain_form``; cex55,
-        after Qwen3-32B repeated them in cex54).  False (default) keeps the cex28 lines.
-    memory : bool
-        False (default): an EQ's retry prompts list only why that EQ's earlier
-        answers failed.  True: they also list, from the first attempt on, the
-        counterexamples the check rejected at earlier EQs.
-    temperature : float
-        0 (default): counterexamples are generated as the other queries are.
-        Above 0: only the counterexample prompts are sampled, at this
-        temperature with ``OLLAMA_SAMPLING`` and the oracle's seed; the MQs, the
-        check and the judge keep the oracle's temperature.
-    attempts : int
-        Attempts at a usable counterexample per EQ (default 3: the first ask and
-        two retries).
-    language : str
-        The language of both EQ prompts (H, the counterexample asked for, the
-        feedback) and of the answer: ``"style"`` (default), natural language with
-        a ``paper-nl-*`` prompt style and Manchester syntax otherwise;
-        ``"manchester"``; or ``"nl"``, the paper's "C is a subcategory of D"
-        (``el_syntax.gci_to_nl``), whatever the MQ prompt style.
-    max_new_tokens : int or None
-        The generation budget of the counterexample prompts only.  None
-        (default): the oracle's, but at least ``EQ_MIN_NEW_TOKENS``.  The judge
-        and the check keep that one: they are yes/no answers, while a reasoning
-        model must think and then write a statement (cex20).
-    generation : str
-        How the counterexample is asked for (``llm_prompts.GENERATIONS``): only
-        ``"g2b"``, examples about cars, in either language.  The variants before it
-        (cex13-cex17) were removed on 2026-11-26.
-    mask : int
-        0 (default): off.  N > 0: a masked phase of N accepted counterexamples,
-        starting after the run's first accepted one.  In it the prompts (judge
-        and counterexample) show an empty H, as at the start of a fresh run, and
-        leave out of scope every concept on the left side of an axiom of H (what
-        H is about), so an answer using one is unusable like any name not in
-        scope; the mask grows as H does.  Rejections remembered and carried
-        retry lines that use a masked name are left out too.  Afterwards
-        everything is as without the mask.  Only the prompts change: "follows
-        from H" and the learner use the real H.  Added 2026-11-16 against
-        fixation, after shuffling alone did not move animals off Bird (note
-        fixation-probe).
+        EQ protocol (``"judge"``).
     judge : bool
-        True (default): every EQ outside the masked phase starts with the judge's
-        yes/no question.  False: no judge; the EQ goes straight to the counterexample
-        prompt, and only "none" (which it then needs) ends it with H complete.  Added
-        2026-11-26: in cex53-54 the judge said no 157 times in 159, cost 4-14% of a
-        run, and its one university "yes" (cex54 seed 2, EQ 5) ended learning early,
-        while "none" covers the same answer in the counterexample prompt.
+        Ask a yes/no completeness judge before requesting a counterexample (when False,
+        ``none`` must be True so an EQ can still terminate).
+    check : str
+        Counterexample verification query form (``"nl"``).
+    check_system : str
+        System prompt key for the counterexample check (``CHECK_SYSTEM_PROMPTS``).
+    check_question : str
+        Question template key for the counterexample check (``CHECK_QUESTIONS``).
+    check_domain : str
+        Optional domain-vocabulary note in the check system prompt (``"off"`` or ``"names"``).
+    memory : bool
+        Include counterexamples rejected in earlier EQs in subsequent EQ prompts.
+    explain : bool
+        Add corrective guidance to retry lines explaining how to fix failed answers.
+    explain_form : bool
+        With ``explain``, also explain negation, inverse roles, and disjointness.
+    mask : int
+        Number of accepted counterexamples in the initial masked phase (0 disables it).
     none : bool
-        False (default): the counterexample prompt asks for one statement and nothing
-        else.  True (mode judge only): it also allows the one-word answer "none" when
-        nothing true in O is missing from H; a "none" ends learning like the judge's
-        yes.  Not offered in the masked phase, whose prompts show only part of H.
-        Added 2026-11-24: in every Qwen3 run the judge said no (0 yes of 281), and at
-        the end of a university run, with nothing left the model believes, it reasoned
-        until the token budget ran out (cex50: 30 empty answers, about 80 minutes).
+        Allow the one-word answer ``"none"`` in the counterexample prompt to end learning.
+    temperature : float
+        Sampling temperature for counterexample prompts only (0 inherits oracle temperature).
+    attempts : int
+        Maximum counterexample attempts per EQ.
+    generation : str
+        Counterexample prompt template key (``GENERATIONS``).
+    max_new_tokens : int or None
+        Generation token budget for counterexample prompts only (None uses oracle budget,
+        at least ``EQ_MIN_NEW_TOKENS``).
+    language : str
+        Prompt/answer language: ``"style"`` (follows MQ prompt), ``"manchester"``, or ``"nl"``.
     """
 
     mode: str = "judge"

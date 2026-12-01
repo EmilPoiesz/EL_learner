@@ -829,7 +829,7 @@ def main(argv: list[str] | None = None) -> int:
         max_new_tokens = args.max_new_tokens
         if max_new_tokens is None:
             max_new_tokens = 2   # upstream's maxTokens for its True/False prompts
-        from learner.oracles.llm_oracle import EQSettings   # loads transformers
+        from learner.oracles.llm_oracle import EQSettings
 
         try:
             eq_settings = EQSettings(
