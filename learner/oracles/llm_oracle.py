@@ -3,24 +3,20 @@ LLMOracle: an Oracle whose MQs and EQs a local language model answers.
 
 The text it sends and reads comes from utils/el_syntax.py (EL as text),
 learner/prompts/llm_prompts.py (this project's prompts) and learner/prompts/paper_prompts.py (the
-original ExactLearner-LLM's).
+original ExactLearner-LLM's).  Local inference engines (vLLM / HuggingFace) live in
+utils/llm_backend.py.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import os
-import random
 import re
 import time
 from collections import Counter
-from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from typing import Callable, Optional, TypeVar
-
-from transformers import pipeline, GenerationConfig, set_seed
 
 from utils.cache.cache import LLMCache
 from learner.el_types import (Oracle, OracleError, HRepaired, ELConcept, GCI, current_step, desaturate,
@@ -28,9 +24,12 @@ from learner.el_types import (Oracle, OracleError, HRepaired, ELConcept, GCI, cu
 from utils.el_syntax import (IS_A_PATTERN, NAME_PATTERN, gci_names, gci_to_manchester, gci_to_nl,
                              parse_manchester_gci, parse_nl_gci, without_brackets)
 from utils.hypothesis_reasoner import HypothesisReasoner
+from utils.llm_backend import (BACKENDS, HFBackend, LLMBackend, VLLMBackend, _model_native_max_len,
+                               _vllm_max_model_len, after_think, create_backend, model_defaults_off,
+                               sampling_params, template_keeps_system)
 from learner.prompts import llm_prompts as prompts
 from learner.prompts.llm_prompts import CHECK_DOMAINS, CHECK_QUESTIONS, CHECK_SYSTEM_PROMPTS, GENERATIONS
-from learner.prompts.paper_prompts import (OLLAMA_SAMPLING, PAPER_NL_STYLES, PAPER_SYSTEM_PROMPTS,
+from learner.prompts.paper_prompts import (PAPER_NL_STYLES, PAPER_SYSTEM_PROMPTS,
                                            paper_is_true, upstream_gci_text, upstream_natural_language)
 
 logger = logging.getLogger(__name__)
@@ -38,10 +37,6 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 PROMPT_STYLES = tuple(PAPER_SYSTEM_PROMPTS)
-
-# Inference backend: "vllm" (default: PagedAttention + prefix caching on GPU) or
-# "hf" (HuggingFace transformers.pipeline; works on CPU/MPS and matches pre-vLLM runs).
-BACKENDS = ("vllm", "hf")
 
 # How an EQ is asked: "judge" asks yes/no whether H is complete, then for a
 # counterexample.  "combined" (one prompt: a counterexample, or "yes") was removed on
@@ -62,7 +57,7 @@ EQ_MIN_NEW_TOKENS = 128
 QUERY_STATS = ("asked", "cached", "generated", "prompt_tokens", "new_tokens", "seconds")
 
 
-_subsumed = subsumed_without_axioms   # c ⊑ d with no axioms (el_algorithm)
+_subsumed = subsumed_without_axioms   # c ⊑ d with no axioms (el_types)
 
 
 def _trivial(gci: GCI) -> bool:
@@ -75,103 +70,6 @@ def query_kind(label: str) -> str:
     """The kind of a query, from its log label: "MQ (check, s4 system prompt)"
     is "MQ (check)"."""
     return re.sub(r",[^()]*\)$", ")", label)
-
-
-def _config_max_len(cfg: dict) -> Optional[int]:
-    """A model config's max context length (also under a multimodal ``text_config``)."""
-    text_cfg = cfg.get("text_config")
-    for container in (cfg, text_cfg if isinstance(text_cfg, dict) else {}):
-        for key in ("max_position_embeddings", "n_positions", "seq_length"):
-            val = container.get(key)
-            if isinstance(val, int) and val > 0:
-                return val
-    return None
-
-
-def _model_native_max_len(model_name_or_path: str) -> Optional[int]:
-    """A model's max context length: from ``config.json`` in a local model folder, else
-    through ``transformers.AutoConfig`` (a hub id, read from the HF cache or the hub, as
-    vLLM itself does); None if neither can read it."""
-    cfg_path = os.path.join(model_name_or_path, "config.json")
-    if os.path.isfile(cfg_path):
-        try:
-            with open(cfg_path, encoding="utf-8") as f:
-                return _config_max_len(json.load(f))
-        except (OSError, json.JSONDecodeError):
-            return None
-    try:
-        from transformers import AutoConfig
-        return _config_max_len(AutoConfig.from_pretrained(model_name_or_path).to_dict())
-    except Exception:
-        return None
-
-
-def _vllm_max_model_len(
-    model_name_or_path: str,
-    max_new_tokens: int,
-    eq_max_new_tokens: Optional[int] = None,
-) -> Optional[int]:
-    """Compute a safe ``max_model_len`` cap for vLLM so 64k-128k models do not OOM
-    pre-allocating KV cache on a single GPU, while never exceeding a smaller model's
-    native context length (e.g. 4k/8k).  When the native length cannot be read, the
-    default cap is applied anyway (code review 2026-12-01, 29): for a model shorter
-    than that, vLLM stops at once with a clear max_model_len error, which
-    VLLM_MAX_MODEL_LEN fixes, instead of running out of memory."""
-    native_max = _model_native_max_len(model_name_or_path)
-    default_cap = max(16384, max(max_new_tokens, eq_max_new_tokens or 0) + 4096)
-    env_val = os.getenv("VLLM_MAX_MODEL_LEN", "").strip()
-    if env_val:
-        cap = int(env_val)
-        return min(cap, native_max) if native_max is not None else cap
-    if native_max is None or native_max > default_cap:
-        return default_cap
-    return None
-
-
-def after_think(text: str) -> str:
-    """The text after the last </think> (all of *text* without one): the answer of a
-    model that reasons first, whether its chat template opens <think> (``_thinks``) or
-    it writes <think>…</think> itself.  The one place this cut is made."""
-    return text.rsplit("</think>", 1)[-1]
-
-
-def template_keeps_system(tokenizer, template_kwargs: dict | None = None) -> bool:
-    """Whether *tokenizer*'s chat template puts a system message into the prompt.
-    Some do not: Phi-4-reasoning's hard-codes its own system prompt and renders only
-    user and assistant turns, and some (Gemma 2) raise on the system role."""
-    marker = "SYSTEM-MARKER-7f3a"
-    try:
-        rendered = tokenizer.apply_chat_template(
-            [{"role": "system", "content": marker}, {"role": "user", "content": "x"}],
-            tokenize=False, add_generation_prompt=True, **(template_kwargs or {}),
-        )
-    except Exception:
-        return False
-    return marker in rendered
-
-
-def model_defaults_off(model) -> dict:
-    """Keyword arguments for generate() that keep the model's own generation defaults
-    out of every query.  transformers 4.50-4.57 replace each setting a GenerationConfig
-    leaves at the library default with the model's default (``use_model_defaults=None``):
-    Olmo-3.1-32B-Think's do_sample=True and temperature 0.6 turned greedy queries into
-    sampled ones, and a counterexample temperature of 1.0 into 0.6 (cex20).  With
-    ``use_model_defaults=False`` only the special tokens (eos, bos, pad) come from the
-    model.  Versions whose generate() has no such parameter get nothing."""
-    import inspect
-    try:
-        params = inspect.signature(model.generate).parameters
-    except (TypeError, ValueError, AttributeError):
-        return {}
-    return {"use_model_defaults": False} if "use_model_defaults" in params else {}
-
-
-def sampling_params(temperature: float, seed: int) -> dict | None:
-    """Generation settings for sampling at *temperature* with Ollama's other
-    defaults, or None (greedy) at 0.  The seed only keys the cache."""
-    if temperature <= 0:
-        return None
-    return {"do_sample": True, "temperature": temperature, **OLLAMA_SAMPLING, "seed": seed}
 
 
 @dataclass(frozen=True)
@@ -433,18 +331,10 @@ class LLMOracle(Oracle):
     counted in ``truncated``.
     """
 
-    # Set in __init__ from the chat template; class defaults for oracles built without it.
-    _thinks = False
+    # Set in __init__ from the backend; class defaults for oracles built without it.
+    _engine: LLMBackend | None = None
     truncated = 0
-    _generate_kwargs: dict = {}   # model_defaults_off(model)
-    _template_kwargs: dict = {}   # passed to the chat template ({"enable_thinking": False})
     _repair_sampling: dict | None = None   # repair_temperature > 0: how direct_MQ samples
-    _repair_rng: tuple | None = None       # its own torch RNG state between repair questions
-    _backend: str = "hf"                   # default for __new__ stubs in unit tests
-    _vllm = None                           # vllm.LLM instance when backend == "vllm"
-    _tokenizer = None                      # tokenizer for _tokens() and vLLM chat templates
-    _vllm_main_rng: random.Random | None = None
-    _vllm_repair_rng: random.Random | None = None
     _t0: float | None = None      # time.monotonic() when the oracle was ready (EQ timestamps)
     _failed_eqs = 0               # EQs in a row that gave no usable answer
     _mq_as_check = False          # mq_asked_as == "check"
@@ -473,13 +363,12 @@ class LLMOracle(Oracle):
         thinking: bool = True,
         repair_temperature: float = 0.0,
         backend: str = "vllm",
+        engine: LLMBackend | None = None,
     ):
         super().__init__()
-        if backend not in BACKENDS:
+        if engine is None and backend not in BACKENDS:
             raise ValueError(f"backend must be one of {BACKENDS}, not {backend!r}")
-        self._backend = backend
         self._repair_sampling = sampling_params(repair_temperature, seed)
-        self._template_kwargs = {} if thinking else {"enable_thinking": False}
         if prompt_style not in PROMPT_STYLES:
             raise ValueError(f"prompt_style must be one of {PROMPT_STYLES}, not {prompt_style!r}")
         self._prompt_style = prompt_style
@@ -502,60 +391,16 @@ class LLMOracle(Oracle):
         self._seed = seed
         self._sampling = sampling_params(temperature, seed)
         self._verbose = verbose
-        self._pipe = None
-        self._vllm = None
-        if backend == "vllm":
-            try:
-                from vllm import LLM
-            except ImportError as exc:
-                raise RuntimeError(
-                    "vLLM is not installed; install vllm or pass --backend hf"
-                ) from exc
-            gpu_util = float(os.getenv("VLLM_GPU_MEM", "0.85"))
-            vllm_kwargs = {
-                "model": model_name_or_path,
-                "enable_prefix_caching": True,
-                "gpu_memory_utilization": gpu_util,
-            }
-            max_model_len = _vllm_max_model_len(
-                model_name_or_path, max_new_tokens, eq_settings.max_new_tokens
-            )
-            if max_model_len is not None:
-                vllm_kwargs["max_model_len"] = max_model_len
-            self._vllm = LLM(**vllm_kwargs)
-            tokenizer = self._vllm.get_tokenizer()
-            self._tokenizer = tokenizer
-            self._pad_token_id = (
-                tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id
-            )
-            self._generate_kwargs = {}
-            self._vllm_main_rng = random.Random(seed)
-            self._vllm_repair_rng = random.Random(seed + 1_000_003)
-        else:
-            if self._sampling or eq_settings.temperature > 0:
-                set_seed(seed)
-            self._pipe = pipeline(
-                "text-generation",
-                model=model_name_or_path,
-                device=device,
-            )
-            # Models without a pad token (Mistral, Llama, …) pad with EOS anyway; passing
-            # it explicitly stops generate() warning about it on every query.
-            tokenizer = self._pipe.tokenizer
-            self._tokenizer = tokenizer
-            self._pad_token_id = (
-                tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id
-            )
-            self._generate_kwargs = model_defaults_off(self._pipe.model)
-        # With thinking off, a hybrid's template ends with an empty <think></think>.
-        self._thinks = tokenizer.apply_chat_template(
-            [{"role": "user", "content": "x"}], tokenize=False, add_generation_prompt=True,
-            **self._template_kwargs,
-        ).rstrip().endswith("<think>")
-        self._system_dropped = not template_keeps_system(tokenizer, self._template_kwargs)
-        if self._system_dropped:
-            logger.warning("The chat template of %s drops or rejects system messages; "
-                           "system prompts are put at the top of the user message.", model_name_or_path)
+        self._engine = engine or create_backend(
+            backend,
+            model_name_or_path,
+            max_new_tokens=max_new_tokens,
+            eq_max_new_tokens=eq_settings.max_new_tokens,
+            device=device,
+            seed=seed,
+            thinking=thinking,
+            seeded=bool(self._sampling or eq_settings.temperature > 0),
+        )
         self._model_name = model_name_or_path
         cache_enabled = os.getenv("LLM_CACHE_ENABLED", "1") != "0"
         cache_db = os.getenv("LLM_CACHE_DB", "llm_cache.db")
@@ -653,38 +498,11 @@ class LLMOracle(Oracle):
         if any(gci_implies(gci, n) for n in self.__dict__.get("refuted", ())):
             return False
         sampling = self._repair_sampling
-        with self._repair_stream():
-            if self._mq_as_check:
-                return self._check_style_MQ(gci, "MQ (repair, as check", use_H=False,
-                                            sampling=sampling, fresh=sampling is not None)
-            return self._paper_MQ(gci, label="MQ (repair)", use_H=False,
-                                  sampling=sampling, fresh=sampling is not None)
-
-    @contextmanager
-    def _repair_stream(self):
-        """With repair_temperature > 0: the repair questions draw from a torch random
-        stream of their own (seeded by the oracle's seed), and the global stream is put
-        back afterwards, so the counterexample samples of the rest of the run are the
-        ones it would draw without the repair questions."""
-        if self._repair_sampling is None or self._backend == "vllm":
-            yield
-            return
-        import torch
-        cuda = torch.cuda.is_available()
-        saved = (torch.get_rng_state(), torch.cuda.get_rng_state_all() if cuda else None)
-        if self._repair_rng is None:
-            torch.manual_seed(self._seed + 1_000_003)   # also seeds every CUDA device
-        else:
-            torch.set_rng_state(self._repair_rng[0])
-            if cuda and self._repair_rng[1] is not None:
-                torch.cuda.set_rng_state_all(self._repair_rng[1])
-        try:
-            yield
-        finally:
-            self._repair_rng = (torch.get_rng_state(), torch.cuda.get_rng_state_all() if cuda else None)
-            torch.set_rng_state(saved[0])
-            if cuda and saved[1] is not None:
-                torch.cuda.set_rng_state_all(saved[1])
+        if self._mq_as_check:
+            return self._check_style_MQ(gci, "MQ (repair, as check", use_H=False,
+                                        sampling=sampling, fresh=sampling is not None)
+        return self._paper_MQ(gci, label="MQ (repair)", use_H=False,
+                              sampling=sampling, fresh=sampling is not None)
 
     # ------------------------------------------------------------------
     # LLM query helper
@@ -708,9 +526,10 @@ class LLMOracle(Oracle):
         *max_new_tokens*, *sampling*: instead of the oracle's own (for EQs).
         *fresh*: never answered from the cache (the repair step's sampled questions).
         """
+        engine = self._engine
         shown = prompt + (f"\n[AXIOM]\n{axiom}" if axiom else "")
         system_text = self._system_msg if system is None else system
-        if self.__dict__.get("_system_dropped") and system_text:
+        if engine.system_dropped and system_text:
             # The template would drop the system message (Phi-4-reasoning renders only
             # user/assistant turns: cex67-69 never saw "Answer with only True or False").
             messages = [{"role": "user", "content": f"{system_text}\n\n{prompt}"}]
@@ -722,9 +541,9 @@ class LLMOracle(Oracle):
         # Part of the cache key: a response generated under other settings is not reused.
         params = {"max_new_tokens": max_new_tokens or self._max_new_tokens,
                   **(sampling or self._sampling or {"do_sample": False}),
-                  **self._template_kwargs}
-        if self._backend != "hf":
-            params["backend"] = self._backend
+                  **engine.template_kwargs}
+        if engine.name != "hf":
+            params["backend"] = engine.name
 
         kind = (current_step(), query_kind(label))
         # Cache lookup; the repair step's sampled questions (fresh) are generated afresh.
@@ -744,20 +563,13 @@ class LLMOracle(Oracle):
             except ValueError:
                 logger.warning("Cached %s response does not parse; regenerating.", label)
 
-        # The seed only keys the cache; set_seed in __init__ seeded the generator.
-        config = {k: v for k, v in params.items() if k not in ("seed", "backend") and k not in self._template_kwargs}
+        # The seed only keys the cache; the backend owns RNG seeding.
+        config = {k: v for k, v in params.items() if k not in ("seed", "backend") and k not in engine.template_kwargs}
 
         start = time.perf_counter()
-        if self._backend == "vllm":
-            response = self._generate_vllm(messages, config, fresh=fresh)
-        else:
-            generation_config = GenerationConfig(**config, pad_token_id=self._pad_token_id)
-            template = {"tokenizer_encode_kwargs": self._template_kwargs} if self._template_kwargs else {}
-            outputs = self._pipe(messages, generation_config=generation_config, **self._generate_kwargs,
-                                 **template)
-            response = outputs[0]["generated_text"][-1]["content"].strip()
+        response = engine.generate(messages, config, fresh=fresh)
         seconds = time.perf_counter() - start
-        self._record(kind, asked=1, generated=1, seconds=seconds, **self._tokens(messages, response))
+        self._record(kind, asked=1, generated=1, seconds=seconds, **engine.count_tokens(messages, response))
 
         if self._verbose:
             print(f"\n--- {label} ---")
@@ -774,39 +586,9 @@ class LLMOracle(Oracle):
             self._cache.set(self._model_name, messages, response, params)
         return result
 
-    def _generate_vllm(self, messages: list[dict], config: dict, fresh: bool = False) -> str:
-        from vllm import SamplingParams
-
-        tokenizer = self._tokenizer
-        prompt = tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True, **self._template_kwargs,
-        )
-        max_tokens = config["max_new_tokens"]
-        if config.get("do_sample"):
-            rng = self._vllm_repair_rng if fresh else self._vllm_main_rng
-            if rng is None:
-                rng = random.Random(self._seed + (1_000_003 if fresh else 0))
-                if fresh:
-                    self._vllm_repair_rng = rng
-                else:
-                    self._vllm_main_rng = rng
-            call_seed = rng.randrange(0, 2**31 - 1)
-            sp = SamplingParams(
-                temperature=config["temperature"],
-                top_k=config.get("top_k", -1),
-                top_p=config.get("top_p", 1.0),
-                repetition_penalty=config.get("repetition_penalty", 1.0),
-                max_tokens=max_tokens,
-                seed=call_seed,
-            )
-        else:
-            sp = SamplingParams(temperature=0.0, max_tokens=max_tokens)
-        outputs = self._vllm.generate([prompt], sp, use_tqdm=False)
-        return outputs[0].outputs[0].text.strip()
-
     def _record(self, kind: tuple[str, str], **counts) -> None:
         """Add *counts* to ``query_stats[(step, kind)]`` (the algorithm's step,
-        ``el_algorithm.step``; ``query_kind``): asked (queries), cached (answered
+        ``el_types.step``; ``query_kind``): asked (queries), cached (answered
         from the cache), generated (model calls), prompt_tokens, new_tokens and
         seconds (of the model calls).  A query whose answer does not parse is
         still counted: it cost a model call."""
@@ -816,36 +598,16 @@ class LLMOracle(Oracle):
         for key, value in counts.items():
             stats[key] += value
 
-    def _tokens(self, messages: list[dict], response: str) -> dict:
-        """The prompt's and the response's length in tokens; {} without a tokenizer."""
-        tokenizer = self._tokenizer if self._tokenizer is not None else getattr(self._pipe, "tokenizer", None)
-        if tokenizer is None:
-            return {}
-        try:
-            prompt = tokenizer.apply_chat_template(messages, tokenize=True, add_generation_prompt=True,
-                                                   **self._template_kwargs)
-            # transformers 5 returns a BatchEncoding (input_ids, attention_mask), 4.x the ids;
-            # len() of the mapping counted its keys: prompt_tokens was 2 for every call.
-            if hasattr(prompt, "keys"):
-                prompt = prompt["input_ids"]
-                if prompt and isinstance(prompt[0], list):    # a batch of one
-                    prompt = prompt[0]
-            return {"prompt_tokens": len(prompt),
-                    "new_tokens": len(tokenizer(response, add_special_tokens=False)["input_ids"])}
-        except Exception:   # a count is not worth a failed run
-            logger.debug("Could not count tokens", exc_info=True)
-            return {}
-
     # ------------------------------------------------------------------
     # Reading answers
     # ------------------------------------------------------------------
 
     def _reasons(self, response: str) -> bool:
         """Whether *response* comes from reasoning first: the chat template opens
-        <think> (``_thinks``, Olmo 3 Think, Qwen3 Thinking-2507), or the model writes
+        <think> (``_engine.thinks``, Olmo 3 Think, Qwen3 Thinking-2507), or the model writes
         <think> itself (Qwen3-8B/14B/32B with thinking on: before this was read,
         cex35-37 passed the whole trace to ``paper_is_true`` and every MQ was False)."""
-        return self._thinks or response.lstrip().startswith("<think>")
+        return (self._engine is not None and self._engine.thinks) or response.lstrip().startswith("<think>")
 
     def _cut_off(self, response: str) -> bool:
         """A reasoning model's *response* that ends before </think>: no answer."""
@@ -1371,7 +1133,8 @@ class LLMOracle(Oracle):
     # ------------------------------------------------------------------
 
     def close(self) -> None:
-        self._vllm = None
+        if self._engine is not None:
+            self._engine.close()
         try:
             self._h_reasoner.close()
         except Exception:

@@ -8,6 +8,7 @@ own prompts are in learner/prompts/llm_prompts.py.
 from __future__ import annotations
 
 from learner.el_types import ELConcept, GCI, desaturate, existential_key, rhs_conjuncts
+from utils.llm_backend import OLLAMA_SAMPLING
 
 
 # ---------------------------------------------------------------------------
@@ -102,13 +103,8 @@ PAPER_NL_STYLES = ("paper-nl-simple", "paper-nl-advanced")
 
 
 # ---------------------------------------------------------------------------
-# Sampling, answers and the AxiomSimplifier
+# Answers
 # ---------------------------------------------------------------------------
-
-# Ollama's sampling defaults, which upstream's requests (options: num_predict only)
-# ran under; the temperature is set per oracle.  Its repeat_last_n (64) window has
-# no transformers counterpart: the penalty here covers the whole prompt.
-OLLAMA_SAMPLING = {"top_k": 40, "top_p": 0.9, "repetition_penalty": 1.1}
 
 
 def paper_is_true(response: str) -> bool:

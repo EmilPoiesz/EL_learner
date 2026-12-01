@@ -52,6 +52,7 @@ import re
 import pytest
 
 from utils.cache.cache import LLMCache
+from utils.llm_backend import HFBackend
 from learner.el_algorithm import ELConcept, GCI, OracleError, step
 from learner.prompts import llm_prompts as prompts
 from utils.el_syntax import gci_to_nl, parse_manchester_gci, parse_nl_gci
@@ -88,10 +89,10 @@ def _oracle(tmp_path, responses: list[str]) -> LLMOracle:
     oracle = LLMOracle.__new__(LLMOracle)
     oracle.mq_count = oracle.eq_count = 0
     oracle._pipe = _StubPipe(responses)
+    oracle._engine = HFBackend.from_pipeline(oracle._pipe)
     oracle._model_name = "stub"
     oracle._max_new_tokens = 16
     oracle._sampling = None
-    oracle._pad_token_id = 0
     oracle._prompt_style = "paper-advanced"      # the standard's MQ: True/False per conjunct
     oracle._mq_as_check = False
     oracle._verbose = False
@@ -249,8 +250,8 @@ def test_12_sampling_settings_and_cache_by_seed(tmp_path):
     configs = []
     oracle = _oracle(tmp_path, ["True", "False"])
     pipe = oracle._pipe
-    oracle._pipe = lambda messages, generation_config=None: (configs.append(generation_config),
-                                                             pipe(messages))[1]
+    oracle._engine.pipe = lambda messages, generation_config=None: (configs.append(generation_config),
+                                                                    pipe(messages))[1]
     oracle._sampling = {"do_sample": True, "temperature": 0.8, **OLLAMA_SAMPLING, "seed": 0}
     assert oracle.MQ(_GCI) is True
     assert oracle.MQ(_GCI) is True            # same seed: the first answer, from the cache
@@ -409,8 +410,8 @@ def test_26_only_counterexamples_sampled(tmp_path):
     configs = []
     oracle = _oracle(tmp_path, ["no", "A SubClassOf B", "True"])
     pipe = oracle._pipe
-    oracle._pipe = lambda messages, generation_config=None: (configs.append(generation_config),
-                                                             pipe(messages))[1]
+    oracle._engine.pipe = lambda messages, generation_config=None: (configs.append(generation_config),
+                                                                    pipe(messages))[1]
     oracle._eq, oracle._seed = EQSettings(temperature=1.0), 3
     assert oracle.EQ(set()) == _GCI
     judge, counterexample, check = configs
@@ -513,7 +514,7 @@ def test_37_thinking_model_answer_after_think(tmp_path):
                                 "Let me think about whether every"])
     oracle._prompt_style = "paper-advanced"
     oracle._system_msg = PAPER_SYSTEM_PROMPTS["paper-advanced"]
-    oracle._thinks = True
+    oracle._engine.thinks = True
     assert oracle.MQ(_GCI) is True
     assert oracle.MQ(GCI(ELConcept({"B"}), ELConcept({"A"}))) is False
     assert oracle.truncated == 1
@@ -538,7 +539,7 @@ def test_38_model_generation_defaults_off(tmp_path):
     assert model_defaults_off(object()) == {}
 
     oracle = _oracle(tmp_path, ["True"])
-    oracle._generate_kwargs = model_defaults_off(Old())
+    oracle._engine.generate_kwargs = model_defaults_off(Old())
     assert oracle.MQ(_GCI) is True
     assert oracle._pipe.kwargs == [{"use_model_defaults": False}]
 
@@ -550,7 +551,7 @@ def test_39_cut_off_reasoning_not_cached(tmp_path):
                                 "Birds are animals. </think> True"])
     oracle._prompt_style = "paper-advanced"
     oracle._system_msg = PAPER_SYSTEM_PROMPTS["paper-advanced"]
-    oracle._thinks = True
+    oracle._engine.thinks = True
     assert oracle.MQ(_GCI) is False
     assert oracle.MQ(_GCI) is True            # asked again, not replayed as False
     assert oracle.MQ(_GCI) is True            # the full answer is cached
@@ -560,7 +561,7 @@ def test_39_cut_off_reasoning_not_cached(tmp_path):
     (tmp_path / "stale").mkdir()
     stale = _oracle(tmp_path / "stale", ["Done. </think> True"])
     stale._prompt_style, stale._system_msg = "paper-advanced", PAPER_SYSTEM_PROMPTS["paper-advanced"]
-    stale._thinks = True
+    stale._engine.thinks = True
     from learner.prompts.paper_prompts import upstream_gci_text
     messages = [{"role": "system", "content": stale._system_msg},
                 {"role": "user", "content": upstream_gci_text(_GCI)}]
@@ -868,7 +869,7 @@ def test_54_thinking_off_reaches_template_and_cache_key(tmp_path):
     assert oracle.MQ(_GCI) is True
     assert "tokenizer_encode_kwargs" not in oracle._pipe.kwargs[0]
 
-    oracle._template_kwargs = {"enable_thinking": False}
+    oracle._engine.template_kwargs = {"enable_thinking": False}
     assert oracle.MQ(_GCI) is False                      # generated again, not the cached "True"
     assert oracle._pipe.calls == 2
     assert oracle._pipe.kwargs[1]["tokenizer_encode_kwargs"] == {"enable_thinking": False}
@@ -949,7 +950,7 @@ def test_58_repair_temperature_samples_repair_questions_afresh(tmp_path):
     assert oracle.direct_MQ(_GCI) is False
     assert oracle._pipe.calls == 2
     assert torch.equal(torch.get_rng_state(), before)
-    assert oracle._repair_rng is not None
+    assert oracle._engine._repair_rng is not None
     assert oracle.MQ(_GCI) is True                    # the other MQs still use the cache
     assert oracle._pipe.calls == 2
     assert oracle.direct_MQ(_GCI) is False            # asked again: a fresh sample again
@@ -1069,8 +1070,8 @@ def test_64_prompt_tokens_counted_on_any_transformers(tmp_path, returns):
 
     oracle = _oracle(tmp_path, [])
     oracle._pipe.tokenizer = Tokenizer()
-    oracle._template_kwargs = {}
-    assert oracle._tokens([], "two words") == {"prompt_tokens": 36, "new_tokens": 2}
+    oracle._engine.template_kwargs = {}
+    assert oracle._engine.count_tokens([], "two words") == {"prompt_tokens": 36, "new_tokens": 2}
 
 
 def test_65_role_rejoining_independent_of_hash_seed(tmp_path):
@@ -1202,8 +1203,8 @@ def test_69_vllm_backend_and_cache_isolation(tmp_path, monkeypatch):
     monkeypatch.setenv("LLM_CACHE_DB", str(tmp_path / "vllm_cache.db"))
     monkeypatch.delenv("VLLM_MAX_MODEL_LEN", raising=False)
     # No config for "stub-model" (and no hub lookup in a test): the default cap applies.
-    import learner.oracles.llm_oracle as llm_oracle_mod
-    monkeypatch.setattr(llm_oracle_mod, "_model_native_max_len", lambda name: None)
+    import utils.llm_backend as llm_backend_mod
+    monkeypatch.setattr(llm_backend_mod, "_model_native_max_len", lambda name: None)
 
     with LLMOracle(
         model_name_or_path="stub-model",
@@ -1213,9 +1214,9 @@ def test_69_vllm_backend_and_cache_isolation(tmp_path, monkeypatch):
         seed=7,
         repair_temperature=0.6,
     ) as oracle:
-        assert oracle._backend == "vllm"
-        assert oracle._vllm.enable_prefix_caching is True
-        assert oracle._vllm.max_model_len == 16384
+        assert oracle._engine.name == "vllm"
+        assert oracle._engine.llm.enable_prefix_caching is True
+        assert oracle._engine.llm.max_model_len == 16384
         # Greedy MQ: temperature 0.0, cached on second call
         assert oracle.MQ(_GCI) is True
         assert oracle.MQ(_GCI) is True
@@ -1269,7 +1270,7 @@ def test_70_refuted_checked_after_desaturation(tmp_path):
 
 def test_71_vllm_max_model_len_safeguard(tmp_path, monkeypatch):
     import json
-    from learner.oracles.llm_oracle import _vllm_max_model_len
+    from utils.llm_backend import _vllm_max_model_len
 
     monkeypatch.delenv("VLLM_MAX_MODEL_LEN", raising=False)
 
@@ -1305,7 +1306,7 @@ def test_73_vllm_max_model_len_for_a_hub_id(monkeypatch):
     # A hub id has no local config.json: the length is read through AutoConfig, and when
     # even that fails the default cap applies, not vLLM's full native context (review 29).
     import transformers
-    from learner.oracles import llm_oracle
+    from utils import llm_backend
 
     monkeypatch.delenv("VLLM_MAX_MODEL_LEN", raising=False)
 
@@ -1325,10 +1326,10 @@ def test_73_vllm_max_model_len_for_a_hub_id(monkeypatch):
         return _Cfg(configs[name])
 
     monkeypatch.setattr(transformers.AutoConfig, "from_pretrained", from_pretrained)
-    assert llm_oracle._model_native_max_len("org/long") == 131072
-    assert llm_oracle._vllm_max_model_len("org/long", 4096, 8192) == 16384
-    assert llm_oracle._vllm_max_model_len("org/short", 4096, 8192) is None
-    assert llm_oracle._vllm_max_model_len("org/unknown", 4096, 8192) == 16384
+    assert llm_backend._model_native_max_len("org/long") == 131072
+    assert llm_backend._vllm_max_model_len("org/long", 4096, 8192) == 16384
+    assert llm_backend._vllm_max_model_len("org/short", 4096, 8192) is None
+    assert llm_backend._vllm_max_model_len("org/unknown", 4096, 8192) == 16384
 
 
 def test_72_start_run_forgets_the_previous_run(tmp_path):
@@ -1412,7 +1413,7 @@ def test_76_system_prompt_folded_into_user_when_template_drops_it(tmp_path):
     oracle = _oracle(tmp_path, ["True", "True"])
     assert oracle.MQ(_GCI) is True
     assert oracle._pipe.systems[0] == PAPER_SYSTEM_PROMPTS["paper-advanced"]
-    oracle._system_dropped = True
+    oracle._engine.system_dropped = True
     assert oracle.MQ(GCI(ELConcept({"B"}), ELConcept({"A"}))) is True
     # One user message, the system prompt on top.
     assert oracle._pipe.prompts[1] == oracle._pipe.systems[1]

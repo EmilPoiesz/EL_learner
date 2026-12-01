@@ -61,6 +61,7 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 ├── utils/
 │   ├── java_utils.py                # Java and jar discovery, gateway lifecycle, load_ontology (OWL API read)
 │   ├── hypothesis_reasoner.py       # HypothesisReasoner — general-purpose ELK entailment wrapper over OWLGateway
+│   ├── llm_backend.py               # Local LLM inference backends (vLLM / HuggingFace) and template/sampling helpers
 │   ├── owl_parser.py                # OWL/Turtle ontology parser and writer (rdflib-based)
 │   ├── el_syntax.py                 # EL as text: Manchester syntax and natural language, written and parsed
 │   ├── config_schema.py             # JSON run configuration schema, validation, and CLI flag mapping

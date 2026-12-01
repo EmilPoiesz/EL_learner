@@ -27,6 +27,7 @@ import math
 import pytest
 
 from utils.cache.cache import LLMCache
+from utils.llm_backend import HFBackend
 from learner.el_types import ELConcept, GCI, desaturate, role_names
 from learner.oracles.llm_oracle import LLMOracle
 from learner.prompts.paper_prompts import (PAPER_SYSTEM_PROMPTS, paper_is_true, upstream_gci_text,
@@ -158,10 +159,10 @@ def _paper_oracle(tmp_path, responses, h_entailed: set[GCI] = frozenset(), style
     oracle = LLMOracle.__new__(LLMOracle)
     oracle.mq_count = oracle.eq_count = 0
     oracle._pipe = _StubPipe(responses)
+    oracle._engine = HFBackend.from_pipeline(oracle._pipe)
     oracle._model_name = "stub"
     oracle._max_new_tokens = 2
     oracle._sampling = None
-    oracle._pad_token_id = 0
     oracle._verbose = False
     oracle._prompt_style = style
     oracle._system_msg = PAPER_SYSTEM_PROMPTS[style]
