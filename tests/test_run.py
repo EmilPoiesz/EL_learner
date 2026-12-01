@@ -14,6 +14,7 @@ Tests for run.py, utils/reporting.py, and utils/evaluation.score_against_referen
 from __future__ import annotations
 
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -272,7 +273,7 @@ def test_8_cli_main_dispatch_and_exit_codes(monkeypatch):
     args, output, meta = seen["reasoner"]
     assert args.ontology == "ontologies/medical.ttl" and args.seed == 3 and not args.verbose
     assert args.no_precompute and args.eq == "oracle"
-    assert output.endswith("ontologies/learned/out.ttl")
+    assert output.endswith(os.path.join("ontologies", "learned", "out.ttl"))
     assert meta["oracle"] == "reasoner" and meta["backend"] is None
 
     rc_llm = run.main(["--oracle", "signature", "--model", "/models/Qwen3-14B/", "--no-thinking", "--repair"])
