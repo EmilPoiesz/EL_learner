@@ -136,6 +136,21 @@ def after_think(text: str) -> str:
     return text.rsplit("</think>", 1)[-1]
 
 
+def template_keeps_system(tokenizer, template_kwargs: dict | None = None) -> bool:
+    """Whether *tokenizer*'s chat template puts a system message into the prompt.
+    Some do not: Phi-4-reasoning's hard-codes its own system prompt and renders only
+    user and assistant turns, and some (Gemma 2) raise on the system role."""
+    marker = "SYSTEM-MARKER-7f3a"
+    try:
+        rendered = tokenizer.apply_chat_template(
+            [{"role": "system", "content": marker}, {"role": "user", "content": "x"}],
+            tokenize=False, add_generation_prompt=True, **(template_kwargs or {}),
+        )
+    except Exception:
+        return False
+    return marker in rendered
+
+
 def model_defaults_off(model) -> dict:
     """Keyword arguments for generate() that keep the model's own generation defaults
     out of every query.  transformers 4.50-4.57 replace each setting a GenerationConfig
@@ -538,6 +553,10 @@ class LLMOracle(Oracle):
             [{"role": "user", "content": "x"}], tokenize=False, add_generation_prompt=True,
             **self._template_kwargs,
         ).rstrip().endswith("<think>")
+        self._system_dropped = not template_keeps_system(tokenizer, self._template_kwargs)
+        if self._system_dropped:
+            logger.warning("The chat template of %s drops or rejects system messages; "
+                           "system prompts are put at the top of the user message.", model_name_or_path)
         self._model_name = model_name_or_path
         cache_enabled = os.getenv("LLM_CACHE_ENABLED", "1") != "0"
         cache_db = os.getenv("LLM_CACHE_DB", "llm_cache.db")
@@ -691,10 +710,16 @@ class LLMOracle(Oracle):
         *fresh*: never answered from the cache (the repair step's sampled questions).
         """
         shown = prompt + (f"\n[AXIOM]\n{axiom}" if axiom else "")
-        messages = [
-            {"role": "system", "content": self._system_msg if system is None else system},
-            {"role": "user",   "content": prompt},
-        ]
+        system_text = self._system_msg if system is None else system
+        if self.__dict__.get("_system_dropped") and system_text:
+            # The template would drop the system message (Phi-4-reasoning renders only
+            # user/assistant turns: cex67-69 never saw "Answer with only True or False").
+            messages = [{"role": "user", "content": f"{system_text}\n\n{prompt}"}]
+        else:
+            messages = [
+                {"role": "system", "content": system_text},
+                {"role": "user",   "content": prompt},
+            ]
         # Part of the cache key: a response generated under other settings is not reused.
         params = {"max_new_tokens": max_new_tokens or self._max_new_tokens,
                   **(sampling or self._sampling or {"do_sample": False}),

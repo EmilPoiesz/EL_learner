@@ -55,7 +55,7 @@ from utils.cache.cache import LLMCache
 from learner.el_algorithm import ELConcept, GCI, OracleError, step
 from learner.oracles import llm_prompts as prompts
 from utils.el_syntax import gci_to_nl, parse_manchester_gci, parse_nl_gci
-from learner.oracles.llm_oracle import EQ_MIN_NEW_TOKENS, EQSettings, LLMOracle, query_kind
+from learner.oracles.llm_oracle import EQ_MIN_NEW_TOKENS, EQSettings, LLMOracle, query_kind, template_keeps_system
 from learner.oracles.llm_prompts import CHECK_SYSTEM_PROMPTS
 from learner.oracles.upstream import OLLAMA_SAMPLING, PAPER_SYSTEM_PROMPTS, upstream_natural_language
 
@@ -1385,3 +1385,35 @@ def test_74_followed_from_H_recorded_only_with_repair(tmp_path):
         oracle.collect_followed_from_H = collect
         assert oracle.EQ({other}) == _GCI
         assert oracle.take_followed_from_H() == ([other] if collect else [])
+
+
+class _Template:
+    """A tokenizer whose chat template renders system messages, drops them
+    (Phi-4-reasoning), or raises on them (Gemma 2)."""
+
+    def __init__(self, system: str):
+        self.system = system
+
+    def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True, **kwargs):
+        if self.system == "raise" and any(m["role"] == "system" for m in messages):
+            raise ValueError("System role not supported")
+        keep = ("system", "user") if self.system == "keep" else ("user",)
+        return "".join(f"<{m['role']}>{m['content']}" for m in messages if m["role"] in keep)
+
+
+@pytest.mark.parametrize("system, kept", [("keep", True), ("drop", False), ("raise", False)])
+def test_75_template_keeps_system(system, kept):
+    assert template_keeps_system(_Template(system)) is kept
+
+
+def test_76_system_prompt_folded_into_user_when_template_drops_it(tmp_path):
+    # cex67-69: Phi-4-reasoning's template dropped "Answer with only True or False",
+    # every check MQ came back as prose and read as False.
+    oracle = _oracle(tmp_path, ["True", "True"])
+    assert oracle.MQ(_GCI) is True
+    assert oracle._pipe.systems[0] == PAPER_SYSTEM_PROMPTS["paper-advanced"]
+    oracle._system_dropped = True
+    assert oracle.MQ(GCI(ELConcept({"B"}), ELConcept({"A"}))) is True
+    # One user message, the system prompt on top.
+    assert oracle._pipe.prompts[1] == oracle._pipe.systems[1]
+    assert oracle._pipe.prompts[1].startswith(PAPER_SYSTEM_PROMPTS["paper-advanced"] + "\n\n")
