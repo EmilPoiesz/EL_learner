@@ -98,7 +98,7 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 ├── run.py                       # Top-level CLI entry point
 ├── requirements.txt             # Pinned dependencies
 ├── requirements-dev.txt         # + test dependencies
-└── pyproject.toml               # Poetry project config
+└── pyproject.toml               # Project metadata and pytest config
 ```
 
 ---
