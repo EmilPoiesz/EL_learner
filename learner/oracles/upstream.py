@@ -2,7 +2,7 @@
 What the original ExactLearner-LLM does, reproduced: how it writes an MQ (the OWL
 API's Manchester rendering, its natural-language rewrite), its system prompts, how
 it reads an answer, its AxiomSimplifier, and the sampling its runs were answered
-with.  This project's own prompts are in learner/llm_prompts.py.
+with.  This project's own prompts are in learner/oracles/llm_prompts.py.
 """
 
 from __future__ import annotations

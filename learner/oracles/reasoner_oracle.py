@@ -10,8 +10,8 @@ from typing import Optional
 
 from utils.java_utils import (OntologyInfo, build_classpath, encode, find_java,
                               load_ontology, start_gateway)
-from learner.evaluation import all_statements
-from learner.hypothesis_reasoner import HypothesisReasoner
+from utils.evaluation import all_statements
+from learner.oracles.hypothesis_reasoner import HypothesisReasoner
 from utils.owl_parser import extract_ontology
 
 logger = logging.getLogger(__name__)
@@ -70,7 +70,7 @@ class ReasonerOracle(Oracle):
         # Default gateway_jar_dir: same directory as this source file,
         # which is where OWLGateway.class should be compiled.
         if gateway_jar_dir is None:
-            gateway_jar_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../java")
+            gateway_jar_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../java")
         logger.info("Using gateway_jar_dir: %s", gateway_jar_dir)
 
         classpath = build_classpath(gateway_jar_dir)
@@ -160,6 +160,12 @@ class ReasonerOracle(Oracle):
     def on_H_replace(self, H: set[GCI]) -> None:
         """The repair step changed H (learner.repair): the H-reasoner holds *H* again."""
         self._h_reasoner.reset(H)
+
+    def start_run(self) -> None:
+        """A new run starts with H empty: so does the H-reasoner (Oracle.start_run).
+        The MQ cache is kept (O does not change)."""
+        super().start_run()
+        self._h_reasoner.reset(set())
 
     def _MQ(self, gci: GCI) -> bool:
         """Membership query via the configured reasoner: O |= lhs ⊑ rhs?"""
@@ -277,7 +283,7 @@ class ReasonerOracle(Oracle):
         entailed by H.  When the file has axioms the parsed GCIs leave out
         (``skipped_axioms``, e.g. generations.owl's nominal definitions), O
         entails more than those GCIs, so once H entails all of them the scan
-        continues over the paper's statements (``learner.evaluation.all_statements``)
+        continues over the paper's statements (``utils.evaluation.all_statements``)
         for one that O entails and H does not.  Then each enabled oracle skill is
         applied with its configured probability, potentially producing a
         structurally different GCI that is still valid (O-entailed, H-not-entailed).

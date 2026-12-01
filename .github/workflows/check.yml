@@ -69,7 +69,7 @@ jobs:
         shell: bash
 
       - name: Run tests with coverage
-        run: pytest --cov=learner --cov=utils --cov-report=xml
+        run: pytest --cov=learner --cov=utils --cov=run --cov-report=xml
         shell: bash
 
       - name: Upload coverage to Codecov

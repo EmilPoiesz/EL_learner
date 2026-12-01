@@ -40,6 +40,9 @@ is replaced by a stub that returns scripted responses.
 66 a failed EQ the repair turned into progress: the next EQ does not say an EQ failed, nor repeat its reasons
 67 judge off: no judge prompt, straight to the counterexample prompt; only "none" ends the EQ; needs none
 68 repair_at_once: a proposal that follows from H calls the repair at once; if H changed, the EQ ends
+72 start_run: a new run forgets the previous one: H-reasoner, feedback, masked phase, records, refutations
+73 vLLM max_model_len for a hub id: read through AutoConfig; the default cap when unknown
+74 a proposal that follows from H is recorded for the repair only in a run with repair
 """
 
 from __future__ import annotations
@@ -48,13 +51,13 @@ import re
 
 import pytest
 
-from learner.cache.cache import LLMCache
+from utils.cache.cache import LLMCache
 from learner.el_algorithm import ELConcept, GCI, OracleError, step
-from learner import llm_prompts as prompts
-from learner.el_syntax import gci_to_nl, parse_manchester_gci, parse_nl_gci
-from learner.llm_oracle import EQ_MIN_NEW_TOKENS, EQSettings, LLMOracle, query_kind
-from learner.llm_prompts import CHECK_SYSTEM_PROMPTS
-from learner.upstream import OLLAMA_SAMPLING, PAPER_SYSTEM_PROMPTS, upstream_natural_language
+from learner.oracles import llm_prompts as prompts
+from utils.el_syntax import gci_to_nl, parse_manchester_gci, parse_nl_gci
+from learner.oracles.llm_oracle import EQ_MIN_NEW_TOKENS, EQSettings, LLMOracle, query_kind
+from learner.oracles.llm_prompts import CHECK_SYSTEM_PROMPTS
+from learner.oracles.upstream import OLLAMA_SAMPLING, PAPER_SYSTEM_PROMPTS, upstream_natural_language
 
 _GCI = GCI(ELConcept({"A"}), ELConcept({"B"}))
 
@@ -520,7 +523,7 @@ def test_38_model_generation_defaults_off(tmp_path):
     # transformers 4.50-4.57 fill settings left at the library default from the model's own
     # generation config (Olmo: sampling at T 0.6, cex20); use_model_defaults=False stops that.
     # A generate() without the parameter (transformers 5) gets nothing.
-    from learner.llm_oracle import model_defaults_off
+    from learner.oracles.llm_oracle import model_defaults_off
 
     class Old:
         def generate(self, inputs=None, generation_config=None, use_model_defaults=None, **kwargs):
@@ -558,7 +561,7 @@ def test_39_cut_off_reasoning_not_cached(tmp_path):
     stale = _oracle(tmp_path / "stale", ["Done. </think> True"])
     stale._prompt_style, stale._system_msg = "paper-advanced", PAPER_SYSTEM_PROMPTS["paper-advanced"]
     stale._thinks = True
-    from learner.upstream import upstream_gci_text
+    from learner.oracles.upstream import upstream_gci_text
     messages = [{"role": "system", "content": stale._system_msg},
                 {"role": "user", "content": upstream_gci_text(_GCI)}]
     stale._cache.set("stub", messages, "cut off mid-thought", {"max_new_tokens": 16, "do_sample": False})
@@ -608,7 +611,7 @@ def test_41_labels_never_change_a_decision(tmp_path, capsys, truth):
 
 def test_42_learners_notation_read_back():
     import random
-    from learner.el_syntax import parse_dl_gci
+    from utils.el_syntax import parse_dl_gci
     E = lambda atoms=(), ex=(): ELConcept(frozenset(atoms), frozenset(ex))
     rnd = random.Random(0)
 
@@ -899,7 +902,7 @@ def test_55_check_domain_names(tmp_path):
 
 
 def test_56_sampled_mq_replayed_from_cache(tmp_path):
-    from learner.llm_oracle import sampling_params
+    from learner.oracles.llm_oracle import sampling_params
     # Sampled: the second ask is replayed from the cache, so the answers behave like one
     # ontology within a run (oracle.resample, which sampled each repeat afresh, was
     # removed on 2026-11-26 after cex47).
@@ -926,7 +929,7 @@ def test_57_direct_mq_skips_the_h_layer(tmp_path):
 
 def test_58_repair_temperature_samples_repair_questions_afresh(tmp_path):
     import torch
-    from learner.llm_oracle import sampling_params
+    from learner.oracles.llm_oracle import sampling_params
     # Default (0): the repair question saturation already asked is replayed from the cache.
     (tmp_path / "off").mkdir()
     oracle = _oracle(tmp_path / "off", ["True", "False"])
@@ -954,7 +957,7 @@ def test_58_repair_temperature_samples_repair_questions_afresh(tmp_path):
 
 
 def test_59_eq_none_answer(tmp_path):
-    from learner.llm_prompts import NONE_LINE
+    from learner.oracles.llm_prompts import NONE_LINE
     # Default: no "none" line, and "none" is an unusable answer.
     (tmp_path / "off").mkdir()
     oracle = _oracle(tmp_path / "off", ["no", "none", "A SubClassOf B", "True"])
@@ -1109,7 +1112,7 @@ def test_66_failed_eq_repaired_starts_the_next_eq_clean(tmp_path):
 
 
 def test_67_judge_off(tmp_path):
-    from learner.llm_prompts import NONE_LINE
+    from learner.oracles.llm_prompts import NONE_LINE
     # "none" ends the EQ: one prompt, the counterexample prompt, offering "none".
     (tmp_path / "none").mkdir()
     oracle = _oracle(tmp_path / "none", ["none"])
@@ -1178,8 +1181,10 @@ def test_69_vllm_backend_and_cache_isolation(tmp_path, monkeypatch):
             self.kw = kw
 
     class _FakeLLM:
-        def __init__(self, model, enable_prefix_caching=False, gpu_memory_utilization=0.85):
+        def __init__(self, model, enable_prefix_caching=False, gpu_memory_utilization=0.85,
+                     max_model_len=None):
             self.model = model
+            self.max_model_len = max_model_len
             self.enable_prefix_caching = enable_prefix_caching
             self.gpu_memory_utilization = gpu_memory_utilization
             self._replies = ["True", "False", "True"]
@@ -1195,6 +1200,10 @@ def test_69_vllm_backend_and_cache_isolation(tmp_path, monkeypatch):
     fake_vllm = types.SimpleNamespace(LLM=_FakeLLM, SamplingParams=_FakeSamplingParams)
     monkeypatch.setitem(sys.modules, "vllm", fake_vllm)
     monkeypatch.setenv("LLM_CACHE_DB", str(tmp_path / "vllm_cache.db"))
+    monkeypatch.delenv("VLLM_MAX_MODEL_LEN", raising=False)
+    # No config for "stub-model" (and no hub lookup in a test): the default cap applies.
+    import learner.oracles.llm_oracle as llm_oracle_mod
+    monkeypatch.setattr(llm_oracle_mod, "_model_native_max_len", lambda name: None)
 
     with LLMOracle(
         model_name_or_path="stub-model",
@@ -1206,6 +1215,7 @@ def test_69_vllm_backend_and_cache_isolation(tmp_path, monkeypatch):
     ) as oracle:
         assert oracle._backend == "vllm"
         assert oracle._vllm.enable_prefix_caching is True
+        assert oracle._vllm.max_model_len == 16384
         # Greedy MQ: temperature 0.0, cached on second call
         assert oracle.MQ(_GCI) is True
         assert oracle.MQ(_GCI) is True
@@ -1259,7 +1269,7 @@ def test_70_refuted_checked_after_desaturation(tmp_path):
 
 def test_71_vllm_max_model_len_safeguard(tmp_path, monkeypatch):
     import json
-    from learner.llm_oracle import _vllm_max_model_len
+    from learner.oracles.llm_oracle import _vllm_max_model_len
 
     monkeypatch.delenv("VLLM_MAX_MODEL_LEN", raising=False)
 
@@ -1289,3 +1299,89 @@ def test_71_vllm_max_model_len_safeguard(tmp_path, monkeypatch):
     assert _vllm_max_model_len(str(d128), 4096, 8192) == 12288
     assert _vllm_max_model_len(str(d8), 4096, 8192) == 8192
     assert _vllm_max_model_len(str(tmp_path / "nonexistent"), 4096, 8192) == 12288
+
+
+def test_73_vllm_max_model_len_for_a_hub_id(monkeypatch):
+    # A hub id has no local config.json: the length is read through AutoConfig, and when
+    # even that fails the default cap applies, not vLLM's full native context (review 29).
+    import transformers
+    from learner.oracles import llm_oracle
+
+    monkeypatch.delenv("VLLM_MAX_MODEL_LEN", raising=False)
+
+    class _Cfg:
+        def __init__(self, d):
+            self.d = d
+
+        def to_dict(self):
+            return self.d
+
+    configs = {"org/long": {"max_position_embeddings": 131072},
+               "org/short": {"text_config": {"max_position_embeddings": 8192}}}
+
+    def from_pretrained(name, *a, **kw):
+        if name not in configs:
+            raise OSError(f"{name} not found")
+        return _Cfg(configs[name])
+
+    monkeypatch.setattr(transformers.AutoConfig, "from_pretrained", from_pretrained)
+    assert llm_oracle._model_native_max_len("org/long") == 131072
+    assert llm_oracle._vllm_max_model_len("org/long", 4096, 8192) == 16384
+    assert llm_oracle._vllm_max_model_len("org/short", 4096, 8192) is None
+    assert llm_oracle._vllm_max_model_len("org/unknown", 4096, 8192) == 16384
+
+
+def test_72_start_run_forgets_the_previous_run(tmp_path):
+    from collections import Counter
+
+    class _Reasoner:
+        def __init__(self):
+            self.axioms = {_gci("A SubClassOf B")}
+
+        def __call__(self, gci):
+            return False
+
+        def reset(self, axioms):
+            self.axioms = set(axioms)
+
+    oracle = _oracle(tmp_path, ["True"])
+    oracle._h_reasoner = _Reasoner()
+    oracle._eq = EQSettings(mask=2)
+    # What run 1 left behind: a used-up masked phase, feedback, records, repair state.
+    oracle.mq_count, oracle.eq_count = 5, 3
+    oracle._rejected, oracle._failed, oracle._failed_eqs = ("A SubClassOf B",), ("unusable",), 2
+    oracle._accepted, oracle._mask_accepted, oracle._scope = 3, 2, {"B"}
+    oracle.eq_outcomes, oracle.eq_proposals = Counter(accepted=3), [{"eq": 1}]
+    oracle.query_stats, oracle.truncated = {("MQ", "paper"): {}}, 1
+    oracle.refuted = [_gci("A SubClassOf B")]
+    oracle.followed_from_H = [_gci("A SubClassOf B")]
+    oracle.repair_log, oracle.repair_exit = [{"eq": 1}], "H changed"
+    H = {_gci("A SubClassOf B")}
+    assert oracle._masked(H) is None                 # run 1 used the masked phase up
+
+    oracle.start_run()
+    assert oracle._h_reasoner.axioms == set()
+    assert (oracle.mq_count, oracle.eq_count) == (0, 0)
+    assert (oracle._rejected, oracle._failed, oracle._failed_eqs) == ((), (), 0)
+    assert (oracle._accepted, oracle._mask_accepted, oracle._scope) == (0, 0, None)
+    assert oracle.eq_outcomes == Counter() and oracle.eq_proposals == []
+    assert oracle.query_stats is None and oracle.truncated == 0
+    for key in ("refuted", "followed_from_H", "repair_log", "repair_exit"):
+        assert key not in oracle.__dict__
+    assert oracle.take_followed_from_H() == []
+    assert oracle.MQ(_gci("A SubClassOf B")) is True  # no longer refuted: the model is asked
+    oracle._accepted = 1                              # the new run's first counterexample
+    assert oracle._masked(H) == {"A"}                 # the masked phase comes again
+
+
+def test_74_followed_from_H_recorded_only_with_repair(tmp_path):
+    # Without repair nothing takes the proposals that follow from H, so none are kept
+    # (code review 2026-12-01, 31); the learner sets collect_followed_from_H with repair.
+    other = GCI(ELConcept({"B"}), ELConcept({"A"}))
+    for collect in (False, True):
+        (tmp_path / str(collect)).mkdir()
+        oracle = _oracle(tmp_path / str(collect), ["no", "B SubClassOf A", "A SubClassOf B", "True"])
+        oracle._h_reasoner = lambda gci: gci == other
+        oracle.collect_followed_from_H = collect
+        assert oracle.EQ({other}) == _GCI
+        assert oracle.take_followed_from_H() == ([other] if collect else [])

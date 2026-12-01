@@ -1,7 +1,7 @@
 """
 test_evaluation.py
 ==================
-The paper's ontology score (learner/evaluation.py), owl:Thing as a concept name,
+The paper's ontology score (utils/evaluation.py), owl:Thing as a concept name,
 and ⊤-LHS entailment in the gateway.
 
 1  all_statements: cn(cn−1) + C(cn,2)(cn−2) + 2·cn²·rn statements; top adds ⊤ as one more name
@@ -22,7 +22,7 @@ from math import comb
 import pytest
 
 from learner.el_algorithm import ELConcept, GCI
-from learner.evaluation import all_statements, score_ontology
+from utils.evaluation import all_statements, score_ontology
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ONTOLOGIES = os.path.join(_ROOT, "ontologies")
@@ -41,7 +41,7 @@ def test_1_statement_count(top):
 
 
 def _oracle(name):
-    from learner.reasoner_oracle import ReasonerOracle
+    from learner.oracles.reasoner_oracle import ReasonerOracle
     return ReasonerOracle(os.path.join(_ONTOLOGIES, f"{name}.owl"),
                           gateway_jar_dir=os.path.join(_ROOT, "java"))
 
@@ -69,7 +69,7 @@ def test_3_upstream_counts(name, statements, entailed):
 
 
 def test_4_top_lhs_entailment():
-    from learner.hypothesis_reasoner import HypothesisReasoner
+    from learner.oracles.hypothesis_reasoner import HypothesisReasoner
     from utils.java_utils import build_classpath
     top, person = ELConcept(), ELConcept({"Person"})
     has_head = ELConcept(existentials={("has", ELConcept({"Head"}))})
@@ -96,7 +96,7 @@ def test_5_eq_covers_axioms_outside_el():
 
 
 def test_6_exclude_and_reference_fingerprint(tmp_path):
-    from learner.evaluation import reference_fingerprint
+    from utils.evaluation import reference_fingerprint
     A, B = ELConcept({"A"}), ELConcept({"B"})
     ab = GCI(A, B)
     ba = GCI(B, A)

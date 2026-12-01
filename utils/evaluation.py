@@ -28,9 +28,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 from itertools import combinations
+import json
+import os
 from typing import Callable, Iterable, Iterator
 
 from learner.el_algorithm import ELConcept, GCI
+
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def all_statements(classes: Iterable[str], roles: Iterable[str], top: bool = False) -> Iterator[GCI]:
@@ -133,3 +137,74 @@ def reference_fingerprint(
             h.update(s.encode("utf-8"))
             h.update(b"\n")
     return h.hexdigest()[:16]
+
+
+def _resolve(path: str, project_root: str) -> str:
+    if os.path.isabs(path):
+        return path
+    if os.path.exists(path):
+        return os.path.abspath(path)
+    return os.path.join(project_root, path)
+
+
+def score_against_reference(
+    H: set[GCI],
+    H_MQ: Callable[[GCI], bool],
+    O_MQ: Callable[[GCI], bool],
+    reference_path: str,
+    firm_path: str | None = None,
+    reviewed_statements_path: str | None = None,
+    project_root: str = _PROJECT_ROOT,
+) -> dict:
+    """Score *H* against a secondary reference ontology (e.g. a human-reviewed reference),
+    optionally excluding consequences that depend on debatable axioms absent from *firm_path*,
+    and listing extra conjuncts not yet in *reviewed_statements_path*."""
+    from learner.oracles.hypothesis_reasoner import HypothesisReasoner
+    from learner.oracles.upstream import rhs_conjuncts
+    from utils.java_utils import build_classpath
+
+    ref_abs = _resolve(reference_path, project_root)
+    firm_abs = _resolve(firm_path, project_root) if firm_path else None
+
+    reviewed: set[str] = set()
+    if reviewed_statements_path:
+        rev_abs = _resolve(reviewed_statements_path, project_root)
+        if os.path.isfile(rev_abs):
+            with open(rev_abs, encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                reviewed = {str(x) for x in data}
+
+    cp = build_classpath(os.path.join(project_root, "java"))
+    excluded: set[GCI] = set()
+    with HypothesisReasoner(cp) as R:
+        ref_info = R.load_ontology(ref_abs)
+        if firm_abs:
+            with HypothesisReasoner(cp) as F:
+                F.load_ontology(firm_abs)
+                excluded = {
+                    g for g in all_statements(ref_info.classes, ref_info.roles, ref_info.top)
+                    if R.entails(g) and not F.entails(g)
+                }
+        score = score_ontology(R.entails, H_MQ, ref_info.classes, ref_info.roles, ref_info.top, exclude=excluded)
+
+    extra_conj = {GCI(g.lhs, c) for g in H for c in rhs_conjuncts(g.rhs) if not O_MQ(GCI(g.lhs, c))}
+    unreviewed = sorted(str(g) for g in extra_conj if str(g) not in reviewed)
+    ref_hash = reference_fingerprint(ref_abs, firm_abs, reviewed if reviewed_statements_path else None)
+    return {
+        "reference": reference_path,
+        "firm": firm_path,
+        "reference_hash": ref_hash,
+        "total": score.total,
+        "excluded": len(excluded),
+        "entailed_by_ref": score.tp + score.fn,
+        "tp": score.tp,
+        "fn": score.fn,
+        "fp": score.fp,
+        "tn": score.tn,
+        "accuracy": round(score.accuracy, 6),
+        "recall": round(score.recall, 6),
+        "precision": round(score.precision, 6),
+        "f1": round(score.f1, 6),
+        "unreviewed": unreviewed,
+    }

@@ -49,23 +49,26 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 ```
 .
 ├── learner/
-│   ├── el_algorithm.py          # Core learning algorithm, EL concept data structures, Oracle ABC
-│   ├── hypothesis_reasoner.py   # HypothesisReasoner — shared H-entailment component
-│   ├── reasoner_oracle.py       # ReasonerOracle — O-oracle backed by OWL API + ELK
-│   ├── llm_oracle.py            # LLMOracle — O-oracle backed by a local HuggingFace model; EQSettings
-│   ├── llm_prompts.py           # This project's prompts: system messages, MQ/EQ prompts, check variants
-│   ├── upstream.py              # The original ExactLearner-LLM: its system prompts, answer reading, AxiomSimplifier
-│   ├── el_syntax.py             # EL as text: Manchester syntax and natural language, written and parsed
-│   ├── pac.py                   # PACOracle — PAC-sampling equivalence queries, as the original paper
-│   ├── evaluation.py            # The paper's ontology score (H vs O on four statement shapes)
+│   ├── el_algorithm.py              # Core learning algorithm, EL concept data structures, Oracle ABC
+│   └── oracles/
+│       ├── hypothesis_reasoner.py   # HypothesisReasoner — shared H-entailment component
+│       ├── reasoner_oracle.py       # ReasonerOracle — O-oracle backed by OWL API + ELK
+│       ├── llm_oracle.py            # LLMOracle — O-oracle backed by a local LLM (vLLM/HF); EQSettings
+│       ├── llm_prompts.py           # This project's prompts: system messages, MQ/EQ prompts, check variants
+│       ├── upstream.py              # The original ExactLearner-LLM: its system prompts, answer reading, AxiomSimplifier
+│       └── pac.py                   # PACOracle — PAC-sampling equivalence queries, as the original paper
+├── utils/
+│   ├── java_utils.py                # Java and jar discovery, gateway lifecycle, load_ontology (OWL API read)
+│   ├── owl_parser.py                # OWL/Turtle ontology parser and writer (rdflib-based)
+│   ├── el_syntax.py                 # EL as text: Manchester syntax and natural language, written and parsed
+│   ├── config_schema.py             # JSON run configuration schema, validation, and CLI flag mapping
+│   ├── evaluation.py                # Ontology scoring (paper metric + secondary reference scoring)
+│   ├── reporting.py                 # Console reports, event streaming, and structured JSON payloads
 │   └── cache/
 │       ├── __init__.py
-│       ├── hashing.py           # stable_hash() — deterministic SHA-256 key generation
-│       ├── backend.py           # SQLiteCacheBackend — persistent SQLite storage
-│       └── cache.py             # LLMCache — two-level cache (in-memory + SQLite)
-├── utils/
-│   ├── java_utils.py            # Java and jar discovery, gateway lifecycle, load_ontology (OWL API read)
-│   └── owl_parser.py            # OWL/Turtle ontology parser and writer (rdflib-based)
+│       ├── hashing.py               # stable_hash() — deterministic SHA-256 key generation
+│       ├── backend.py               # SQLiteCacheBackend — persistent SQLite storage
+│       └── cache.py                 # LLMCache — two-level cache (in-memory + SQLite)
 ├── java/
 │   ├── OWLGateway.java          # Java gateway process exposing load_file, add_gci, entails, clear over py4j
 │   ├── OWLGateway.class         # Compiled gateway (generated, git-ignored)
@@ -79,7 +82,8 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 │   ├── test_evaluation.py       # The paper's score, the OWL API read, upstream's counts
 │   ├── test_java_utils.py       # Gateway start-up, pipe draining, find_java
 │   ├── test_owl_parser.py       # save_ontology round trip in both formats
-│   └── test_demo.py             # The demo's run report
+│   ├── test_config_schema.py    # JSON config schema and CLI flag validation
+│   └── test_run.py              # Run driver, reporting, and CLI dispatch
 ├── ontologies/
 │   ├── medical.ttl              # Example medical ontology
 │   ├── test_minimal.ttl         # Minimal ontology used by the test suite
@@ -90,7 +94,7 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 │   └── university.owl
 ├── .github/workflows/
 │   └── check.yml                # CI workflow — runs tests with coverage on every push
-├── demo.py                      # Unified demo entry point
+├── run.py                       # Top-level CLI entry point
 ├── requirements.txt             # Pinned dependencies
 ├── requirements-dev.txt         # + test dependencies
 └── pyproject.toml               # Poetry project config
@@ -186,7 +190,7 @@ Two storage layers are consulted in order:
 
 A cache hit on the memory layer requires no disk I/O. A miss falls through to SQLite and promotes the value to memory. The disk cache is never invalidated automatically — delete the `.db` file to start fresh.
 
-By default the database is `llm_cache.db` in the working directory, i.e. the project's top directory when `demo.py` is run from there (the file is git-ignored).
+By default the database is `llm_cache.db` in the working directory, i.e. the project's top directory when `run.py` is run from there (the file is git-ignored).
 
 The cache key covers the model name, the messages and the generation settings (`max_new_tokens`, `do_sample`), so a response generated under one token budget is never returned for another.
 
@@ -201,13 +205,13 @@ The cache is controlled by three environment variables:
 Example — run with a custom DB path and prompt logging:
 
 ```bash
-LLM_CACHE_DB=/tmp/my_cache.db LLM_CACHE_STORE_PROMPTS=1 python demo.py --oracle signature --model <hf-path>
+LLM_CACHE_DB=/tmp/my_cache.db LLM_CACHE_STORE_PROMPTS=1 python run.py --oracle signature --model <hf-path>
 ```
 
 Example — disable caching entirely:
 
 ```bash
-LLM_CACHE_ENABLED=0 python demo.py --oracle signature --model <hf-path>
+LLM_CACHE_ENABLED=0 python run.py --oracle signature --model <hf-path>
 ```
 
 ### ReasonerOracle — in-memory MQ cache
@@ -238,7 +242,7 @@ Set `ELK_JAR=/path/to/elk-owlapi-standalone-0.4.2.jar` to bypass the search enti
 ### ReasonerOracle
 
 ```python
-from learner.reasoner_oracle import ReasonerOracle
+from learner.oracles.reasoner_oracle import ReasonerOracle
 from learner.el_algorithm import learn_el_terminology
 
 with ReasonerOracle(
@@ -258,8 +262,8 @@ The `LLMOracle` uses a local HuggingFace model as the O-oracle. The model is loa
 ```python
 import os
 from utils.java_utils import build_classpath
-from learner.hypothesis_reasoner import HypothesisReasoner
-from learner.llm_oracle import LLMOracle
+from learner.oracles.hypothesis_reasoner import HypothesisReasoner
+from learner.oracles.llm_oracle import LLMOracle
 from learner.el_algorithm import learn_el_terminology
 
 gateway_jar_dir = "java"
@@ -270,7 +274,8 @@ with LLMOracle(
         signature={"Person", "Male", "Female", "Parent", "Father", "Mother"},
         h_reasoner=h_reasoner,
         max_new_tokens=128,
-        device="cpu",  # or "cuda" / "mps"
+        backend="hf",  # HuggingFace transformers; the default "vllm" needs a CUDA GPU
+        device="cpu",  # or "cuda" / "mps" (with backend="hf")
         verbose=False,
 ) as oracle:
     H = learn_el_terminology(oracle)
@@ -285,7 +290,7 @@ In this mode (no `ontology_path`) there are no object properties in scope, so th
 `el_syntax.py` has the functions for converting between `ELConcept`/`GCI` objects and Manchester syntax strings (and the natural language of the EQs, `gci_to_nl` and `parse_nl_gci`):
 
 ```python
-from learner.el_syntax import concept_to_manchester, gci_to_manchester, parse_manchester_gci, parse_manchester_concept
+from utils.el_syntax import concept_to_manchester, gci_to_manchester, parse_manchester_gci, parse_manchester_concept
 ```
 
 | Function | Direction |
@@ -331,7 +336,7 @@ The counterexample is read from the last non-empty line after any `<think>` bloc
 
 #### Verbose mode
 
-Pass `verbose=True` to `LLMOracle` (or `-v` with `demo.py`) to print every prompt and response, labelled by query type:
+Pass `verbose=True` to `LLMOracle` (or `-v` with `run.py`) to print every prompt and response, labelled by query type:
 
 ```
 --- MQ ---
@@ -349,27 +354,27 @@ Pass `verbose=True` to `LLMOracle` (or `-v` with `demo.py`) to print every promp
 
 ---
 
-## Demo
+## Usage (CLI)
 
-Both oracle backends are accessed through a single entry point. Use `--oracle` to select the backend.
+Both oracle backends are accessed through the top-level entry point [run.py](run.py). Use `--oracle` to select the backend.
 
 ```bash
 # ReasonerOracle (default, ELK)
-python demo.py                                     # ELK on ontologies/animals.owl
-python demo.py --seed 1                            # another seed for the oracle skills (default 0)
-python demo.py --ontology ontologies/medical.ttl   # explicit ontology path
-python demo.py -v                                  # verbose logging
+python run.py                                     # ELK on ontologies/animals.owl
+python run.py --seed 1                            # another seed for the oracle skills (default 0)
+python run.py --ontology ontologies/medical.ttl   # explicit ontology path
+python run.py -v                                  # verbose logging
 
 # LLMOracle with the ontology's axioms in the system prompt (--oracle axioms), or only its names
 # (--oracle signature, as in the paper); --model is needed with either
-python demo.py --oracle axioms --ontology ontologies/animals.owl --model <hf-path> --device mps
-python demo.py --oracle signature --model <hf-path> --max-new-tokens 4096  # room for a reasoning model (default 2)
+python run.py --oracle axioms --ontology ontologies/animals.owl --model <hf-path> --backend hf --device mps  # vLLM (the default) needs a CUDA GPU
+python run.py --oracle signature --model <hf-path> --max-new-tokens 4096  # room for a reasoning model (default 2)
 
 # Save the learned ontology (.ttl → Turtle, .owl/.xml → RDF/XML)
-python demo.py --output learned.ttl                # bare filename → ontologies/learned/learned.ttl
+python run.py --output learned.ttl                # bare filename → ontologies/learned/learned.ttl
 ```
 
-The reasoner and axioms demos finish with an equivalence check: every axiom of O must be entailed by H (completeness, checked with the H-reasoner) and every axiom of H must be entailed by O (soundness, checked with the oracle's MQ). Any missing or extra axioms are listed. `demo.py` exits with status 1 when a run fails (an exception such as an unparseable LLM response), so scripts and batch jobs can detect it.
+Runs finish with an equivalence check: every axiom of O must be entailed by H (completeness, checked with the H-reasoner) and every axiom of H must be entailed by O (soundness, checked with the oracle's MQ). Any missing or extra axioms are listed. `run.py` exits with status 1 when a run fails (an exception such as an unparseable LLM response), so scripts and batch jobs can detect it.
 
 The LLM demo uses `HuggingFaceTB/SmolLM2-1.7B-Instruct` on a kinship domain (`{Person, Male, Female, Parent, Father, Mother}`). The model is downloaded automatically on first run and cached in `~/.cache/huggingface/`. To pre-download:
 
@@ -429,23 +434,23 @@ The original setup differs from this project's default LLM oracle in two ways. E
 | | Default here | Original (option) |
 |---|---|---|
 | What the model is given | `--oracle axioms`: the ontology's axioms in the system prompt | `--oracle signature`: only the signature; the model answers from what it knows. The ontology file is still the reference the result is scored against |
-| Equivalence query | `--eq oracle`: ELK for `ReasonerOracle`; for an LLM, a yes/no judge and a model-written counterexample | `--eq pac`: PAC sampling (`learner/pac.py`, `PACOracle`) |
+| Equivalence query | `--eq oracle`: ELK for `ReasonerOracle`; for an LLM, a yes/no judge and a model-written counterexample | `--eq pac`: PAC sampling (`learner/oracles/pac.py`, `PACOracle`) |
 
 The MQ prompt (`--prompt paper-simple` / `paper-advanced` in Manchester syntax, or `paper-nl-simple` / `paper-nl-advanced`, upstream's natural-language rewrite): upstream's system prompts (verbatim); the axiom alone as the user message; an answer counts as True only if it reads exactly "true" (`paper_is_true`); 2 new tokens unless `--max-new-tokens` says otherwise. As upstream's `AxiomSimplifier`, an MQ that H already entails is answered True without the model; otherwise the conjuncts on the right that H entails are dropped, both sides are desaturated (each concept name that H makes redundant in a node is removed, `desaturate`), and the remaining conjuncts are asked one at a time.
 
 The two LLM oracles over an ontology file are `--oracle axioms` (the axioms in the prompt) and `--oracle signature` (only the concept and role names). Before 2026-11-11 they were called `taught` and `parametric`; the old names still work.
 
 ```bash
-python demo.py --oracle signature --ontology ontologies/animals.owl \
-               --prompt paper-advanced --eq pac --model <hf-path> --device cuda
-python demo.py --eq pac                              # PAC sampling with ELK as the oracle
+python run.py --oracle signature --ontology ontologies/animals.owl \
+              --prompt paper-advanced --eq pac --model <hf-path> --device cuda
+python run.py --eq pac                              # PAC sampling with ELK as the oracle
 ```
 
-**Sampling.** Upstream's Ollama requests set only the token budget, so its answers were sampled at Ollama's defaults. `--temperature T` samples at T with Ollama's other defaults (top-k 40, top-p 0.9, repeat penalty 1.1; `OLLAMA_SAMPLING` in `learner/upstream.py`), seeded by `--seed`. The sampling settings and the seed are part of the LLM cache key, so each seed draws its own answers. The default, 0, decodes greedily.
+**Sampling.** Upstream's Ollama requests set only the token budget, so its answers were sampled at Ollama's defaults. `--temperature T` samples at T with Ollama's other defaults (top-k 40, top-p 0.9, repeat penalty 1.1; `OLLAMA_SAMPLING` in `learner/oracles/upstream.py`), seeded by `--seed`. The sampling settings and the seed are part of the LLM cache key, so each seed draws its own answers. The default, 0, decodes greedily.
 
 **Reading the ontology.** As upstream, the ontology file is read through the OWL API (`utils.java_utils.load_ontology`, which returns an `OntologyInfo`). The signature, the roles and the ontology size come from that read, and the O-reasoner and the soundness judge reason over the whole file. ELK uses what it supports of it, including the single-individual nominals of `generations.owl` (`Female ≡ ∃hasSex.{FemaleSex}`), which plain EL cannot express. Our EL parser leaves such axioms out of the parsed GCIs (`oracle.axioms`), with a warning, and lists them in `oracle.skipped_axioms`: for `generations.owl`, the 13 nominal definitions and 4 role axioms (a range, an inverse, a functional and a symmetric role). Where the parsed GCIs are used, this is accounted for:
 - `ReasonerOracle`'s own equivalence query (`--eq oracle`) does not stop when H entails every parsed GCI: if the file has skipped axioms, it then looks for a statement of the paper's four shapes that O entails and H does not, and returns that as the counterexample. With ELK on `generations.owl`, H then entails all 1159 statements, not 88% of them.
-- The demo's completeness check also requires H to entail every such statement, and notes how many axioms were left out.
+- The runner's completeness check also requires H to entail every such statement, and notes how many axioms were left out.
 - **Limitation:** the axioms prompt (`--oracle axioms`) lists only the parsed GCIs, so the model is not shown the skipped axioms.
 
 Names are identified by their local name (the part after `#`, or after the last `/`). A file in which two IRIs share a local name is refused, by the parser and by the gateway, rather than merging them. When the file mentions `owl:Thing`, upstream counts it among the classes; so do the PAC sampler and the score here (football, generations).
@@ -456,7 +461,7 @@ PAC learning guarantees only that H agrees with O on most randomly drawn stateme
 
 ### The model as the equivalence oracle
 
-With `--eq oracle` and an LLM oracle (`axioms` or `signature`), the model answers the EQs itself: it judges whether H is complete, then names a counterexample. A counterexample is used only when it parses, uses names in scope, does not already follow from H, and the model's own check accepts it. An unusable answer is asked for again, with the reasons the earlier ones failed added to the prompt. With a `paper-nl-*` prompt style the EQs are asked in natural language, otherwise in Manchester syntax. The settings are the fields of `EQSettings` (`learner/llm_oracle.py`); the prompt texts are in `learner/llm_prompts.py`.
+With `--eq oracle` and an LLM oracle (`axioms` or `signature`), the model answers the EQs itself: it judges whether H is complete, then names a counterexample. A counterexample is used only when it parses, uses names in scope, does not already follow from H, and the model's own check accepts it. An unusable answer is asked for again, with the reasons the earlier ones failed added to the prompt. With a `paper-nl-*` prompt style the EQs are asked in natural language, otherwise in Manchester syntax. The settings are the fields of `EQSettings` (`learner/oracles/llm_oracle.py`); the prompt texts are in `learner/oracles/llm_prompts.py`.
 
 | Flag | Effect |
 |---|---|
@@ -474,18 +479,18 @@ With `--eq oracle` and an LLM oracle (`axioms` or `signature`), the model answer
 | `--max-failed-eqs N` | Tolerate N EQs in a row without a usable answer (default 0); the next EQ asks again, with the earlier failures in its prompt |
 | `--no-precompute` | Skip Phase 1 (an MQ for every ordered pair of concept names), so that H grows only from counterexamples and the score measures the EQs |
 
-**Run configurations.** Instead of these flags, a run can be described by a JSON file and given with `--config FILE`. The file nests like the setup: `learner` (`phase1`, `max_eqs`, `max_failed_eqs`), `oracle` (`kind`, `temperature`, `max_new_tokens`, `mq.prompt`) and `oracle.eq` (`kind`, `mode`, `counterexample.{prompt, temperature, memory, attempts}`, `check.{asked_as, system, question}`), plus the job's `cluster`, `model`, `ontologies` and `seeds`. Its settings become the flags above, and flags on the command line override them. An unknown key, a wrong type or a choice that does not exist is an error that names the key. `learner/run_config.py` lists every option with its flag, default and allowed values (`OPTIONS`); `python -m learner.run_config FILE check` prints what a file sets.
+**Run configurations.** Instead of these flags, a run can be described by a JSON file and given with `--config FILE`. The file nests like the setup: `learner` (`phase1`, `max_eqs`, `max_failed_eqs`), `oracle` (`kind`, `temperature`, `max_new_tokens`, `mq.prompt`) and `oracle.eq` (`kind`, `mode`, `counterexample.{prompt, temperature, memory, attempts}`, `check.{asked_as, system, question}`), plus the job's `cluster`, `model`, `ontologies` and `seeds`. Its settings become the flags above, and flags on the command line override them. An unknown key, a wrong type or a choice that does not exist is an error that names the key. `utils/config_schema.py` lists every option with its flag, default and allowed values (`OPTIONS`); `python -m utils.config_schema FILE check` prints what a file sets.
 
 ```bash
-python demo.py --config run.json --ontology ontologies/animals.owl --seed 0 --model <hf-path> --device cuda
+python run.py --config run.json --ontology ontologies/animals.owl --seed 0 --model <hf-path> --device cuda
 ```
 
 A reasoning model whose chat template opens `<think>` is read after `</think>`; a response without it (the budget ran out while reasoning) counts as no answer, and the run reports how many were cut off. Give such models room with `--max-new-tokens`.
 
 ```bash
-python demo.py --oracle signature --ontology ontologies/animals.owl --prompt paper-advanced \
-               --eq oracle --eq-generation g2b --eq-check-system s1 --eq-memory --eq-temperature 1.0 \
-               --no-precompute --max-eqs 50 --max-failed-eqs 5 --model <hf-path> --device cuda
+python run.py --oracle signature --ontology ontologies/animals.owl --prompt paper-advanced \
+              --eq oracle --eq-generation g2b --eq-check-system s1 --eq-memory --eq-temperature 1.0 \
+              --no-precompute --max-eqs 50 --max-failed-eqs 5 --model <hf-path> --device cuda
 ```
 
 ---

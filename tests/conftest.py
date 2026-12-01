@@ -10,7 +10,7 @@ integration_oracle : ReasonerOracle | None — separate session-scoped ELK oracl
 import os
 import pytest
 
-from learner.reasoner_oracle import ReasonerOracle
+from learner.oracles.reasoner_oracle import ReasonerOracle
 
 _ROOT        = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # project root
 _TTL_PATH    = os.path.join(_ROOT, "ontologies", "test_minimal.ttl")

@@ -1,5 +1,5 @@
 """
-This project's own prompts (the paper's are in learner/upstream.py): the system
+This project's own prompts (the paper's are in learner/oracles/upstream.py): the system
 messages, the yes/no MQ, the EQ prompts and their retry lines, and the system
 prompts of the counterexample check.  Plain functions of the scope and H; the
 prompt variants of the EQ experiments (cex1-cex20) are made here.
@@ -12,7 +12,7 @@ import re
 from typing import Sequence
 
 from learner.el_algorithm import GCI, existential_key
-from learner.el_syntax import gci_to_manchester, gci_to_nl, hypothesis_to_manchester, hypothesis_to_nl
+from utils.el_syntax import gci_to_manchester, gci_to_nl, hypothesis_to_manchester, hypothesis_to_nl
 
 
 def _scope(sig: set[str] | Sequence[str], roles: set[str]) -> tuple[str, str]:

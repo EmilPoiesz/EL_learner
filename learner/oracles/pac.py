@@ -196,6 +196,17 @@ class PACOracle(Oracle):
     def on_H_add(self, gci: GCI) -> None:
         self.inner.on_H_add(gci)
 
+    def start_run(self) -> None:
+        """A new run (Oracle.start_run): the inner oracle starts afresh, and the
+        sampling starts again from the first statement of the seeded sequence."""
+        super().start_run()
+        inner_start = getattr(self.inner, "start_run", None)
+        if inner_start is not None:
+            inner_start()
+        self.sampler.provided = 0
+        self.sample_mq_count = 0
+        self._H_MQ = None
+
     def close(self) -> None:
         close = getattr(self.inner, "close", None)
         if close is not None:

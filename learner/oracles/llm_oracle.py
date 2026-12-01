@@ -1,8 +1,8 @@
 """
 LLMOracle: an Oracle whose MQs and EQs a local language model answers.
 
-The text it sends and reads comes from learner/el_syntax.py (EL as text),
-learner/llm_prompts.py (this project's prompts) and learner/upstream.py (the
+The text it sends and reads comes from utils/el_syntax.py (EL as text),
+learner/oracles/llm_prompts.py (this project's prompts) and learner/oracles/upstream.py (the
 original ExactLearner-LLM's).
 """
 
@@ -22,17 +22,17 @@ from typing import Callable, Optional, TypeVar
 
 from transformers import pipeline, GenerationConfig, set_seed
 
-from learner.cache.cache import LLMCache
+from utils.cache.cache import LLMCache
 from learner.el_algorithm import (Oracle, OracleError, HRepaired, ELConcept, GCI, current_step, gci_implies,
                                   subsumed_without_axioms)
-from learner.el_syntax import (IS_A_PATTERN, NAME_PATTERN, gci_names, gci_to_manchester, gci_to_nl,
-                               parse_manchester_gci, parse_nl_gci, without_brackets)
-from learner.hypothesis_reasoner import HypothesisReasoner
-from learner import llm_prompts as prompts
-from learner.llm_prompts import CHECK_DOMAINS, CHECK_QUESTIONS, CHECK_SYSTEM_PROMPTS, GENERATIONS
-from learner.upstream import (OLLAMA_SAMPLING, PAPER_NL_STYLES, PAPER_SYSTEM_PROMPTS, desaturate,
-                              paper_is_true, rhs_conjuncts, upstream_gci_text,
-                              upstream_natural_language)
+from utils.el_syntax import (IS_A_PATTERN, NAME_PATTERN, gci_names, gci_to_manchester, gci_to_nl,
+                             parse_manchester_gci, parse_nl_gci, without_brackets)
+from learner.oracles.hypothesis_reasoner import HypothesisReasoner
+from learner.oracles import llm_prompts as prompts
+from learner.oracles.llm_prompts import CHECK_DOMAINS, CHECK_QUESTIONS, CHECK_SYSTEM_PROMPTS, GENERATIONS
+from learner.oracles.upstream import (OLLAMA_SAMPLING, PAPER_NL_STYLES, PAPER_SYSTEM_PROMPTS, desaturate,
+                                      paper_is_true, rhs_conjuncts, upstream_gci_text,
+                                      upstream_natural_language)
 
 logger = logging.getLogger(__name__)
 
@@ -78,22 +78,33 @@ def query_kind(label: str) -> str:
     return re.sub(r",[^()]*\)$", ")", label)
 
 
-def _model_native_max_len(model_name_or_path: str) -> Optional[int]:
-    """Read a local HF model's max context length from ``config.json``, if present."""
-    cfg_path = os.path.join(model_name_or_path, "config.json")
-    if not os.path.isfile(cfg_path):
-        return None
-    try:
-        with open(cfg_path, encoding="utf-8") as f:
-            cfg = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return None
-    for container in (cfg, cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else {}):
+def _config_max_len(cfg: dict) -> Optional[int]:
+    """A model config's max context length (also under a multimodal ``text_config``)."""
+    text_cfg = cfg.get("text_config")
+    for container in (cfg, text_cfg if isinstance(text_cfg, dict) else {}):
         for key in ("max_position_embeddings", "n_positions", "seq_length"):
             val = container.get(key)
             if isinstance(val, int) and val > 0:
                 return val
     return None
+
+
+def _model_native_max_len(model_name_or_path: str) -> Optional[int]:
+    """A model's max context length: from ``config.json`` in a local model folder, else
+    through ``transformers.AutoConfig`` (a hub id, read from the HF cache or the hub, as
+    vLLM itself does); None if neither can read it."""
+    cfg_path = os.path.join(model_name_or_path, "config.json")
+    if os.path.isfile(cfg_path):
+        try:
+            with open(cfg_path, encoding="utf-8") as f:
+                return _config_max_len(json.load(f))
+        except (OSError, json.JSONDecodeError):
+            return None
+    try:
+        from transformers import AutoConfig
+        return _config_max_len(AutoConfig.from_pretrained(model_name_or_path).to_dict())
+    except Exception:
+        return None
 
 
 def _vllm_max_model_len(
@@ -103,14 +114,17 @@ def _vllm_max_model_len(
 ) -> Optional[int]:
     """Compute a safe ``max_model_len`` cap for vLLM so 64k-128k models do not OOM
     pre-allocating KV cache on a single GPU, while never exceeding a smaller model's
-    native context length (e.g. 4k/8k)."""
+    native context length (e.g. 4k/8k).  When the native length cannot be read, the
+    default cap is applied anyway (code review 2026-12-01, 29): for a model shorter
+    than that, vLLM stops at once with a clear max_model_len error, which
+    VLLM_MAX_MODEL_LEN fixes, instead of running out of memory."""
     native_max = _model_native_max_len(model_name_or_path)
     default_cap = max(16384, max(max_new_tokens, eq_max_new_tokens or 0) + 4096)
     env_val = os.getenv("VLLM_MAX_MODEL_LEN", "").strip()
     if env_val:
         cap = int(env_val)
         return min(cap, native_max) if native_max is not None else cap
-    if native_max is not None and native_max > default_cap:
+    if native_max is None or native_max > default_cap:
         return default_cap
     return None
 
@@ -587,6 +601,23 @@ class LLMOracle(Oracle):
     def on_H_replace(self, H: set[GCI]) -> None:
         """The repair step changed H (learner.repair): the H-reasoner holds *H* again."""
         self._h_reasoner.reset(H)
+
+    def start_run(self) -> None:
+        """A new run starts as on a fresh oracle (Oracle.start_run): the H-reasoner holds
+        the empty H; no rejections or failed EQs to tell the model about; no accepted
+        counterexamples, so the masked phase (EQSettings.mask) comes again; and empty
+        records (eq_outcomes, eq_proposals, query_stats, truncated).  Kept: the answer
+        cache, shared across runs on purpose, the model and its sampling RNG state."""
+        super().start_run()
+        self._h_reasoner.reset(set())
+        self._rejected = ()
+        self._failed, self._failed_eqs = (), 0
+        self._accepted = self._mask_accepted = 0
+        self._scope = None
+        self.eq_outcomes = Counter()
+        self.eq_proposals = []
+        self.query_stats = None
+        self.truncated = 0
 
     def failed_eq_repaired(self) -> None:
         """The repair step changed H with the proposals of the EQ that just failed: the
@@ -1216,8 +1247,9 @@ class LLMOracle(Oracle):
                 self._outcome("follows from H")
                 self._eq_log(f"attempt {attempt}: {counterexample} already follows from H")
                 # For the learner's repair step (learner.repair): a proposal that follows
-                # from H points at a wrong GCI in it.
-                self.__dict__.setdefault("followed_from_H", []).append(counterexample)
+                # from H points at a wrong GCI in it.  Recorded only in a run with repair.
+                if self.collect_followed_from_H:
+                    self.__dict__.setdefault("followed_from_H", []).append(counterexample)
                 # repair_at_once: repair now; if H changed, the EQ ends and the next one
                 # shows the repaired H (else the attempts go on, as without the option).
                 if self.repair_now is not None:

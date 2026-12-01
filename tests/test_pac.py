@@ -1,7 +1,7 @@
 """
 test_pac.py
 ===========
-PAC-sampling equivalence queries (learner/pac.py) and the paper prompt style
+PAC-sampling equivalence queries (learner/oracles/pac.py) and the paper prompt style
 of LLMOracle, without a reasoner or a model.
 
 1  budget follows round((h·ln|X| − ln δ)/ε) with |X| = cn²(cn−1) + 2·cn²·rn
@@ -17,6 +17,7 @@ of LLMOracle, without a reasoner or a model.
 11 natural-language styles: upstream's addExtraSemantic rewrite, quirks included
 12 the five ontologies' class namespaces sort before owl:Thing's, as upstream_manchester assumes
 13 desaturation: names H makes redundant in a node are dropped from both sides before asking
+14 PACOracle.start_run: a second run samples the same statement sequence from the start again
 """
 
 from __future__ import annotations
@@ -25,12 +26,12 @@ import math
 
 import pytest
 
-from learner.cache.cache import LLMCache
+from utils.cache.cache import LLMCache
 from learner.el_algorithm import ELConcept, GCI
-from learner.llm_oracle import LLMOracle
-from learner.upstream import (PAPER_SYSTEM_PROMPTS, desaturate, paper_is_true, upstream_gci_text,
-                              upstream_natural_language)
-from learner.pac import PACOracle, PACSampler, role_names
+from learner.oracles.llm_oracle import LLMOracle
+from learner.oracles.upstream import (PAPER_SYSTEM_PROMPTS, desaturate, paper_is_true, upstream_gci_text,
+                                      upstream_natural_language)
+from learner.oracles.pac import PACOracle, PACSampler, role_names
 
 CLASSES = {"A", "B", "C", "D"}
 ROLES = {"r", "s"}
@@ -298,3 +299,17 @@ def test_13_desaturate_keeps_equivalence():
     simplified = desaturate(concept, lambda c: h(GCI(c, concept)))
     assert simplified == _E("Dog", r=_E("Dog"))
     assert h(GCI(simplified, concept)) and h(GCI(concept, simplified))
+
+
+def test_14_start_run_restarts_the_sampling():
+    first = _first_statements(5)
+    inner = _Inner({first[3]})
+    pac = PACOracle(inner, roles=ROLES, hypothesis_size=10)
+    H: set[GCI] = set()
+    pac.make_H_MQ(H)
+    assert pac.EQ(H) == first[3]
+    pac.start_run()                                 # a second run on the same oracle
+    assert (pac.sampler.provided, pac.sample_mq_count, pac.mq_count) == (0, 0, 0)
+    pac.make_H_MQ(H)
+    assert pac.EQ(H) == first[3]                    # the same sequence again
+    assert pac.sampler.provided == 4
