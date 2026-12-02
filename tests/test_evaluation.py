@@ -1,7 +1,7 @@
 """
 test_evaluation.py
 ==================
-The paper's ontology score (learner/evaluation.py), owl:Thing as a concept name,
+The paper's ontology score (utils/evaluation.py), owl:Thing as a concept name,
 and ⊤-LHS entailment in the gateway.
 
 1  all_statements: cn(cn−1) + C(cn,2)(cn−2) + 2·cn²·rn statements; top adds ⊤ as one more name
@@ -21,8 +21,8 @@ from math import comb
 
 import pytest
 
-from learner.el_algorithm import ELConcept, GCI
-from learner.evaluation import all_statements, score_ontology
+from learner.el_types import ELConcept, GCI
+from utils.evaluation import all_statements, score_ontology
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ONTOLOGIES = os.path.join(_ROOT, "ontologies")
@@ -40,10 +40,10 @@ def test_1_statement_count(top):
     assert (GCI(ELConcept({"A"}), ELConcept()) in statements) == top
 
 
-def _oracle(name, reasoner_name):
-    from learner.reasoner_oracle import ReasonerOracle
+def _oracle(name):
+    from learner.oracles.reasoner_oracle import ReasonerOracle
     return ReasonerOracle(os.path.join(_ONTOLOGIES, f"{name}.owl"),
-                          gateway_jar_dir=os.path.join(_ROOT, "java"), reasoner=reasoner_name)
+                          gateway_jar_dir=os.path.join(_ROOT, "java"))
 
 
 # Upstream's figures, from the OWL API (UpstreamCount/UpstreamH against the raw files).
@@ -51,8 +51,8 @@ def _oracle(name, reasoner_name):
     ("animals", False, 17, 4, 12), ("cell", False, 22, 0, 24), ("football", True, 9, 3, 9),
     ("generations", True, 19, 4, 18), ("university", False, 7, 3, 4),
 ])
-def test_2_ontology_info(reasoner_name, name, top, classes, roles, size):
-    with _oracle(name, reasoner_name) as O:
+def test_2_ontology_info(name, top, classes, roles, size):
+    with _oracle(name) as O:
         info = O.info
     assert (info.top, len(info.classes), len(info.roles), info.size) == (top, classes, roles, size)
 
@@ -61,22 +61,19 @@ def test_2_ontology_info(reasoner_name, name, top, classes, roles, size):
     ("animals", 4624, 272), ("cell", 5082, 828), ("football", 1050, 163),
     ("generations", 7000, 1159), ("university", 441, 34),
 ])
-def test_3_upstream_counts(reasoner_name, name, statements, entailed):
-    if reasoner_name == "hermit" and name == "generations":
-        pytest.skip("HermiT also uses generations' inverse, symmetric and functional roles, "
-                    "which ELK (and so upstream) ignores: 1171 entailed")
-    with _oracle(name, reasoner_name) as O:
+def test_3_upstream_counts(name, statements, entailed):
+    with _oracle(name) as O:
         info = O.info
         score = score_ontology(O._MQ, O._MQ, info.classes, info.roles, info.top)
     assert (score.total, score.tp) == (statements, entailed)
 
 
-def test_4_top_lhs_entailment(reasoner_name):
-    from learner.hypothesis_reasoner import HypothesisReasoner
+def test_4_top_lhs_entailment():
+    from utils.hypothesis_reasoner import HypothesisReasoner
     from utils.java_utils import build_classpath
     top, person = ELConcept(), ELConcept({"Person"})
     has_head = ELConcept(existentials={("has", ELConcept({"Head"}))})
-    h = HypothesisReasoner(build_classpath(os.path.join(_ROOT, "java")), reasoner=reasoner_name)
+    h = HypothesisReasoner(build_classpath(os.path.join(_ROOT, "java")))
     try:
         h.add(GCI(top, person))
         h.add(GCI(person, has_head))
@@ -87,12 +84,36 @@ def test_4_top_lhs_entailment(reasoner_name):
         h.close()
 
 
-def test_5_eq_covers_axioms_outside_el(reasoner_name):
+def test_5_eq_covers_axioms_outside_el():
     from learner.el_algorithm import learn_el_terminology
-    with _oracle("generations", reasoner_name) as O:
+    with _oracle("generations") as O:
         assert O.skipped_axioms
         H = learn_el_terminology(O, max_iterations=200)
         info = O.info
         h = O.make_H_MQ(H)
         score = score_ontology(O._MQ, h, info.classes, info.roles, info.top)
     assert (score.fn, score.fp) == (0, 0)
+
+
+def test_6_exclude_and_reference_fingerprint(tmp_path):
+    from utils.evaluation import reference_fingerprint
+    A, B = ELConcept({"A"}), ELConcept({"B"})
+    ab = GCI(A, B)
+    ba = GCI(B, A)
+    s_full = score_ontology(lambda g: g == ab, lambda g: False, ["A", "B"], [])
+    assert (s_full.total, s_full.fn, s_full.tn) == (2, 1, 1)
+    s_excl = score_ontology(lambda g: g == ab, lambda g: False, ["A", "B"], [], exclude={ab})
+    assert (s_excl.total, s_excl.fn, s_excl.tn) == (1, 0, 1)
+    assert ba not in {ab}
+
+    f1 = tmp_path / "ref.owl"
+    f2 = tmp_path / "firm.owl"
+    f1.write_text("ref-v1")
+    f2.write_text("firm-v1")
+    h1 = reference_fingerprint(str(f1), str(f2), {"A ⊑ B"})
+    h2 = reference_fingerprint(str(f1), str(f2), {"A ⊑ B"})
+    assert h1 == h2 and len(h1) == 16
+    f1.write_text("ref-v2")
+    assert reference_fingerprint(str(f1), str(f2), {"A ⊑ B"}) != h1
+    f1.write_text("ref-v1")
+    assert reference_fingerprint(str(f1), str(f2), {"A ⊑ B", "B ⊑ A"}) != h1

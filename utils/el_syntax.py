@@ -1,13 +1,13 @@
 """
-EL concepts and GCIs as text: Manchester syntax and this project's natural
-language, written and parsed.  Pure functions, no model.
+EL concepts and GCIs as text: Manchester syntax, learner DL notation, and LLM
+counterexample response parsing/repair.  Pure functions, no model.
 """
 
 from __future__ import annotations
 
 import re
 
-from learner.el_algorithm import ELConcept, GCI, existential_key
+from learner.el_types import ELConcept, GCI, existential_key
 
 
 # ---------------------------------------------------------------------------
@@ -58,89 +58,8 @@ def hypothesis_to_manchester(H: set[GCI]) -> str:
     return "\n".join(f"  {gci_to_manchester(gci)}" for gci in sorted(H, key=str))
 
 
-# ---------------------------------------------------------------------------
-# Natural language for EQs
-# ---------------------------------------------------------------------------
-# Upstream's phrases ("that is also", "something that r some", "subcategory"), but
-# with a filler of several conjuncts in brackets, so that the text maps back to
-# Manchester syntax word for word (upstream_natural_language leaves brackets
-# half-rewritten, and the paper has no natural-language EQ to stay faithful to).
-
-def concept_to_nl(concept: ELConcept, nested: bool = False) -> str:
-    parts = sorted(concept.atoms) + [
-        f"something that {role} some {concept_to_nl(filler, nested=True)}"
-        for role, filler in sorted(concept.existentials, key=existential_key)
-    ]
-    if not parts:
-        return "owl:Thing"
-    text = " that is also ".join(parts)
-    return f"({text})" if nested and len(parts) > 1 else text
-
-
-def gci_to_nl(gci: GCI) -> str:
-    return f"{concept_to_nl(gci.lhs)} is a subcategory of {concept_to_nl(gci.rhs)}"
-
-
-def hypothesis_to_nl(H: set[GCI]) -> str:
-    if not H:
-        return "  (empty)"
-    return "\n".join(f"  {gci_to_nl(gci)}" for gci in sorted(H, key=str))
-
-
-def parse_nl_gci(s: str) -> GCI:
-    """The GCI of a statement written as gci_to_nl writes it.  Raises ValueError."""
-    sides = re.split(r"\s+is an? subcategory of\s+", s.strip(), maxsplit=1, flags=re.IGNORECASE)
-    if len(sides) != 2:
-        raise ValueError(f"no 'is a subcategory of' in {s!r}")
-
-    def to_manchester(text: str) -> str:
-        text = re.sub(r"\bthat is also\b", "and", text.strip().strip("'\""), flags=re.IGNORECASE)
-        return re.sub(r"\bsomething that\s+", "", text, flags=re.IGNORECASE)
-
-    return parse_manchester_gci(f"{to_manchester(sides[0])} SubClassOf {to_manchester(sides[1])}")
-
-
-# ---------------------------------------------------------------------------
-# Triples: "Subject | relation | Object" (EQ answers with generation G3)
-# ---------------------------------------------------------------------------
-
-IS_A = "is-a"
-# The relation of a triple that means SubClassOf, as the model may write it.
+# The relation of a tuple answer "(Cat, is-a, Mammal)" that means SubClassOf.
 IS_A_PATTERN = r"is[\s_\-]?an?|isa|subclassof"
-
-
-def gci_to_triple(gci: GCI) -> str | None:
-    """A ⊑ B as "A | is-a | B", A ⊑ ∃r.B as "A | r | B", for concept names A and B;
-    None for any other GCI."""
-    lhs, rhs = gci.lhs, gci.rhs
-    if len(lhs.atoms) != 1 or lhs.existentials:
-        return None
-    subject = next(iter(lhs.atoms))
-    if len(rhs.atoms) == 1 and not rhs.existentials:
-        return f"{subject} | {IS_A} | {next(iter(rhs.atoms))}"
-    if not rhs.atoms and len(rhs.existentials) == 1:
-        role, filler = next(iter(rhs.existentials))
-        if len(filler.atoms) == 1 and not filler.existentials:
-            return f"{subject} | {role} | {next(iter(filler.atoms))}"
-    return None
-
-
-def parse_triple(s: str) -> GCI:
-    """The GCI of "Subject | relation | Object": Subject ⊑ Object when the relation
-    is is-a (also "is a", "isa", "is_a", "SubClassOf", in any case), else
-    Subject ⊑ ∃relation.Object.  Raises ValueError."""
-    parts = [p.strip().strip("`'\"").strip() for p in s.strip().strip("|").split("|")]
-    if len(parts) != 3:
-        raise ValueError(f"expected 'Subject | relation | Object': {s!r}")
-    subject, relation, obj = parts
-    is_a = re.fullmatch(IS_A_PATTERN, relation, flags=re.IGNORECASE)
-    for name in (subject, obj) if is_a else (subject, relation, obj):
-        if not re.fullmatch(NAME_PATTERN, name):
-            raise ValueError(f"{name!r} is not a name: {s!r}")
-    lhs = ELConcept(frozenset({subject}))
-    if is_a:
-        return GCI(lhs, ELConcept(frozenset({obj})))
-    return GCI(lhs, ELConcept(frozenset(), frozenset({(relation, ELConcept(frozenset({obj})))})))
 
 
 def without_brackets(text: str) -> str:
@@ -324,4 +243,131 @@ def parse_dl_gci(s: str) -> GCI:
     if len(sides) != 2:
         raise ValueError(f"not a GCI in the learner's notation: {s!r}")
     return GCI(parse_dl_concept(sides[0]), parse_dl_concept(sides[1]))
+
+
+# ---------------------------------------------------------------------------
+# LLM counterexample response parsing and repair
+# ---------------------------------------------------------------------------
+
+def answer_lines(response: str) -> list[str]:
+    """Candidate answer lines from *response* (after any ``</think>``), last line first,
+    unwrapped from list bullets, labels, quotes, backticks, and trailing periods."""
+    text = response.rsplit("</think>", 1)[-1]
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and ln.strip().strip("`")]
+    if not lines:
+        raise ValueError(f"no answer line in {response!r}")
+
+    def unwrap(line: str) -> str:
+        line = re.sub(r'^[-*]\s+', '', line)
+        line = re.sub(r'^(answer|counterexample|gci)\s*:\s*', '', line, flags=re.IGNORECASE)
+        line = line.strip().strip('`"\'').strip()
+        return line.rstrip('.').strip()
+
+    return [unwrap(line) for line in [lines[-1], *lines[:-1]]]
+
+
+def repaired_manchester_lines(line: str, roles: set[str]) -> list[str]:
+    """Conservative repair candidates for an unparseable Manchester line:
+    stripping leading articles, inserting missing ``some`` or ``SubClassOf`` for roles
+    in scope, unwrapping outer parentheses, and reading 3-tuples ``(C, r, D)``."""
+    def add_some(text: str) -> str:
+        for role in sorted(roles, key=lambda r: (-len(r), r)):
+            text = re.sub(rf"(?<![\w:.\-]){re.escape(role)}\s+(?!some\b)(?=[\w(])",
+                          f"{role} some ", text, flags=re.IGNORECASE)
+        return text
+
+    def add_subclass(text: str) -> str:
+        if re.search(r"\bsubclassof\b", text, flags=re.IGNORECASE):
+            return text
+        match = re.match(rf"^({NAME_PATTERN})\s+(?:is\s+)?({NAME_PATTERN}\s+some\s+.+)$", text,
+                         flags=re.IGNORECASE)
+        if not match or match.group(2).split()[0] not in roles:
+            return text
+        return f"{match.group(1)} SubClassOf {match.group(2)}"
+
+    keywords = "|".join(["subclassof", "and", "some", "is", "that", *map(re.escape, sorted(roles))])
+
+    def strip_articles(text: str) -> str:
+        return re.sub(rf"(?<![\w:.\-])(?:a|an|the)\s+(?!(?:{keywords})(?![\w:.\-]))(?=[\w(])",
+                      "", text, flags=re.IGNORECASE)
+
+    def tuple_reading(text: str) -> str | None:
+        parts = [p.strip() for p in text.split(",")]
+        if len(parts) != 3:
+            return None
+        subject, relation, obj = parts
+        if re.fullmatch(IS_A_PATTERN, relation, flags=re.IGNORECASE):
+            return f"{subject} SubClassOf {obj}"
+        return add_subclass(add_some(f"{subject} {relation} {obj}"))
+
+    candidates = []
+    for base in dict.fromkeys([line, without_brackets(line)]):
+        stripped = strip_articles(base)
+        candidates += [base, stripped, add_subclass(add_some(base)),
+                       add_subclass(add_some(stripped)), tuple_reading(base)]
+    return [c for i, c in enumerate(candidates)
+            if c is not None and c != line and c not in candidates[:i]]
+
+
+def parse_manchester_in_scope(line: str, concepts: set[str], roles: set[str]) -> GCI:
+    """Parse *line* as a Manchester GCI and verify all concept/role names are in scope."""
+    try:
+        gci = parse_manchester_gci(line)
+    except ValueError:
+        raise ValueError(f"{line!r} is not of the form 'C SubClassOf D' in Manchester syntax")
+    atoms, used_roles = gci_names(gci)
+    unknown = sorted(atoms - concepts)
+    unknown_roles = sorted(used_roles - roles)
+    problems = []
+    if unknown:
+        problems.append(f"{', '.join(unknown)} {'is not a concept name' if len(unknown) == 1 else 'are not concept names'} in scope")
+    if unknown_roles:
+        problems.append(f"{', '.join(unknown_roles)} {'is not an object property' if len(unknown_roles) == 1 else 'are not object properties'} in scope")
+    if problems:
+        raise ValueError(f"{line!r}: " + "; ".join(problems))
+    return gci
+
+
+def parse_counterexample_line(line: str, concepts: set[str], roles: set[str]) -> GCI:
+    """Parse one answer *line* as an in-scope Manchester GCI, trying repairs on failure."""
+    try:
+        return parse_manchester_in_scope(line, concepts, roles)
+    except ValueError as error:
+        for repaired in repaired_manchester_lines(line, roles):
+            try:
+                return parse_manchester_in_scope(repaired, concepts, roles)
+            except ValueError:
+                pass
+        raise error
+
+
+def parse_counterexample(
+    response: str,
+    concepts: set[str],
+    roles: set[str],
+    *,
+    allow_none: bool = False,
+) -> GCI | None:
+    """Extract an in-scope Manchester counterexample GCI from *response*.
+
+    When *allow_none* is True, a single-line ``"none"`` reply returns ``None``.
+    Raises ``ValueError`` (describing why the last line failed) if no line parses.
+    """
+    if allow_none:
+        raw_lines = [ln for ln in response.rsplit("</think>", 1)[-1].splitlines() if ln.strip()]
+        if len(raw_lines) == 1:
+            cleaned = re.sub(r"[*`]", "", raw_lines[0]).strip()
+            cleaned = re.sub(r"^(?:final\s+answer|answer|counterexample)\s*:\s*", "", cleaned, flags=re.IGNORECASE)
+            if cleaned.strip("'\". ").lower() == "none":
+                return None
+    lines = answer_lines(response)
+    try:
+        return parse_counterexample_line(lines[0], concepts, roles)
+    except ValueError as error:
+        for line in lines[1:]:
+            try:
+                return parse_counterexample_line(line, concepts, roles)
+            except ValueError:
+                pass
+        raise error
 

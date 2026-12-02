@@ -10,8 +10,6 @@ isolation matters).
 Run with:
     pytest                          # ELK reasoner, compact output
     pytest -v                       # verbose output
-    pytest --reasoner=hermit        # HermiT reasoner
-    pytest --reasoner=hermit -v
 
 Tests 1, 2, 14, 17, 23, 35–37 require a live reasoner and are skipped
 automatically when the chosen reasoner cannot start.  All others always run.
@@ -73,6 +71,23 @@ Test catalogue
 53  compute_right_essential — links: decomposition at the root from Cat to Carnivore reports Cat ⊑ Carnivore
 54  learn_el_terminology    — reuse: the link is added with α, so H covers the counterexample after one round
 55  saturate_concept_rhs    — hierarchy: a no to a name rules out the names H puts below it; same result, fewer MQs
+56  repair                  — a proposal that follows from H: the denied part is refuted, H weakened, later MQs say no
+57  repair                  — a wrong filler is refuted part by part; the proposal is queued as a counterexample
+58  learn_el_terminology    — repair: one wrong belief, learning with repair ends with H ≡ O, without it does not
+59  repair                  — a proposal true of anything (⊤ on the right) is skipped: no axiom is disputed
+60  learn_el_terminology    — repair: a failed EQ whose proposals repair H is no failed EQ, for the oracle too
+61  repair                  — when the round cap is reached with a refuted statement still entailed, the log says so
+62  learn_el_terminology    — repair: a queued proposal H already entails is skipped, learning goes on
+63  learn_el_terminology    — repair: the no-progress guard forgets a counterexample once the repair changed H
+64  learn_el_terminology    — repair: a counterexample's part refuted in the same EQ never enters H
+66  learn_el_terminology    — repair: an EQ whose proposal repaired H ends immediately; learning goes on, H right
+68  learn_el_terminology    — repair: a proposal the repair confirms (H now misses it) is that EQ's counterexample, learned in the same round
+69  repair                  — each repair's exit is recorded: α confirmed, H changed (H still implies α / the model denies α), H unchanged
+73  learn_el_terminology    — a second run on the same oracle goes as on a fresh one: no refutations, repair log or counts carried over
+74  learn_el_terminology    — events: a round that adds only a decomposition link reports the link, not α as added
+75  learn_el_terminology    — the oracle records proposals that follow from H only in a run with repair
+76  learn_el_terminology    — a custom HypothesisRepairer subclass plugs into learning and reporting without touching the loop
+77  learn_el_terminology    — an H-entailed counterexample returned directly from EQ triggers repair when repair=True
 """
 
 from __future__ import annotations
@@ -80,8 +95,6 @@ from __future__ import annotations
 import pytest
 
 from learner.el_algorithm import (
-    ELConcept,
-    GCI,
     compute_left_essential,
     compute_right_essential,
     decompose_left,
@@ -93,6 +106,13 @@ from learner.el_algorithm import (
     sibling_merge,
     unsaturate_left,
 )
+from learner.el_types import (
+    ELConcept,
+    GCI,
+    remove_subtree,
+    subsumed_without_axioms,
+)
+from learner.oracles.base import OracleError
 
 # ---------------------------------------------------------------------------
 # Shared concept constants   Σ = {A,B,C,D,E,F,G},  roles r, s
@@ -172,10 +192,10 @@ def h_mq():
 
 
 @pytest.fixture
-def req(reasoner_oracle, reasoner_name):
-    """Skip the calling test if no reasoner is available."""
+def req(reasoner_oracle):
+    """Skip the calling test if the ELK reasoner is unavailable."""
     if reasoner_oracle is None:
-        pytest.skip(f"Reasoner {reasoner_name!r} unavailable")
+        pytest.skip("ELK reasoner unavailable")
     return reasoner_oracle
 
 
@@ -766,7 +786,6 @@ def test_42_unnormalisable_counterexample_skipped(caplog, repeat, expected_eqs):
 def test_43_oracle_error_returns_h_so_far(caplog, where):
     # An oracle with no usable answer (an LLM reply that does not parse) ends the
     # run with a warning; the H learned before it is kept, not lost to a crash.
-    from learner.el_algorithm import OracleError
     C = ELConcept(frozenset({"C"}))
 
     class MockOracle:
@@ -799,7 +818,6 @@ def test_43_oracle_error_returns_h_so_far(caplog, where):
 def test_44_remove_subtree_by_path():
     # The same filler object under r and under s: removing ∃t.C below r must leave
     # the s-branch alone.  (By object identity, both branches would lose it.)
-    from learner.el_algorithm import remove_subtree
     C = ELConcept(frozenset({"C"}))
     X = ELConcept(frozenset({"B"}), frozenset({("t", C)}))
     shared = ELConcept(frozenset({"A"}), frozenset({("r", X), ("s", X)}))
@@ -861,8 +879,6 @@ def test_46_precomputation_off_skips_phase1(precomputation, expected_mqs):
     (1, 3, {GCI(A, B)}),      # EQ 1 fails, EQ 2 gives A ⊑ B, EQ 3 says H ≡ O
 ])
 def test_47_failed_eqs_tolerated(caplog, max_failed_eqs, expected_eqs, expected_h):
-    from learner.el_algorithm import OracleError
-
     class MockOracle:
         signature = {"A", "B"}
 
@@ -968,7 +984,6 @@ def _entails(tbox, gci: GCI) -> bool:
     """tbox ⊨ gci for a small acyclic EL TBox: grow the left side's tree with every
     right side whose left side it matches (structurally), children first, until
     nothing changes; then check the right side structurally."""
-    from learner.el_algorithm import subsumed_without_axioms
 
     def grow(c: ELConcept, depth: int = 0) -> ELConcept:
         assert depth < 20, "cyclic TBox"
@@ -1107,7 +1122,6 @@ def test_55_saturation_hierarchy_skips_names_below_a_rejected_one():
     # O says only X ⊑ C; H knows B ⊑ A.  Saturating X ⊑ C tries every name.  With H's
     # hierarchy, A (nothing above it) is tried before B; once X ⊑ C ⊓ A is rejected,
     # X ⊑ C ⊓ B is answered no without an MQ (H ⊨ C ⊓ B ⊑ C ⊓ A).  Same result.
-    from learner.el_algorithm import saturate_concept_rhs
     X, C = ELConcept(frozenset({"X"})), ELConcept(frozenset({"C"}))
     O = {GCI(X, C)}
     H = {GCI(ELConcept(frozenset({"B"})), ELConcept(frozenset({"A"})))}
@@ -1123,3 +1137,5 @@ def test_55_saturation_hierarchy_skips_names_below_a_rejected_one():
     with_B = GCI(X, ELConcept(frozenset({"B", "C"})))
     assert with_B in asked["paper"] and with_B not in asked["hierarchy"]
     assert len(asked["hierarchy"]) == len(asked["paper"]) - 1
+
+

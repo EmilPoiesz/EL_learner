@@ -27,7 +27,7 @@ jobs:
     name: Run tests on Python ${{ matrix.python-version }}, on ${{ matrix.os }}
     timeout-minutes: 60
     concurrency:
-      group: ${{ github.workflow }}-run-unit-tests-${{ matrix.python-version }}-${{ matrix.os }}-${{ github.event.number || github.ref }}
+      group: ${{ github.workflow }}-run-unit-tests-${{ matrix.python-version }}-${{ matrix.os }}-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - name: Setup Java
@@ -69,10 +69,7 @@ jobs:
         shell: bash
 
       - name: Run tests with coverage
-        # Both reasoners, as locally; the second run adds to the first one's coverage.
-        run: |
-          pytest --cov=learner --cov=utils --cov-report=xml
-          pytest --cov=learner --cov=utils --cov-append --cov-report=xml --reasoner=hermit
+        run: pytest --cov=learner --cov=utils --cov=run --cov-report=xml
         shell: bash
 
       - name: Upload coverage to Codecov

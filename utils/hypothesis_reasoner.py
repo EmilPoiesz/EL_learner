@@ -3,7 +3,7 @@ import subprocess
 
 from py4j.java_gateway import JavaGateway, GatewayParameters
 
-from learner.el_algorithm import GCI
+from learner.el_types import GCI
 from utils.java_utils import OntologyInfo, encode, find_java, load_ontology, start_gateway
 
 logger = logging.getLogger(__name__)
@@ -18,9 +18,9 @@ class HypothesisReasoner:
     H-entailment check (make_H_MQ / on_H_add).
     """
 
-    def __init__(self, classpath: str, reasoner: str = "elk"):
+    def __init__(self, classpath: str):
         self._java_proc = subprocess.Popen(
-            [find_java(), "-cp", classpath, "OWLGateway", "0", reasoner],  # "0" → OS assigns a free port
+            [find_java(), "-cp", classpath, "OWLGateway", "0"],  # "0" → OS assigns a free port
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
         port = start_gateway(self._java_proc)
@@ -42,6 +42,14 @@ class HypothesisReasoner:
 
     def add(self, gci: GCI) -> None:
         self._owl.add_gci(encode(gci.lhs), encode(gci.rhs))
+
+    def reset(self, axioms) -> None:
+        """Replace the reasoner's ontology with *axioms* (no new JVM).  For the learner's
+        repair step (``learner.repair``), which weakens H and checks subsets of it."""
+        self._owl.clear()
+        self._entailed_cache.clear()
+        for g in axioms:
+            self.add(g)
 
     def entails(self, gci: GCI) -> bool:
         if gci in self._entailed_cache:

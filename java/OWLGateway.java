@@ -1,7 +1,6 @@
 import org.semanticweb.owlapi.apibinding.OWLManager;
 import org.semanticweb.owlapi.model.*;
 import org.semanticweb.owlapi.reasoner.*;
-import org.semanticweb.HermiT.Reasoner;
 import py4j.GatewayServer;
 
 import java.io.File;
@@ -16,7 +15,6 @@ public class OWLGateway {
     private OWLReasoner reasoner;
     private final OWLReasonerFactory reasonerFactory;
 
-    private final boolean useElk;
     private boolean dirty = true;
 
     private final String baseIRI = "http://el-learner.local#";
@@ -30,18 +28,11 @@ public class OWLGateway {
     // ---------------------------------------------------------------
     // Constructor
     // ---------------------------------------------------------------
-    public OWLGateway(String reasonerType) throws OWLOntologyCreationException {
+    public OWLGateway() throws OWLOntologyCreationException {
         manager  = OWLManager.createOWLOntologyManager();
         factory  = manager.getOWLDataFactory();
         ontology = manager.createOntology(IRI.create("http://el-learner.local/"));
-
-        if ("elk".equalsIgnoreCase(reasonerType)) {
-            reasonerFactory = loadElkFactory();
-            useElk = true;
-        } else {
-            reasonerFactory = new Reasoner.ReasonerFactory();
-            useElk = false;
-        }
+        reasonerFactory = loadElkFactory();
     }
 
     private OWLReasonerFactory loadElkFactory() {
@@ -231,12 +222,7 @@ public class OWLGateway {
         OWLClassExpression rhs = parse(rhsExpr);
 
         ensureReasoner();
-
-        if (useElk) {
-            return elkEntails(lhs, rhs);
-        } else {
-            return hermitEntails(lhs, rhs);
-        }
+        return elkEntails(lhs, rhs);
     }
 
     private void ensureReasoner() {
@@ -248,11 +234,6 @@ public class OWLGateway {
 
         reasoner = reasonerFactory.createReasoner(ontology);
         dirty = false;
-    }
-
-    private boolean hermitEntails(OWLClassExpression lhs, OWLClassExpression rhs) {
-        OWLAxiom ax = factory.getOWLSubClassOfAxiom(lhs, rhs);
-        return reasoner.isEntailed(ax);
     }
 
     private boolean elkEntails(OWLClassExpression lhs, OWLClassExpression rhs)
@@ -284,9 +265,8 @@ public class OWLGateway {
     // ---------------------------------------------------------------
     public static void main(String[] args) throws Exception {
         int port = args.length > 0 ? Integer.parseInt(args[0]) : 25333;
-        String reasonerType = args.length > 1 ? args[1] : "elk";
 
-        OWLGateway gateway = new OWLGateway(reasonerType);
+        OWLGateway gateway = new OWLGateway();
         GatewayServer server = new GatewayServer(gateway, port);
 
         server.start();

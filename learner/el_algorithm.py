@@ -1,246 +1,22 @@
 from __future__ import annotations
 
 import logging
-from collections import Counter
-from contextlib import contextmanager
-from dataclasses import dataclass, field
-from typing import Callable, Iterator, Optional, Tuple
-from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Callable, Optional, Sequence, Tuple
+
+from learner.el_types import (
+    ELConcept,
+    GCI,
+    TreePath,
+    conjoin,
+    existential_key,
+    minimise_hypothesis as _minimise,
+    remove_subtree,
+    subsumed_without_axioms,
+)
+from learner.oracles.base import Oracle, OracleError, _in_step, step
 
 logger = logging.getLogger(__name__)
-
-# The step of the algorithm that is asking, for counting MQs by step
-# (Oracle.mq_by_step).  Set with ``step(name)``; the innermost step counts.
-STEPS = ("Phase 1", "EQ", "normalisation", "saturation", "sibling merge", "decomposition",
-         "left decomposition", "left desaturation")
-_step = "other"
-
-
-@contextmanager
-def step(name: str) -> Iterator[None]:
-    """MQs asked inside this block count towards step *name*."""
-    global _step
-    outer, _step = _step, name
-    try:
-        yield
-    finally:
-        _step = outer
-
-
-def current_step() -> str:
-    """The step asking now (``step``), "other" outside the algorithm."""
-    return _step
-
-
-def _in_step(name: str, MQ: Callable[[GCI], bool]) -> Callable[[GCI], bool]:
-    """*MQ*, counted towards step *name*."""
-    def asked(gci: GCI) -> bool:
-        with step(name):
-            return MQ(gci)
-    return asked
-
-# ---------------------------------------------------------------------------
-# Data structures for EL concept expressions
-# ---------------------------------------------------------------------------
-
-@dataclass(frozen=True)
-class ELConcept:
-    """
-    An EL concept expression.  We represent it in a *normalised* structural form:
-
-      concept = (atoms, existentials)
-
-    where
-      atoms         – frozenset of atomic concept names (strings); the implicit
-                      conjunction of named classes.  ∅ represents ⊤.
-      existentials  – frozenset of (role_name, ELConcept) pairs; the ∃r.C parts.
-
-    The full concept is the conjunction of all atoms and all existentials.
-
-    Examples
-    --------
-    ⊤                    → ELConcept(frozenset(), frozenset())
-    A                    → ELConcept(frozenset({"A"}), frozenset())
-    A ⊓ ∃r.B             → ELConcept(frozenset({"A"}), frozenset({("r", ELConcept({"B"}, {}))}))
-    A ⊓ B ⊓ ∃r.C         → ELConcept(frozenset({"A", "B"}), frozenset({("r", ELConcept({"C"}, {}))}))
-    ∃r.(A ⊓ ∃s.B)        → ELConcept(frozenset(), frozenset({("r", ELConcept({"A"}, {("s", ELConcept({"B"}, {}))}))}))
-
-    """
-    atoms: frozenset[str] = field(default_factory=frozenset)
-    existentials: frozenset[Tuple[str, "ELConcept"]] = field(default_factory=frozenset)
-
-    def __post_init__(self):
-        # Enforce immutable field types even when caller passes regular sets/lists.
-        object.__setattr__(self, "atoms", frozenset(self.atoms))
-        object.__setattr__(self, "existentials", frozenset(self.existentials))
-
-    # ------------------------------------------------------------------
-    # Pretty-printing
-    # ------------------------------------------------------------------
-    def __str__(self) -> str:
-        parts = sorted(self.atoms)
-        for role, filler in sorted(self.existentials, key=existential_key):
-            parts.append(f"∃{role}.({filler})")
-        if not parts:
-            return "⊤"
-        return " ⊓ ".join(parts)
-
-    def __repr__(self) -> str:
-        return f"ELConcept({str(self)})"
-
-
-def existential_key(existential: Tuple[str, ELConcept]) -> Tuple[str, str]:
-    """
-    Sort key for (role, filler) pairs: role, then the filler's canonical string.
-
-    Sets of strings iterate in an order that changes per process (hash
-    randomisation), and so do frozensets of existentials.  Every loop whose
-    order decides which queries are asked iterates ``sorted(...)`` with this
-    key (and ``sorted(signature)`` for concept names), so a run's queries,
-    query counts and result are the same in every process.
-    """
-    return existential[0], str(existential[1])
-
-
-def subsumed_without_axioms(c: ELConcept, d: ELConcept) -> bool:
-    """c ⊑ d with no axioms at all (structural subsumption): every atom of d is in c,
-    and every ∃r.F of d has an ∃r.F' in c with F' ⊑ F.  Then c ⊑ d holds in every
-    ontology, so O ⊨ X ⊑ c implies O ⊨ X ⊑ d."""
-    return d.atoms <= c.atoms and all(
-        any(r == s and subsumed_without_axioms(f2, f) for s, f2 in c.existentials)
-        for r, f in d.existentials)
-
-
-@dataclass(frozen=True)
-class GCI:
-    """
-    A General Concept Inclusion  lhs ⊑ rhs.
-    Both lhs and rhs are ELConcepts.
-    """
-    lhs: ELConcept
-    rhs: ELConcept
-
-    def __str__(self) -> str:
-        return f"{self.lhs} ⊑ {self.rhs}"
-
-    def __repr__(self) -> str:
-        return f"GCI({str(self)})"
-
-
-# ---------------------------------------------------------------------------
-# Oracle abstract base class
-# ---------------------------------------------------------------------------
-
-class OracleError(ValueError):
-    """
-    The oracle cannot give a usable answer: e.g. an LLM whose reply does not
-    parse, or which keeps naming counterexamples it then rejects.
-    ``learn_el_terminology`` stops on it with a warning and returns the H
-    learned so far, instead of losing it to an exception.
-    """
-
-
-class Oracle(ABC):
-    """
-    Abstract base class defining the interface that any oracle must implement.
-    In the learning framework, the oracle represents the "teacher" that knows
-    the target terminology O.  The learner interacts with it through five
-    members:
-
-      1. signature        – Σ_O, the set of atomic concept names in O.
-      2. MQ(gci)          – membership query: does O entail this GCI?
-      3. EQ(H)            – equivalence query: given the current hypothesis
-                            H, return a GCI entailed by O but not by H,
-                            or None if H ≡ O.
-      4. make_H_MQ(H)     – return a callable that answers H-entailment queries.
-      5. on_H_add(gci)    – called after each GCI is added to H; use this to
-                            keep any external H-reasoner in sync with H.
-
-    Subclasses implement ``signature``, ``make_H_MQ`` and ``on_H_add`` directly,
-    and MQ/EQ through ``_MQ`` / ``_EQ``; the public ``MQ`` / ``EQ`` wrappers
-    count the calls and delegate.
-
-    Call counts are tracked automatically.  After learning, inspect
-    ``oracle.mq_count`` and ``oracle.eq_count``, and ``mq_by_step`` for the MQs
-    by the step of the algorithm that asked them (``STEPS``), or call
-    ``reset_counts()`` to zero them before a new run.
-    """
-
-    def __init__(self) -> None:
-        self.mq_count: int = 0
-        self.eq_count: int = 0
-        self.mq_by_step: Counter = Counter()
-
-    def reset_counts(self) -> None:
-        """Reset MQ and EQ call counters to zero."""
-        self.mq_count = 0
-        self.eq_count = 0
-        self.mq_by_step = Counter()
-
-    def count_mq(self) -> None:
-        """Count one MQ, towards the current step."""
-        self.mq_count += 1
-        # Set here too: subclasses that skip __init__ (tests) still count.
-        self.__dict__.setdefault("mq_by_step", Counter())[current_step()] += 1
-
-    @property
-    @abstractmethod
-    def signature(self) -> set[str]:
-        """
-        Σ_O – the set of atomic concept names in the target ontology O.
-        The learner is given this upfront as background knowledge.
-        """
-
-    def MQ(self, gci: GCI) -> bool:
-        """
-        Membership query: return True iff O entails the given GCI.
-
-        Increments ``mq_count`` and delegates to ``_MQ``.
-        """
-        self.count_mq()
-        return self._MQ(gci)
-
-    def EQ(self, hypothesis: set[GCI]) -> Optional[GCI]:
-        """
-        Equivalence query: given the current hypothesis H, return either:
-          - A *positive* counterexample: a GCI entailed by O but not by H, or
-          - None, meaning H ≡ O and learning is complete.
-
-        Increments ``eq_count`` and delegates to ``_EQ``.
-        """
-        self.eq_count += 1
-        return self._EQ(hypothesis)
-
-    @abstractmethod
-    def _MQ(self, gci: GCI) -> bool:
-        """Oracle-specific membership query implementation."""
-
-    @abstractmethod
-    def _EQ(self, hypothesis: set[GCI]) -> Optional[GCI]:
-        """Oracle-specific equivalence query implementation."""
-
-    @abstractmethod
-    def make_H_MQ(self, H: set[GCI]) -> Callable[[GCI], bool]:
-        """
-        Return a callable  H_MQ(gci) -> bool  that answers whether the current
-        hypothesis H entails gci.
-
-        A complete H-entailment check requires a DL reasoner (e.g. ELK via
-        HypothesisReasoner); the EL closure is not computable by structural
-        inspection alone.
-
-        H is passed by reference; keep the returned callable in sync with H
-        by implementing on_H_add to push each new GCI to the underlying reasoner.
-        """
-
-    @abstractmethod
-    def on_H_add(self, gci: GCI) -> None:
-        """
-        Called by learn_el_terminology immediately after a GCI is added to H.
-
-        Keep any external H-reasoner in sync so that make_H_MQ stays correct
-        as H grows.  If no external state needs updating, implement as a no-op.
-        """
 
 # ---------------------------------------------------------------------------
 # O-essential GCI computation helper functions
@@ -313,17 +89,21 @@ def saturate_concept_rhs(
     * a candidate is also answered False without an MQ when H entails that it is
       at least as specific as a rejected RHS (H ⊨ R′ ⊑ R): a no to ∃lays.(Egg ⊓
       Animal) then rules out every name H puts below Animal;
-    * the names are tried general first: ordered by how many other names H puts
-      above them (``_order``, computed once per top-level call), so that a no to
-      a general name rules out its subclasses before they are asked.
+    * at the root node (where conjunction is order-independent), the names are tried
+      general first: ordered by how many other names H puts above them, so that a no
+      to a general name rules out its subclasses before they are asked.  Inside ∃r
+      filler nodes, alphabetical order is kept (code review #4: filler saturation can
+      depend on name order when a role has multiple incomparable fillers), so
+      ``"hierarchy"`` always learns the same GCI as ``"paper"`` whenever H is sound.
     """
-    rejected: list[ELConcept] = [] if _rejected is None else _rejected
-    if H_MQ is not None and _order is None:
+    is_root = _rejected is None
+    rejected: list[ELConcept] = [] if is_root else _rejected
+    if is_root and H_MQ is not None and _order is None:
         def above(name: str) -> int:
             return sum(1 for other in signature if other != name and H_MQ(GCI(
                 ELConcept(atoms=frozenset({name})), ELConcept(atoms=frozenset({other})))))
         _order = sorted(signature, key=lambda n: (above(n), n))
-    names = _order if _order is not None else sorted(signature)
+    names = _order if (is_root and _order is not None) else sorted(signature)
 
     def holds(rhs: ELConcept) -> bool:
         """MQ lhs ⊑ rhs, or False without asking when rhs is at least as specific
@@ -364,7 +144,7 @@ def saturate_concept_rhs(
             )
             # Recursively saturate the filler concept; the rebuild function ensures that the MQ check is always against the full RHS with the updated filler.
             saturated_filler = saturate_concept_rhs(filler, signature, MQ, lhs, filler_rebuild,
-                                                    rejected, H_MQ, _order)
+                                                    rejected, H_MQ)
             new_existentials.add((role, saturated_filler))
 
             if saturated_filler != filler:
@@ -440,26 +220,6 @@ def sibling_merge(concept: ELConcept, lhs: ELConcept, MQ: Callable) -> ELConcept
         current = new
     return current
 
-
-# A position in a concept tree: the (role, filler) steps from the root to a node,
-# () for the root.  Within a node the existentials are a set, so each step is
-# unique and a path names exactly one position, however the tree shares objects.
-TreePath = Tuple[Tuple[str, ELConcept], ...]
-
-
-def remove_subtree(root: ELConcept, path: TreePath, role: str, sub_to_remove: ELConcept) -> ELConcept:
-    """
-    *root* without the conjunct ∃role.sub_to_remove of the node at *path*.  Only
-    that position changes, also when an equal subtree occurs elsewhere in *root*.
-    """
-    if not path:
-        return ELConcept(root.atoms, root.existentials - {(role, sub_to_remove)})
-    step, rest = path[0], path[1:]
-    r, child = step
-    return ELConcept(
-        root.atoms,
-        (root.existentials - {step}) | {(r, remove_subtree(child, rest, role, sub_to_remove))},
-    )
 
 def decompose_rhs(lhs, concept, MQ, H_MQ):
     """
@@ -692,23 +452,9 @@ def compute_right_essential(lhs: ELConcept, rhs: ELConcept, hypothesis: set[GCI]
     add the links.
     """
 
-    # Collect all right-hand sides of H-axioms whose lhs == C'
-    rhs_parts_from_H = [
-        gci.rhs for gci in hypothesis
-        if gci.lhs == lhs
-    ]
-
-    # Conjoin them all with D' by merging atoms and existentials
-    combined_atoms = set(rhs.atoms)
-    combined_existentials = set(rhs.existentials)
-    for part in rhs_parts_from_H:
-        combined_atoms |= part.atoms
-        combined_existentials |= part.existentials
-
-    rhs_refined = ELConcept(
-        atoms=frozenset(combined_atoms),
-        existentials=frozenset(combined_existentials),
-    )
+    # Collect all right-hand sides of H-axioms whose lhs == C' and conjoin with D'
+    rhs_parts_from_H = [ gci.rhs for gci in hypothesis if gci.lhs == lhs ]
+    rhs_refined = conjoin([rhs, *rhs_parts_from_H])
 
     # 1) Concept Saturation
     saturate, merge = _in_step("saturation", MQ), _in_step("sibling merge", MQ)
@@ -850,18 +596,7 @@ def normalise_counterexample(
     The caller decides what to do (learn_el_terminology skips the counterexample).
     """
     # Already normalised?
-    lhs_atomic = (
-        len(counterexample.lhs.atoms) == 1
-        and not counterexample.lhs.existentials
-        and next(iter(counterexample.lhs.atoms)) in signature
-    )
-    rhs_atomic = (
-        len(counterexample.rhs.atoms) == 1
-        and not counterexample.rhs.existentials
-        and next(iter(counterexample.rhs.atoms)) in signature
-    )
-
-    if lhs_atomic or rhs_atomic:
+    if counterexample.lhs.is_atomic_in(signature) or counterexample.rhs.is_atomic_in(signature):
         return counterexample
 
     # Search all of Σ_O for an atomic rhs that gives a positive counterexample
@@ -906,12 +641,130 @@ def normalise_counterexample(
 
 
 # ---------------------------------------------------------------------------
+# Round events and counterexample acquisition helpers
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class RoundEvent:
+    """Snapshot emitted to ``on_round`` after each learning round or terminal event."""
+    eq: int
+    event: str
+    H: frozenset[GCI]
+    mq_count: int
+    eq_count: int
+    counterexample: Optional[GCI] = None
+    added: Optional[GCI] = None
+    links: Tuple[GCI, ...] = ()
+    reason: Optional[str] = None
+
+
+@dataclass
+class _LoopState:
+    """Mutable admin state tracked across rounds of ``_learn``."""
+    iteration: int = 0
+    failed_eqs: int = 0
+    pending: Optional[GCI] = None
+    unproductive_counterexample: Optional[GCI] = None
+
+
+@dataclass(frozen=True)
+class _EQResult:
+    """Outcome of one EQ attempt."""
+    status: str                           # "counterexample" | "complete" | "failed_eq"
+    counterexample: Optional[GCI] = None
+    error: Optional[OracleError] = None
+
+
+def _ask_eq(oracle: Oracle, H: set[GCI], eq_num: int) -> _EQResult:
+    """Ask the oracle for EQ #*eq_num*."""
+    try:
+        with step("EQ"):   # the EQ's own MQs: counterexample checks
+            counterexample = oracle.EQ(H)
+    except OracleError as exc:
+        return _EQResult("failed_eq", error=exc)
+
+    if counterexample is None:
+        return _EQResult("complete")
+    logger.info("Iteration %d | Counterexample: %s", eq_num, counterexample)
+    return _EQResult("counterexample", counterexample=counterexample)
+
+
+def _obtain_counterexample(
+    oracle: Oracle,
+    H: set[GCI],
+    H_MQ: Callable[[GCI], bool],
+    state: _LoopState,
+    max_iterations: int,
+    max_failed_eqs: int,
+    emit: Callable[..., None],
+) -> Optional[GCI]:
+    """Obtain the next positive counterexample C ⊑ D not entailed by H, or None to stop.
+
+    Encapsulates round-level operational admin outside Algorithm 1 proper:
+    reused counterexamples and the ``max_iterations`` / ``max_failed_eqs`` guards.
+    """
+    while True:
+        skip_if_entailed = state.pending is not None
+        if state.pending is not None:
+            counterexample, state.pending = state.pending, None
+            logger.info("Iteration %d, reused | Counterexample: %s (H still misses it)",
+                        state.iteration, counterexample)
+        else:
+            if state.iteration >= max_iterations:
+                logger.warning(
+                    "Reached max_iterations=%d without convergence. "
+                    "H may not yet be equivalent to O.",
+                    max_iterations,
+                )
+                emit("max_iterations")
+                return None
+            res = _ask_eq(oracle, H, state.iteration + 1)
+            if res.status == "complete":
+                logger.info("Oracle confirmed H ≡ O after %d iteration(s).", state.iteration)
+                emit("complete")
+                return None
+            state.iteration += 1
+            if res.status == "failed_eq":
+                state.failed_eqs += 1
+                if state.failed_eqs > max_failed_eqs:
+                    assert res.error is not None
+                    raise res.error
+                logger.warning("EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a "
+                               "row, asking again.", state.iteration, res.error, state.failed_eqs, max_failed_eqs)
+                emit("failed_eq", reason=str(res.error))
+                continue
+            state.failed_eqs = 0
+            assert res.counterexample is not None
+            counterexample = res.counterexample
+
+        if skip_if_entailed and H_MQ(counterexample):
+            logger.info("Counterexample %s already follows from H; skipped.", counterexample)
+            continue
+
+        if H_MQ(counterexample):
+            logger.warning(
+                "Counterexample %s is already entailed by H; it cannot refine H. "
+                "Stopping after %d iteration(s); H may not be equivalent to O.",
+                counterexample, state.iteration - 1,
+            )
+            return None
+
+        return counterexample
+
+
+# ---------------------------------------------------------------------------
 # Algorithm 1 – main learning procedure
 # ---------------------------------------------------------------------------
 
-def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputation: bool = True,
-                         max_failed_eqs: int = 0, reuse_counterexamples: bool = False,
-                         saturation: str = "paper") -> set[GCI]:
+def learn_el_terminology(
+    oracle: Oracle,
+    max_iterations: int = 1000,
+    precomputation: bool = True,
+    max_failed_eqs: int = 0,
+    reuse_counterexamples: bool = False,
+    saturation: str = "paper",
+    on_round: Optional[Callable[[RoundEvent], None]] = None,
+) -> set[GCI]:
     """
     Algorithm 1: Learn an EL terminology from an equivalence oracle.
 
@@ -963,35 +816,60 @@ def learn_el_terminology(oracle: Oracle, max_iterations: int = 1000, precomputat
     a name A′ of the root's label, A ⊑ A′ is added to H too if H lacks it (O ⊨
     it is already confirmed; Phase 1 would have added it).  (2) After a round
     that extended H, the same counterexample is processed again, without an EQ,
-    as long as H does not entail it.  It is still a positive counterexample: O ⊨ it (the
-    teacher said so) and H ⊭ it (checked).  A round often learns a smaller
-    inclusion than the one sent (a zoom in Lemma 6, a decomposition in Lemma
-    5), so the counterexample can hold more for H to learn.  Reused rounds
-    don't count towards ``max_iterations``, which counts EQs.  A reused round
-    that adds nothing (an inconsistent oracle) ends the reuse, and the next
-    round asks an EQ.  Each reused round adds a new GCI to H, so the reuse ends.
+    as long as H does not entail it.  Reused rounds don't count towards
+    ``max_iterations`` (which counts EQs); an unproductive reused round ends
+    reuse and asks an EQ next.
 
     ``saturation`` (not in the paper): ``"paper"`` (default) tries every name at
-    every node in alphabetical order; ``"hierarchy"`` tries names general first by
-    H's subclass hierarchy and skips a candidate H shows to be at least as specific
-    as a rejected one (``saturate_concept_rhs``).  Same result with a sound H, fewer
-    MQs.  Added 2026-11-23: saturation is ~3/4 of a run's model calls, ~7 in 8 of
-    its fresh answers a no.
+    every node in alphabetical order; ``"hierarchy"`` orders root names general
+    first by H's subclass hierarchy and skips candidates H shows to be at least
+    as specific as a rejected one (``saturate_concept_rhs``).
     """
+    # Start from scratch (Oracle.start_run).  Duck-typed oracles without it (tests) have
+    # no state to forget.
+    start_run = getattr(oracle, "start_run", None)
+    if start_run is not None:
+        start_run()
     H: set[GCI] = set()
     try:
-        _learn(oracle, H, max_iterations, precomputation, max_failed_eqs, reuse_counterexamples, saturation)
+        _learn(
+            oracle,
+            H,
+            max_iterations,
+            precomputation,
+            max_failed_eqs,
+            reuse_counterexamples,
+            saturation,
+            on_round,
+        )
     except OracleError as exc:
         logger.warning(
             "Stopping: the oracle could not give a usable answer (%s). "
             "Returning the %d GCI(s) learned so far; H may not be equivalent to O.",
             exc, len(H),
         )
+        if on_round is not None:
+            on_round(RoundEvent(
+                eq=oracle.eq_count,
+                event="stopped",
+                H=frozenset(H),
+                mq_count=oracle.mq_count,
+                eq_count=oracle.eq_count,
+                reason=str(exc),
+            ))
     return _minimise(H)
 
 
-def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: bool = True,
-           max_failed_eqs: int = 0, reuse_counterexamples: bool = False, saturation: str = "paper") -> None:
+def _learn(
+    oracle: Oracle,
+    H: set[GCI],
+    max_iterations: int,
+    precomputation: bool = True,
+    max_failed_eqs: int = 0,
+    reuse_counterexamples: bool = False,
+    saturation: str = "paper",
+    on_round: Optional[Callable[[RoundEvent], None]] = None,
+) -> None:
     """Phase 1 and the refinement loop of ``learn_el_terminology``, adding to *H*
     in place, so that what was learned survives an ``OracleError``."""
 
@@ -1029,60 +907,35 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
     # Lines 2–11: Main refinement loop
     # ------------------------------------------------------------------
     logger.info("=== Phase 2: Iterative refinement ===")
-    # The last counterexample whose O-essential H already entailed (see the
-    # progress guard below); None after a round that extended H.
-    unproductive_counterexample: Optional[GCI] = None
-    failed_eqs = 0   # EQs in a row that raised OracleError
-    # With reuse_counterexamples: the last counterexample, while H still misses it
-    # after a round that extended H; the next round processes it without an EQ.
-    pending: Optional[GCI] = None
-    iteration = 0    # EQs asked so far; reused rounds don't count
+    state = _LoopState()
+
+    def _emit(
+        event: str,
+        cex: Optional[GCI] = None,
+        added: Optional[GCI] = None,
+        reason: Optional[str] = None,
+        links: Sequence[GCI] = (),
+    ) -> None:
+        if on_round is None:
+            return
+        on_round(RoundEvent(
+            eq=state.iteration,
+            event=event,
+            H=frozenset(H),
+            mq_count=oracle.mq_count,
+            eq_count=oracle.eq_count,
+            counterexample=cex,
+            added=added,
+            links=tuple(links),
+            reason=reason,
+        ))
+
     while True:
-
-        if pending is not None:
-            counterexample, pending = pending, None
-            logger.info("Iteration %d, reused | Counterexample: %s (H still misses it)",
-                        iteration, counterexample)
-        else:
-            if iteration >= max_iterations:
-                logger.warning(
-                    "Reached max_iterations=%d without convergence. "
-                    "H may not yet be equivalent to O.",
-                    max_iterations,
-                )
-                break
-            # Line 3: Ask the oracle for a positive counterexample
-            try:
-                with step("EQ"):   # the EQ's own MQs: the check, PAC sampling
-                    counterexample = oracle.EQ(H)
-            except OracleError as exc:
-                failed_eqs += 1
-                iteration += 1
-                if failed_eqs > max_failed_eqs:
-                    raise
-                logger.warning("EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a "
-                               "row, asking again.", iteration, exc, failed_eqs, max_failed_eqs)
-                continue
-            failed_eqs = 0
-
-            if counterexample is None:
-                # oracle says H ≡ O  →  we are done
-                logger.info("Oracle confirmed H ≡ O after %d iteration(s).", iteration)
-                break
-            iteration += 1
-
-            logger.info("Iteration %d | Counterexample: %s", iteration, counterexample)
-
-        # A positive counterexample must not follow from H.  An oracle that is
-        # not a reasoner (e.g. an LLM) can return one that does; the rest of the
-        # iteration would then add nothing, and a deterministic oracle would
-        # return the same counterexample again until max_iterations.
-        if H_MQ(counterexample):
-            logger.warning(
-                "Counterexample %s is already entailed by H; it cannot refine H. "
-                "Stopping after %d iteration(s); H may not be equivalent to O.",
-                counterexample, iteration - 1,
-            )
+        # Line 3: Ask the oracle for a positive counterexample C ⊑ D
+        counterexample = _obtain_counterexample(
+            oracle, H, H_MQ, state, max_iterations, max_failed_eqs, _emit,
+        )
+        if counterexample is None:
             break
 
         # Line 4: Normalise so that C' or D' is in Σ_O ∩ N_C
@@ -1098,12 +951,12 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
         # The counterexample is skipped, as in the progress guard below, and the
         # same counterexample coming back with H unchanged stops learning.
         if normalised is None:
-            if counterexample == unproductive_counterexample:
+            if counterexample == state.unproductive_counterexample:
                 logger.warning(
                     "Counterexample %s again cannot be normalised: the oracle's answers "
                     "are inconsistent (see the previous warning), so no progress is "
                     "possible. Stopping after %d iteration(s); H may not be equivalent to O.",
-                    counterexample, iteration,
+                    counterexample, state.iteration,
                 )
                 break
             logger.warning(
@@ -1113,7 +966,7 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
                 "oracle's answers contradict each other, as an LLM's can. Skipped.",
                 counterexample,
             )
-            unproductive_counterexample = counterexample
+            state.unproductive_counterexample = counterexample
             continue
         logger.info("  Normalised:  %s", normalised)
 
@@ -1124,16 +977,8 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
         links: Optional[list[GCI]] = [] if reuse_counterexamples else None
 
         # Determine whether C' or D' is atomic (∈ Σ_O ∩ N_C)
-        C_prime_is_atomic = (
-            len(C_prime.atoms) == 1
-            and not C_prime.existentials
-            and next(iter(C_prime.atoms)) in oracle.signature
-        )
-        D_prime_is_atomic = (
-            len(D_prime.atoms) == 1
-            and not D_prime.existentials
-            and next(iter(D_prime.atoms)) in oracle.signature
-        )
+        C_prime_is_atomic = C_prime.is_atomic_in(oracle.signature)
+        D_prime_is_atomic = D_prime.is_atomic_in(oracle.signature)
 
         if not C_prime_is_atomic and not D_prime_is_atomic:
             # normalise_counterexample returns None rather than such a GCI, so this
@@ -1144,14 +989,12 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
             )
 
         if C_prime_is_atomic:
-
             # Lines 5–6: C' ∈ Σ_O ∩ N_C  →  compute a RIGHT O-essential
             #
             # We conjoin D' with all rhs-parts of current H-axioms whose lhs = C'.
             # Rationale: H already says "C' ⊑ F'" for some F's, but that is not
             # enough to derive the counterexample.  We need to add a *stronger*
             # right-hand side.
-
             logger.info("  C' is atomic → computing RIGHT O-essential")
             alpha = compute_right_essential(
                 lhs=C_prime,
@@ -1197,55 +1040,34 @@ def _learn(oracle: Oracle, H: set[GCI], max_iterations: int, precomputation: boo
                 new_links.append(link)
 
         if H_MQ(alpha) and not new_links:
-            if counterexample == unproductive_counterexample:
+            if counterexample == state.unproductive_counterexample:
                 logger.warning(
                     "Counterexample %s again yields O-essential %s, already entailed "
                     "by H; no progress is possible. Stopping after %d iteration(s); "
                     "H may not be equivalent to O.",
-                    counterexample, alpha, iteration,
+                    counterexample, alpha, state.iteration,
                 )
                 break
             logger.warning(
                 "O-essential %s (from counterexample %s) is already entailed by H; skipped.",
                 alpha, counterexample,
             )
-            unproductive_counterexample = counterexample
+            state.unproductive_counterexample = counterexample
             continue
-        unproductive_counterexample = None
+        state.unproductive_counterexample = None
 
-        # Line 10: Add the essential GCI to H
-        if not H_MQ(alpha):
+        # Line 10: Add the essential GCI to H (H may already entail it when only new
+        # links made this round productive; then only the links were added).
+        alpha_added = not H_MQ(alpha)
+        if alpha_added:
             logger.info("  Adding to H: %s", alpha)
             H.add(alpha)
             oracle.on_H_add(alpha)
         logger.info("  |H| = %d", len(H))
+        _emit("learned", cex=counterexample, added=alpha if alpha_added else None, links=new_links)
 
         # Not in the paper: the counterexample may hold more than α (e.g. α came
         # from a zoom into a subtree).  While H misses it, it is still a positive
         # counterexample, so the next round takes it again instead of an EQ.
         if reuse_counterexamples and not H_MQ(counterexample):
-            pending = counterexample
-
-
-def _minimise(H: set[GCI]) -> set[GCI]:
-    """
-    Line 12 of Algorithm 1: H without its structurally redundant GCIs.
-
-    Remove any GCI whose RHS is structurally subsumed by another GCI in H
-    with the same LHS.  A GCI  A ⊑ B  is redundant when H also contains
-    A ⊑ B ⊓ C ⊓ ...  because the stronger GCI entails the weaker one by
-    conjunction elimination.  This prunes GCIs accumulated across iterations
-    (e.g. atomic subsumptions from phase 1 that become absorbed by richer
-    GCIs added during refinement).
-    """
-    def _subsumed(g: GCI) -> bool:
-        for other in H:
-            if other == g:
-                continue
-            if (other.lhs == g.lhs
-                    and g.rhs.atoms <= other.rhs.atoms
-                    and g.rhs.existentials <= other.rhs.existentials):
-                return True
-        return False
-
-    return {g for g in H if not _subsumed(g)}
+            state.pending = counterexample

@@ -5,28 +5,29 @@ import os
 
 from py4j.java_gateway import JavaGateway, GatewayParameters
 
-from learner.el_algorithm import Oracle, ELConcept, GCI
+from learner.el_types import ELConcept, GCI
+from learner.oracles.base import Oracle
 from typing import Optional
 
-from utils.java_utils import (OntologyInfo, encode, find_elk_jar, find_java, find_log4j_jars,
-                              find_owlapi_jar, find_py4j_jar, load_ontology, start_gateway)
-from learner.evaluation import all_statements
-from learner.hypothesis_reasoner import HypothesisReasoner
+from utils.java_utils import (OntologyInfo, build_classpath, encode, find_java,
+                              load_ontology, start_gateway)
+from utils.evaluation import all_statements
+from utils.hypothesis_reasoner import HypothesisReasoner
 from utils.owl_parser import extract_ontology
 
 logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# OWL API + ELK/HermiT reasoner bridge via py4j
+# OWL API + ELK reasoner bridge via py4j
 # ---------------------------------------------------------------------------
 
 class ReasonerOracle(Oracle):
     """
-    An Oracle backed by the OWL API and a configurable DL reasoner via a py4j gateway.
+    An Oracle backed by the OWL API and the ELK DL reasoner via a py4j gateway.
 
     The gateway is a small Java process (OWLGateway.java) that wraps
-    OWL API + the chosen reasoner and exposes these methods over py4j:
+    OWL API + ELK and exposes these methods over py4j:
       - load_file(path)            — load the target ontology file
       - add_gci(lhs_str, rhs_str)  — load an axiom
       - entails(lhs_str, rhs_str)  — subsumption query
@@ -43,14 +44,8 @@ class ReasonerOracle(Oracle):
     path : str
         Path to the OWL/Turtle ontology file.
     gateway_jar_dir : str, optional
-        Directory containing OWLGateway.class.  Defaults to the project's
-        ``java/`` directory, where OWLGateway.java is compiled.
-    reasoner : str, optional
-        Which DL reasoner to use: ``"elk"`` (default) or ``"hermit"``.
-        ELK is an OWL 2 EL reasoner; it is fast and complete for the EL
-        profile the learner targets.  HermiT is a full OWL 2 DL reasoner.
-        When using ELK the ``elk-owlapi-standalone-*.jar`` must be on the
-        classpath (place it in the java/ directory or set ELK_JAR).
+        Directory containing OWLGateway.class and ``elk-owlapi-standalone-*.jar``
+        (or set ``ELK_JAR``).  Defaults to the project's ``java/`` directory.
     seed : int | None, optional
         Seed for the random choices of the oracle skills (default 0), so a run
         is reproducible.  ``None`` draws a fresh seed each time.
@@ -61,7 +56,6 @@ class ReasonerOracle(Oracle):
         path: str,
         gateway_jar_dir: str | None = None,
         oracle_skills: dict[str, float] | None = None,
-        reasoner: str = "elk",
         seed: int | None = 0,
     ):
         super().__init__()
@@ -73,27 +67,18 @@ class ReasonerOracle(Oracle):
         # first unentailed axiom of O is the base counterexample.
         self._O_sorted: list[GCI] = sorted(self._O, key=str)
         self._rng = random.Random(seed)
-        self._reasoner_type = reasoner.lower()
 
         # Default gateway_jar_dir: same directory as this source file,
         # which is where OWLGateway.class should be compiled.
         if gateway_jar_dir is None:
-            gateway_jar_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../java")
+            gateway_jar_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../java")
         logger.info("Using gateway_jar_dir: %s", gateway_jar_dir)
 
-        owlapi_jar = find_owlapi_jar()
-        py4j_jar   = find_py4j_jar()
-
-        jars = [gateway_jar_dir, owlapi_jar, py4j_jar]
-        if self._reasoner_type == "elk":
-            jars.append(find_elk_jar(gateway_jar_dir))
-            jars.extend(find_log4j_jars())
-
-        classpath = os.pathsep.join(jars)
+        classpath = build_classpath(gateway_jar_dir)
         logger.debug("Java classpath: %s", classpath)
-        logger.info("Starting OWLGateway Java process (reasoner=%s)...", self._reasoner_type)
+        logger.info("Starting OWLGateway Java process (ELK)...")
         self._java_proc = subprocess.Popen(
-            [find_java(), "-cp", classpath, "OWLGateway", "0", self._reasoner_type],
+            [find_java(), "-cp", classpath, "OWLGateway", "0"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
         # From here on a Java process runs: if the rest fails, stop what was started.
@@ -112,7 +97,7 @@ class ReasonerOracle(Oracle):
             self._sig = set(self.info.classes)
 
             # Start a second gateway for H-entailment
-            self._h_reasoner = HypothesisReasoner(classpath, self._reasoner_type)
+            self._h_reasoner = HypothesisReasoner(classpath)
         except BaseException:
             self.close()
             raise
@@ -172,6 +157,16 @@ class ReasonerOracle(Oracle):
     def on_H_add(self, gci: GCI) -> None:
         """Keep the H-reasoner in sync when a GCI is added to H."""
         self._h_reasoner.add(gci)
+
+    def on_H_replace(self, H: set[GCI]) -> None:
+        """The repair step changed H (learner.repair): the H-reasoner holds *H* again."""
+        self._h_reasoner.reset(H)
+
+    def start_run(self) -> None:
+        """A new run starts with H empty: so does the H-reasoner (Oracle.start_run).
+        The MQ cache is kept (O does not change)."""
+        super().start_run()
+        self._h_reasoner.reset(set())
 
     def _MQ(self, gci: GCI) -> bool:
         """Membership query via the configured reasoner: O |= lhs ⊑ rhs?"""
@@ -289,7 +284,7 @@ class ReasonerOracle(Oracle):
         entailed by H.  When the file has axioms the parsed GCIs leave out
         (``skipped_axioms``, e.g. generations.owl's nominal definitions), O
         entails more than those GCIs, so once H entails all of them the scan
-        continues over the paper's statements (``learner.evaluation.all_statements``)
+        continues over the paper's statements (``utils.evaluation.all_statements``)
         for one that O entails and H does not.  Then each enabled oracle skill is
         applied with its configured probability, potentially producing a
         structurally different GCI that is still valid (O-entailed, H-not-entailed).
