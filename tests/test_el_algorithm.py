@@ -20,9 +20,9 @@ Test catalogue
 36  learn_el_terminology    — soundness: every GCI in H is entailed by O
 37  learn_el_terminology    — equivalence: EQ returns None after learning
 38  learn_el_terminology    — Phase 1 adds each atomic subsumption to the H-reasoner
-39  learn_el_terminology    — progress guard: stops on a counterexample H already entails
-40  learn_el_terminology    — progress guard: skips an H-entailed essential; stops only on a repeat
-42  learn_el_terminology    — a counterexample that cannot be normalised is skipped; stops only on a repeat
+39  learn_el_terminology    — progress guard: stops on a counterexample H already entails (final event: stopped)
+40  learn_el_terminology    — progress guard: skips an H-entailed essential; stops only on a repeat (final event: stopped)
+42  learn_el_terminology    — a counterexample that cannot be normalised is skipped; stops only on a repeat (final event: stopped)
 43  learn_el_terminology    — an OracleError (EQ or MQ) stops learning and returns the H learned so far
 46  learn_el_terminology    — precomputation=False skips Phase 1: no MQ before the first EQ, H starts empty
 47  learn_el_terminology    — max_failed_eqs: an EQ's OracleError is tolerated that many times in a row
@@ -169,10 +169,12 @@ def test_39_progress_guard_stops_on_h_entailed_counterexample(caplog):
 
     oracle = MockOracle()
     with caplog.at_level("WARNING", logger="learner.el_algorithm"):
-        H = learn_el_terminology(oracle, max_iterations=1000)
+        events = []
+        H = learn_el_terminology(oracle, max_iterations=1000, on_round=events.append)
     assert oracle.eq_count == 1
     assert H == {GCI(A, B)}
     assert "already entailed by H" in caplog.text
+    assert (events[-1].event, events[-1].reason) == ("stopped", "counterexample already entailed by H, and no repair changed H")
 
 
 @pytest.mark.parametrize("repeat, expected_eqs", [(True, 2), (False, 4)])
@@ -207,11 +209,14 @@ def test_40_progress_guard_skips_unproductive_essential(monkeypatch, caplog, rep
 
     oracle = MockOracle()
     with caplog.at_level("WARNING", logger="learner.el_algorithm"):
-        H = el.learn_el_terminology(oracle, max_iterations=1000)
+        events = []
+        H = el.learn_el_terminology(oracle, max_iterations=1000, on_round=events.append)
     assert H == {GCI(A, B)}
     assert oracle.eq_count == expected_eqs
     assert "skipped" in caplog.text
     assert ("no progress is possible" in caplog.text) is repeat
+    assert (events[-1].event, events[-1].reason) == (
+        ("stopped", "counterexample again yields an O-essential H already entails") if repeat else ("complete", None))
 
 
 @pytest.mark.parametrize("repeat, expected_eqs", [(True, 2), (False, 3)])
@@ -240,11 +245,14 @@ def test_42_unnormalisable_counterexample_skipped(caplog, repeat, expected_eqs):
 
     oracle = MockOracle()
     with caplog.at_level("WARNING", logger="learner.el_algorithm"):
-        H = learn_el_terminology(oracle, max_iterations=1000)
+        events = []
+        H = learn_el_terminology(oracle, max_iterations=1000, on_round=events.append)
     assert H == set()
     assert oracle.eq_count == expected_eqs
     assert "contradict each other" in caplog.text
     assert ("no progress is possible" in caplog.text) is repeat
+    assert (events[-1].event, events[-1].reason) == (
+        ("stopped", "counterexample again cannot be normalised (inconsistent answers)") if repeat else ("complete", None))
 
 
 @pytest.mark.parametrize("where", ["EQ", "MQ"])

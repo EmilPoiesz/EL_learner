@@ -225,7 +225,7 @@ class _LearningRun:
         self.failed_eqs = 0                                    # EQs in a row without a usable answer
         self.pending: Optional[GCI] = None                     # taken again next round, without an EQ
         self.unproductive_counterexample: Optional[GCI] = None  # for the progress guards
-        self.stopped = False                                   # set when a progress guard ends learning
+        self.stopped = False                                   # set when learning ends (_stop)
 
     def run(self) -> None:
         """Phase 1, then the main loop until the teacher has no counterexample left
@@ -300,17 +300,15 @@ class _LearningRun:
                             self.iteration, counterexample)
             else:
                 if self.iteration >= self.max_iterations:
-                    logger.warning(
-                        "Reached max_iterations=%d without convergence. "
-                        "H may not yet be equivalent to O.",
-                        self.max_iterations,
-                    )
-                    self._emit("max_iterations")
+                    self._stop("max_iterations", None, logging.WARNING,
+                               "Reached max_iterations=%d without convergence. "
+                               "H may not yet be equivalent to O.",
+                               self.max_iterations)
                     return None
                 res = self._ask_eq()
                 if res.status == "complete":
-                    logger.info("Oracle confirmed H ≡ O after %d iteration(s).", self.iteration)
-                    self._emit("complete")
+                    self._stop("complete", None, logging.INFO,
+                               "Oracle confirmed H ≡ O after %d iteration(s).", self.iteration)
                     return None
                 self.iteration += 1
                 if res.status == "failed_eq":
@@ -357,11 +355,11 @@ class _LearningRun:
                     logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
                                 self.iteration, counterexample)
                 else:
-                    logger.warning(
-                        "Counterexample %s is already entailed by H; it cannot refine H. "
-                        "Stopping after %d iteration(s); H may not be equivalent to O.",
-                        counterexample, self.iteration - 1,
-                    )
+                    self._stop("stopped", "counterexample already entailed by H, and no repair changed H",
+                               logging.WARNING,
+                               "Counterexample %s is already entailed by H; it cannot refine H. "
+                               "Stopping after %d iteration(s); H may not be equivalent to O.",
+                               counterexample, self.iteration - 1)
                     return None
 
             return counterexample
@@ -428,13 +426,12 @@ class _LearningRun:
         # same counterexample coming back with H unchanged stops learning.
         if normalised is None:
             if counterexample == self.unproductive_counterexample:
-                logger.warning(
-                    "Counterexample %s again cannot be normalised: the oracle's answers "
-                    "are inconsistent (see the previous warning), so no progress is "
-                    "possible. Stopping after %d iteration(s); H may not be equivalent to O.",
-                    counterexample, self.iteration,
-                )
-                self.stopped = True
+                self._stop("stopped", "counterexample again cannot be normalised (inconsistent answers)",
+                           logging.WARNING,
+                           "Counterexample %s again cannot be normalised: the oracle's answers "
+                           "are inconsistent (see the previous warning), so no progress is "
+                           "possible. Stopping after %d iteration(s); H may not be equivalent to O.",
+                           counterexample, self.iteration)
                 return None
             logger.warning(
                 "Counterexample %s cannot be normalised (Lemma 4): the oracle accepted it "
@@ -525,13 +522,12 @@ class _LearningRun:
 
         if self.H.entails(alpha) and not new_links:
             if counterexample == self.unproductive_counterexample:
-                logger.warning(
-                    "Counterexample %s again yields O-essential %s, already entailed "
-                    "by H; no progress is possible. Stopping after %d iteration(s); "
-                    "H may not be equivalent to O.",
-                    counterexample, alpha, self.iteration,
-                )
-                self.stopped = True
+                self._stop("stopped", "counterexample again yields an O-essential H already entails",
+                           logging.WARNING,
+                           "Counterexample %s again yields O-essential %s, already entailed "
+                           "by H; no progress is possible. Stopping after %d iteration(s); "
+                           "H may not be equivalent to O.",
+                           counterexample, alpha, self.iteration)
                 return
             logger.warning(
                 "O-essential %s (from counterexample %s) is already entailed by H; skipped.",
@@ -557,8 +553,16 @@ class _LearningRun:
             self.pending = counterexample
 
     # ------------------------------------------------------------------
-    # Events
+    # Events, and how learning ends
     # ------------------------------------------------------------------
+
+    def _stop(self, event: str, reason: Optional[str], level: int, msg: str, *args) -> None:
+        """End learning: log *msg* (at *level*, as from the caller's line), emit the run's
+        final *event* with *reason*, and stop the loop.  Every ending inside the run comes
+        here; an ``OracleError`` ends it in ``learn_el_terminology``."""
+        logger.log(level, msg, *args, stacklevel=2)
+        self._emit(event, reason=reason)
+        self.stopped = True
 
     def _emit(
         self,
