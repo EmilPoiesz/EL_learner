@@ -64,6 +64,15 @@ class RoundEvent:
     reason: Optional[str] = None
 
 
+@dataclass(frozen=True)
+class LearningResult:
+    """What ``learn_el_terminology`` returns: the learned terminology, and how the run
+    ended."""
+
+    H: set[GCI]          # the learned terminology, minimised (Line 12)
+    ended: RoundEvent    # the run's final event: how learning ended (event, reason), counts then
+
+
 def learn_el_terminology(
     oracle: Oracle,
     max_iterations: int = 1000,
@@ -73,7 +82,7 @@ def learn_el_terminology(
     saturation: str = "paper",
     repair: RepairSpec = False,
     on_round: Optional[Callable[[RoundEvent], None]] = None,
-) -> set[GCI]:
+) -> LearningResult:
     """
     Algorithm 1: Learn an EL terminology from an equivalence oracle.
 
@@ -91,8 +100,11 @@ def learn_el_terminology(
 
     Returns
     -------
-    H : set[GCI]
-        A terminology equivalent to O (O ≡ H).
+    LearningResult
+        ``H``: the learned terminology, minimised (equivalent to O with a sound and
+        complete oracle).  ``ended``: the run's final event, which says how learning
+        ended (``COMPLETE``, ``MAX_ITERATIONS`` or ``STOPPED`` with a reason) and
+        gives the counts then; ``on_round`` gets it too.
 
     Algorithm walkthrough
     ---------------------
@@ -115,7 +127,7 @@ def learn_el_terminology(
 
     An ``OracleError`` (the oracle has no usable answer, e.g. an LLM reply that
     does not parse) stops learning with a warning; the H learned so far is
-    returned, minimised as usual.  ``max_failed_eqs``: an EQ that raises it is
+    returned, minimised as usual, with a ``STOPPED`` final event.  ``max_failed_eqs``: an EQ that raises it is
     tolerated this many times in a row (the next iteration asks again, with H
     unchanged); each failed EQ counts towards ``max_iterations``.
 
@@ -143,34 +155,37 @@ def learn_el_terminology(
     if start_run is not None:
         start_run()
     H: set[GCI] = set()
+    run = _LearningRun(
+        oracle,
+        H,
+        max_iterations=max_iterations,
+        precomputation=precomputation,
+        max_failed_eqs=max_failed_eqs,
+        reuse_counterexamples=reuse_counterexamples,
+        saturation=saturation,
+        repairer=build_repairer(repair),
+        on_round=on_round,
+    )
     try:
-        _learn(
-            oracle,
-            H,
-            max_iterations,
-            precomputation,
-            max_failed_eqs,
-            reuse_counterexamples,
-            saturation,
-            repair,
-            on_round,
-        )
+        run.run()
     except OracleError as exc:
         logger.warning(
             "Stopping: the oracle could not give a usable answer (%s). "
             "Returning the %d GCI(s) learned so far; H may not be equivalent to O.",
             exc, len(H),
         )
+        run.ended = RoundEvent(
+            eq=oracle.eq_count,
+            event=EventKind.STOPPED,
+            H=frozenset(H),
+            mq_count=oracle.mq_count,
+            eq_count=oracle.eq_count,
+            reason=str(exc),
+        )
         if on_round is not None:
-            on_round(RoundEvent(
-                eq=oracle.eq_count,
-                event=EventKind.STOPPED,
-                H=frozenset(H),
-                mq_count=oracle.mq_count,
-                eq_count=oracle.eq_count,
-                reason=str(exc),
-            ))
-    return _minimise(H)
+            on_round(run.ended)
+    assert run.ended is not None          # every ending sets it: _stop, or the OracleError above
+    return LearningResult(H=_minimise(H), ended=run.ended)
 
 
 def _learn(
@@ -240,6 +255,7 @@ class _LearningRun:
         self.pending: Optional[GCI] = None                     # taken again next round, without an EQ
         self.unproductive_counterexample: Optional[GCI] = None  # for the progress guards
         self.stopped = False                                   # set when learning ends (_stop)
+        self.ended: Optional[RoundEvent] = None                # the final event (_stop)
 
     def run(self) -> None:
         """Phase 1, then the main loop until the teacher has no counterexample left
@@ -575,7 +591,9 @@ class _LearningRun:
         final *event* with *reason*, and stop the loop.  Every ending inside the run comes
         here; an ``OracleError`` ends it in ``learn_el_terminology``."""
         logger.log(level, msg, *args, stacklevel=2)
-        self._emit(event, reason=reason)
+        self.ended = self._event(event, reason=reason)
+        if self.on_round is not None:
+            self.on_round(self.ended)
         self.stopped = True
 
     def _emit(
@@ -586,9 +604,18 @@ class _LearningRun:
         reason: Optional[str] = None,
         links: Sequence[GCI] = (),
     ) -> None:
-        if self.on_round is None:
-            return
-        self.on_round(RoundEvent(
+        if self.on_round is not None:
+            self.on_round(self._event(event, cex, added, reason, links))
+
+    def _event(
+        self,
+        event: EventKind,
+        cex: Optional[GCI] = None,
+        added: Optional[GCI] = None,
+        reason: Optional[str] = None,
+        links: Sequence[GCI] = (),
+    ) -> RoundEvent:
+        return RoundEvent(
             eq=self.iteration,
             event=event,
             H=frozenset(self.H.axioms),
@@ -598,7 +625,7 @@ class _LearningRun:
             added=added,
             links=tuple(links),
             reason=reason,
-        ))
+        )
 
 
 class _EQStatus(StrEnum):

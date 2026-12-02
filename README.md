@@ -262,7 +262,7 @@ with ReasonerOracle(
         path="ontologies/medical.ttl",
         gateway_jar_dir="java"  # directory containing OWLGateway.class
 ) as oracle:
-    H = learn_el_terminology(oracle)
+    H = learn_el_terminology(oracle).H
 
 for gci in sorted(H, key=str):
     print(gci)
@@ -289,10 +289,10 @@ with LLMOracle(
         device="cpu",  # or "cuda" / "mps" (with backend="hf")
         verbose=False,
 ) as oracle:
-    H = learn_el_terminology(oracle)
+    H = learn_el_terminology(oracle).H
 ```
 
-`learn_el_terminology` returns a `set[GCI]` representing what the language model knows about the domain. Pass `roles={...}` when object properties are in scope.
+`learn_el_terminology` returns a `LearningResult`: its `H` is a `set[GCI]` representing what the language model knows about the domain, and its `ended` is the run's final event, which says how learning ended. Pass `roles={...}` when object properties are in scope.
 
 #### Manchester syntax
 

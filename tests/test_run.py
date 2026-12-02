@@ -22,11 +22,18 @@ import pytest
 import run
 from utils import reporting
 from learner.el_types import ELConcept, GCI
+from learner.el_algorithm import EventKind, LearningResult, RoundEvent
 from learner.oracles.base import Oracle
 
 from el_helpers import FunctionReasoner
 
 A, B, C = (ELConcept(frozenset({n})) for n in "ABC")
+
+
+def _result(H):
+    """What learn_el_terminology returns, for a learn replaced in a test: H, ended complete."""
+    return LearningResult(set(H), RoundEvent(eq=0, event=EventKind.COMPLETE, H=frozenset(H),
+                                             mq_count=0, eq_count=0))
 
 
 def test_1_learned_h_tags(monkeypatch, capsys):
@@ -36,7 +43,7 @@ def test_1_learned_h_tags(monkeypatch, capsys):
         run,
         "learn_el_terminology",
         lambda oracle, max_iterations, precomputation, max_failed_eqs, reuse_counterexamples,
-               saturation="paper", repair=False: H,
+               saturation="paper", repair=False: _result(H),
     )
     oracle = SimpleNamespace(
         mq_count=0, eq_count=0, axioms={axiom}, signature={"A", "B", "C"},
@@ -87,7 +94,7 @@ def test_3_query_report():
 
 
 def test_4_cut_off_count_reported(monkeypatch, capsys):
-    monkeypatch.setattr(run, "learn_el_terminology", lambda oracle, **kwargs: set())
+    monkeypatch.setattr(run, "learn_el_terminology", lambda oracle, **kwargs: _result(set()))
     llm = SimpleNamespace(
         mq_count=0, eq_count=0, axioms=set(), signature={"A"},
         h_reasoner=lambda gci: False, truncated=3,

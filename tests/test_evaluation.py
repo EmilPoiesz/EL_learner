@@ -88,7 +88,7 @@ def test_5_eq_covers_axioms_outside_el():
     from learner.el_algorithm import learn_el_terminology
     with _oracle("generations") as O:
         assert O.skipped_axioms
-        H = learn_el_terminology(O, max_iterations=200)
+        H = learn_el_terminology(O, max_iterations=200).H
         info = O.info
         h = O.h_reasoner
         score = score_ontology(O._MQ, h, info.classes, info.roles, info.top)

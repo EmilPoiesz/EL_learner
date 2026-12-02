@@ -101,7 +101,7 @@ def run_and_report(
     if events_jsonl is not None:
         learn_kwargs["on_round"] = make_events_writer(events_jsonl, start)
     try:
-        H = learn_el_terminology(
+        result = learn_el_terminology(
             oracle,
             max_iterations=max_iterations,
             precomputation=precomputation,
@@ -113,6 +113,7 @@ def run_and_report(
         )
     finally:
         logging.disable(logging.NOTSET)
+    H = result.H
 
     # Before scoring, which may ask the oracle again.
     elapsed = time.perf_counter() - start

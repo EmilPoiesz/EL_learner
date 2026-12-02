@@ -97,7 +97,7 @@ def learned_h(integration_oracle):
     """
     if integration_oracle is None:
         pytest.skip("Reasoner unavailable — integration test skipped")
-    return learn_el_terminology(integration_oracle, max_iterations=100)
+    return learn_el_terminology(integration_oracle, max_iterations=100).H
 
 
 # ===========================================================================
@@ -170,7 +170,9 @@ def test_39_progress_guard_stops_on_h_entailed_counterexample(caplog):
     oracle = MockOracle()
     with caplog.at_level("WARNING", logger="learner.el_algorithm"):
         events = []
-        H = learn_el_terminology(oracle, max_iterations=1000, on_round=events.append)
+        result = learn_el_terminology(oracle, max_iterations=1000, on_round=events.append)
+    H = result.H
+    assert result.ended is events[-1]
     assert oracle.eq_count == 1
     assert H == {GCI(A, B)}
     assert "already entailed by H" in caplog.text
@@ -210,7 +212,7 @@ def test_40_progress_guard_skips_unproductive_essential(monkeypatch, caplog, rep
     oracle = MockOracle()
     with caplog.at_level("WARNING", logger="learner.el_algorithm"):
         events = []
-        H = el.learn_el_terminology(oracle, max_iterations=1000, on_round=events.append)
+        H = el.learn_el_terminology(oracle, max_iterations=1000, on_round=events.append).H
     assert H == {GCI(A, B)}
     assert oracle.eq_count == expected_eqs
     assert "skipped" in caplog.text
@@ -246,7 +248,7 @@ def test_42_unnormalisable_counterexample_skipped(caplog, repeat, expected_eqs):
     oracle = MockOracle()
     with caplog.at_level("WARNING", logger="learner.el_algorithm"):
         events = []
-        H = learn_el_terminology(oracle, max_iterations=1000, on_round=events.append)
+        H = learn_el_terminology(oracle, max_iterations=1000, on_round=events.append).H
     assert H == set()
     assert oracle.eq_count == expected_eqs
     assert "contradict each other" in caplog.text
@@ -279,7 +281,9 @@ def test_43_oracle_error_returns_h_so_far(caplog, where):
         h_reasoner = MembershipReasoner()
 
     with caplog.at_level("WARNING", logger="learner.el_algorithm"):
-        H = learn_el_terminology(MockOracle(), max_iterations=1000)
+        result = learn_el_terminology(MockOracle(), max_iterations=1000)
+    H = result.H
+    assert result.ended.event == "stopped" and result.ended.reason
     assert H == {GCI(A, B)}
     assert "could not give a usable answer" in caplog.text
 
@@ -291,6 +295,7 @@ def test_46_precomputation_off_skips_phase1(precomputation, expected_mqs):
 
         def __init__(self):
             self.mq_count = 0
+            self.eq_count = 0
             self.hypotheses = []
 
         def MQ(self, gci):
@@ -318,6 +323,7 @@ def test_47_failed_eqs_tolerated(caplog, max_failed_eqs, expected_eqs, expected_
         signature = {"A", "B"}
 
         def __init__(self):
+            self.mq_count = 0
             self.eq_count = 0
 
         def MQ(self, gci):
@@ -334,7 +340,7 @@ def test_47_failed_eqs_tolerated(caplog, max_failed_eqs, expected_eqs, expected_
     oracle = MockOracle()
     with caplog.at_level("WARNING", logger="learner.el_algorithm"):
         H = learn_el_terminology(oracle, max_iterations=10, precomputation=False,
-                                 max_failed_eqs=max_failed_eqs)
+                                 max_failed_eqs=max_failed_eqs).H
     assert oracle.eq_count == expected_eqs
     assert H == expected_h
 
@@ -390,7 +396,7 @@ def test_50_reuse_counterexample_saves_an_eq(reuse, expected_eqs):
     # second round needs no EQ.  Both learn O.
     oracle = _FamilyOracle()
     H = learn_el_terminology(oracle, max_iterations=10, precomputation=False,
-                             reuse_counterexamples=reuse)
+                             reuse_counterexamples=reuse).H
     assert H == _FAMILY_O
     assert oracle.eq_count == expected_eqs
 
@@ -400,7 +406,7 @@ def test_51_reused_rounds_do_not_count_as_eqs():
     # counterexample when it is reused.
     oracle = _FamilyOracle()
     H = learn_el_terminology(oracle, max_iterations=1, precomputation=False,
-                             reuse_counterexamples=True)
+                             reuse_counterexamples=True).H
     assert H == _FAMILY_O
     assert oracle.eq_count == 1
 
@@ -415,7 +421,7 @@ def test_52_unproductive_reuse_falls_back_to_eq(monkeypatch, caplog):
     oracle = _FamilyOracle()
     with caplog.at_level("WARNING", logger="learner.el_algorithm"):
         H = el.learn_el_terminology(oracle, max_iterations=10, precomputation=False,
-                                    reuse_counterexamples=True)
+                                    reuse_counterexamples=True).H
     assert H == {_PARENT_RULE}
     assert oracle.eq_count == 2
     assert "no progress is possible" in caplog.text
@@ -439,7 +445,7 @@ def test_54_link_added_with_alpha(caplog, reuse, expected_eqs):
     oracle = _FamilyOracle(O=CAT_O, ce=CAT_CE, signature=CAT_SIG)
     with caplog.at_level("INFO", logger="learner.el_algorithm"):
         H = learn_el_terminology(oracle, max_iterations=10, precomputation=False,
-                                 reuse_counterexamples=reuse)
+                                 reuse_counterexamples=reuse).H
     assert all(entails(H, ax) for ax in CAT_O)
     assert oracle.eq_count == expected_eqs
     assert ("link from decomposition" in caplog.text) is reuse
@@ -525,7 +531,7 @@ def test_58_learning_with_repair_removes_the_wrong_belief(repair):
     lays = lambda f: ELConcept(existentials=frozenset({("lays", f)}))
     O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, lays(_EGG))}
     oracle = _BeliefOracle(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird", "Egg"})
-    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=repair)
+    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=repair).H
     assert all(entails(H, ax) for ax in O)
     wrong_kept = entails(H, GCI(_BIRD, _BACKBONE))
     assert wrong_kept is (not repair)
@@ -563,7 +569,7 @@ def test_60_failed_eq_repaired_is_no_failed_eq():
 
     O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, _EGG)}
     oracle = FailsOnce(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird", "Egg"})
-    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=True)
+    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=True).H
     assert oracle.rescued == 1
     assert GCI(_BIRD, _BACKBONE) in oracle.refuted
     assert all(entails(H, ax) for ax in O) and not entails(H, GCI(_BIRD, _BACKBONE))
@@ -643,7 +649,7 @@ def test_63_progress_guard_forgets_after_a_repair(monkeypatch):
     monkeypatch.setattr(el_algorithm, "compute_right_essential",
                         lambda **kw: GCI(A, kw["rhs"]) if kw["rhs"] != B_ else GCI(A, C_))
     oracle = Fake({GCI(A, B_), GCI(A, C_), GCI(A, E_)}, {GCI(A, D_)}, {"A", "B", "C", "D", "E"})
-    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=True)
+    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=True).H
     assert oracle.eq_count >= 5 and entails(H, GCI(A, E_))
     assert GCI(A, D_) in oracle.refuted
 
@@ -689,7 +695,7 @@ def test_66_repair_during_eq():
 
     O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, _EGG)}
     oracle = Proposes(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird", "Egg"})
-    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=True)
+    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=True).H
     assert all(entails(H, ax) for ax in O) and not entails(H, GCI(_BIRD, _BACKBONE))
     assert GCI(_BIRD, _BACKBONE) in oracle.refuted
     assert oracle.ended_early == 1
@@ -784,9 +790,9 @@ def test_73_second_run_on_the_same_oracle_starts_from_scratch():
     learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=True)
     assert GCI(_BIRD, _BACKBONE) in oracle.refuted and oracle.repair_log
 
-    H2 = learn_el_terminology(oracle, max_iterations=10, precomputation=False)
+    H2 = learn_el_terminology(oracle, max_iterations=10, precomputation=False).H
     fresh = _BeliefOracle(O, wrong, sig)
-    H_fresh = learn_el_terminology(fresh, max_iterations=10, precomputation=False)
+    H_fresh = learn_el_terminology(fresh, max_iterations=10, precomputation=False).H
     assert H2 == H_fresh and entails(H2, GCI(_BIRD, _BACKBONE))
     assert (oracle.mq_count, oracle.eq_count) == (fresh.mq_count, fresh.eq_count)
     assert oracle.refuted == [] and oracle.repair_log == []
@@ -812,7 +818,7 @@ def test_74_learned_event_reports_only_what_was_added(monkeypatch):
     events = []
     oracle = _FamilyOracle(O=CAT_O, ce=CAT_CE, signature=CAT_SIG)
     H = el.learn_el_terminology(oracle, max_iterations=10, precomputation=False,
-                                reuse_counterexamples=True, on_round=events.append)
+                                reuse_counterexamples=True, on_round=events.append).H
     assert all(entails(H, ax) for ax in CAT_O)
     rows = [format_round_event(ev) for ev in events]
     first = next(r for r in rows if r["event"] == "learned")
@@ -859,7 +865,7 @@ def test_76_custom_repairer_subclass_and_notes_reporting(capsys):
     O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, _lays("Egg"))}
     oracle = _BeliefOracle(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird", "Egg"})
     repairer = AnnotatedRepairer()
-    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=repairer)
+    H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=repairer).H
     assert all(entails(H, ax) for ax in O) and not entails(H, GCI(_BIRD, _BACKBONE))
     assert (GCI(_BIRD, _BACKBONE), True) in repairer.checked
     assert not oracle.repairing
