@@ -10,7 +10,7 @@ Tests for utils/experiment/config_schema.py and ``run.py --config``.
 7  the command line for the batch script: get KEY, and errors as exit status 1
 8  the oracle kinds' old names (taught, parametric) still work, as the new ones
 9  review fixes: a missing file and attempts 0 are config errors; --seed=N counts as picking
-   a seed; --no-eq-memory and --precompute undo the config's memory and skipped Phase 1
+   a seed; --no-eq-memory and --phase1 undo the config's memory and skipped Phase 1
 10 a list of MQ prompts: one run per prompt, so the CLI must be given one of them
 11 values that would crash a job after the model loads are config and command-line errors:
    max_new_tokens 0, ε 0, δ 0 or 1 (code review 2026-11-26, finding 14)
@@ -113,14 +113,14 @@ def test_3_required_and_valid(tmp_path):
 
 def test_4_to_argv():
     argv = config_schema.to_argv(STANDARD)
-    assert "--no-precompute" in argv and "--eq-memory" in argv
+    assert "--no-phase1" in argv and "--eq-memory" in argv
     for flag in ("--model", "--ontology", "--seed", "--cluster"):
         assert flag not in argv                     # job options, or several to pick from
     expected = {"--max-eqs": "50", "--max-failed-eqs": "5", "--oracle": "signature",
                 "--eq-temperature": "1.0", "--eq-attempts": "3"}
     flags = [a for a in argv if a.startswith("--")]
-    assert set(flags) == set(expected) | {"--no-precompute", "--eq-memory"}
-    rest = [a for a in argv if a not in ("--no-precompute", "--eq-memory")]
+    assert set(flags) == set(expected) | {"--no-phase1", "--eq-memory"}
+    rest = [a for a in argv if a not in ("--no-phase1", "--eq-memory")]
     assert dict(zip(rest[::2], rest[1::2])) == expected
     one = {**STANDARD, "ontologies": ["animals"], "seeds": [3],
            "learner": {"phase1": True}, "oracle": {"kind": "signature", "max_new_tokens": None}}
@@ -134,11 +134,11 @@ def test_5_cli_config_then_command_line(tmp_path):
     args = run.parse_args(parser, ["--config", path, "--ontology", "ontologies/university.owl",
                                     "--seed", "2", "--eq-attempts", "7"])
     assert (args.oracle, args.eq_temperature) == ("signature", 1.0)
-    assert args.no_precompute and args.eq_memory and args.max_failed_eqs == 5
+    assert args.no_phase1 and args.eq_memory and args.max_failed_eqs == 5
     assert args.eq_attempts == 7                     # the command line wins
     assert (args.ontology, args.seed) == ("ontologies/university.owl", 2)
     plain = run.parse_args(parser, ["--oracle", "signature"])
-    assert not plain.no_precompute and plain.eq_attempts == 3
+    assert not plain.no_phase1 and plain.eq_attempts == 3
 
 
 @pytest.mark.parametrize("argv, message", [
@@ -192,9 +192,12 @@ def test_9_review_fixes(tmp_path, capsys):
     assert (args.ontology, args.seed) == ("ontologies/animals.owl", 1)
 
     args = run.parse_args(parser, ["--config", path, "--ontology", "ontologies/animals.owl", "--seed", "0",
-                                    "--no-eq-memory", "--precompute"])
-    assert not args.eq_memory and not args.no_precompute
-    assert run.parse_args(parser, ["--eq-memory", "--no-precompute"]).no_precompute
+                                    "--no-eq-memory", "--phase1"])
+    assert not args.eq_memory and not args.no_phase1
+    assert run.parse_args(parser, ["--eq-memory", "--no-phase1"]).no_phase1
+    # The flags' old names (--no-precompute, --precompute) still work.
+    assert run.parse_args(parser, ["--no-precompute"]).no_phase1
+    assert not run.parse_args(parser, ["--no-precompute", "--precompute"]).no_phase1
 
 
 def test_10_legacy_paper_keys_ignored(tmp_path):

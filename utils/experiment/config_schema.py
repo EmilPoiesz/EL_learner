@@ -81,7 +81,7 @@ class Option:
     choices: tuple[Any, ...] = ()
     nullable: bool = False
     required: bool = False
-    invert: bool = False            # bool whose False sets the flag (phase1 -> --no-precompute)
+    invert: bool = False            # bool whose False sets the flag (phase1 -> --no-phase1)
     aliases: tuple[tuple[str, str], ...] = ()   # (old name, canonical choice)
     minimum: int = 0                # for int
     above: float = 0.0              # for float: >= above (or > above when open_range)
@@ -98,7 +98,7 @@ OPTIONS: tuple[Option, ...] = (
     Option("seeds", "seeds", "Random seeds (one run per seed).", flag="--seed", default=0),
     # --- Learner ---
     Option("learner.phase1", "bool", "Start with Phase 1 (MQ for every ordered pair of concept names).",
-           flag="--no-precompute", default=True, invert=True),
+           flag="--no-phase1", default=True, invert=True),
     Option("learner.max_eqs", "int", "Maximum equivalence queries per run.", flag="--max-eqs", nullable=True),
     Option("learner.max_failed_eqs", "int", "Consecutive failed EQs tolerated before stopping.",
            flag="--max-failed-eqs", default=0),

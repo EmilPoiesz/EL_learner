@@ -31,7 +31,7 @@ import sys
 import time
 from typing import TYPE_CHECKING, Callable
 
-from learner.el_algorithm import learn_el_terminology
+from learner.el_algorithm import LearnerSettings, learn_el_terminology
 from learner.el_types import GCI, role_names
 from learner.oracles.base import Oracle
 from learner.repair import RepairSpec
@@ -71,6 +71,7 @@ def _resolve_path(path: str) -> str:
 
 def run_and_report(
     oracle: Oracle,
+    settings: LearnerSettings = LearnerSettings(),
     *,
     verbose: bool = False,
     output: str | None = None,
@@ -78,12 +79,6 @@ def run_and_report(
     info: OntologyInfo | None = None,
     target_axioms: set[GCI] | None = None,
     skipped_axioms: list[str] | None = None,
-    max_eqs: int | None = None,
-    precomputation: bool = True,
-    max_failed_eqs: int = 0,
-    reuse_counterexamples: bool = False,
-    saturation: str = "paper",
-    repair: RepairSpec = False,
     result_json: str | None = None,
     events_jsonl: str | None = None,
     run_meta: dict | None = None,
@@ -93,7 +88,6 @@ def run_and_report(
 ) -> set[GCI]:
     """Run ``learn_el_terminology`` on *oracle*, score H, print the report,
     optionally save H, and write structured JSON output."""
-    max_iterations = 50 if max_eqs is None else max_eqs
     if not verbose:
         logging.disable(logging.INFO)
     start = time.perf_counter()
@@ -101,16 +95,7 @@ def run_and_report(
     if events_jsonl is not None:
         learn_kwargs["on_round"] = make_events_writer(events_jsonl, start)
     try:
-        result = learn_el_terminology(
-            oracle,
-            max_iterations=max_iterations,
-            precomputation=precomputation,
-            max_failed_eqs=max_failed_eqs,
-            reuse_counterexamples=reuse_counterexamples,
-            saturation=saturation,
-            repair=repair,
-            **learn_kwargs,
-        )
+        result = learn_el_terminology(oracle, settings, **learn_kwargs)
     finally:
         logging.disable(logging.NOTSET)
     H = result.H
@@ -215,6 +200,19 @@ def _handle_run_error(exc: Exception, result_json: str | None, run_meta: dict | 
     return False
 
 
+def learner_settings(args: argparse.Namespace, *, repair: RepairSpec = False) -> LearnerSettings:
+    """The learner's settings from the command line (``learner.*`` in a run configuration);
+    without ``--max-eqs``, ``LearnerSettings``'s budget."""
+    return LearnerSettings(
+        **({} if args.max_eqs is None else {"max_eqs": args.max_eqs}),
+        phase1=not args.no_phase1,
+        max_failed_eqs=args.max_failed_eqs,
+        reuse_counterexamples=args.reuse_counterexamples,
+        saturation=args.saturation,
+        repair=repair,
+    )
+
+
 def run_reasoner(args: argparse.Namespace, output: str | None, run_meta: dict) -> bool:
     """Run the EL learner backed by ELK (``ReasonerOracle``)."""
     from learner.oracles.reasoner_oracle import ReasonerOracle
@@ -244,14 +242,10 @@ def run_reasoner(args: argparse.Namespace, output: str | None, run_meta: dict) -
         ) as oracle:
             run_and_report(
                 oracle,
+                learner_settings(args),
                 verbose=args.verbose,
                 output=output,
                 info=oracle.info,
-                max_eqs=args.max_eqs,
-                precomputation=not args.no_precompute,
-                max_failed_eqs=args.max_failed_eqs,
-                reuse_counterexamples=args.reuse_counterexamples,
-                saturation=args.saturation,
                 result_json=args.result_json,
                 events_jsonl=args.events_jsonl,
                 run_meta=run_meta,
@@ -280,7 +274,6 @@ def run_llm(
     ontology_path = _resolve_path(args.ontology)
     java_dir = os.path.join(PROJECT_ROOT, "java")
     thinking = not args.no_thinking
-    precomputation = not args.no_precompute
 
     section(f"EL Learner — LLMOracle (signature)  ({args.model})")
     print(f"\n  Ontology : {args.ontology}")
@@ -294,7 +287,7 @@ def run_llm(
         f"  EQ       : the LLM, {query_settings.eq.describe(query_settings.seed)}"
         + (f", at most {args.max_eqs}" if args.max_eqs is not None else "")
     )
-    if not precomputation:
+    if args.no_phase1:
         print("  Phase 1  : skipped, H starts empty (no MQ per pair of concept names)")
     if args.max_failed_eqs:
         print(f"  Stopping : after {args.max_failed_eqs + 1} EQs in a row without a usable answer")
@@ -343,18 +336,13 @@ def run_llm(
                 print()
                 run_and_report(
                     oracle,
+                    learner_settings(args, repair=args.repair),
                     verbose=args.verbose,
                     output=output,
                     judge=judge,
                     info=info,
                     target_axioms=target_O,
                     skipped_axioms=skipped_axioms,
-                    max_eqs=args.max_eqs,
-                    precomputation=precomputation,
-                    max_failed_eqs=args.max_failed_eqs,
-                    reuse_counterexamples=args.reuse_counterexamples,
-                    saturation=args.saturation,
-                    repair=args.repair,
                     result_json=args.result_json,
                     events_jsonl=args.events_jsonl,
                     run_meta=run_meta,
@@ -470,11 +458,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Thinking on after all, when a config (or an earlier flag) turns it off.",
     )
     parser.add_argument(
-        "--no-precompute", action="store_true",
+        "--no-phase1", "--no-precompute", dest="no_phase1", action="store_true",
         help="Skip Phase 1 (the MQ for every ordered pair of concept names) so H starts empty.",
     )
     parser.add_argument(
-        "--precompute", dest="no_precompute", action="store_false",
+        "--phase1", "--precompute", dest="no_phase1", action="store_false",
         help="Run Phase 1 after all, when a config (or an earlier flag) skips it.",
     )
 

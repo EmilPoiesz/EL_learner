@@ -39,14 +39,14 @@ logger = logging.getLogger(__name__)
 
 class EventKind(StrEnum):
     """What a ``RoundEvent`` reports: a round's outcome, or how learning ended (a run's
-    last event is ``COMPLETE``, ``MAX_ITERATIONS`` or ``STOPPED``).  The values are what
+    last event is ``COMPLETE``, ``MAX_EQS`` or ``STOPPED``).  The values are what
     ``events.jsonl`` shows."""
 
     LEARNED = "learned"                 # a round added α (or decomposition links) to H
     REPAIRED = "repaired"               # the repair step changed H; the next round asks again
     FAILED_EQ = "failed_eq"             # an EQ gave no usable answer, tolerated (max_failed_eqs)
     COMPLETE = "complete"               # the EQ found H complete: learning ends
-    MAX_ITERATIONS = "max_iterations"   # the EQ budget is used up: learning ends
+    MAX_EQS = "max_eqs"                 # the EQ budget is used up: learning ends
     STOPPED = "stopped"                 # learning ended early, for the event's reason
 
 
@@ -73,14 +73,51 @@ class LearningResult:
     ended: RoundEvent    # the run's final event: how learning ended (event, reason), counts then
 
 
+@dataclass(frozen=True)
+class LearnerSettings:
+    """
+    How the learner runs: the run configuration's ``learner.*`` section
+    (``utils/experiment/config_schema.py``), as ``QuerySettings`` holds ``oracle.*``.
+
+    ``max_eqs``: the EQ budget.  Learning ends after this many EQs (a ``MAX_EQS`` final
+    event); reused rounds do not count.
+
+    ``phase1``: Phase 1 (Line 1), an MQ for every ordered pair of concept names, whose
+    answers yes go into H.  Off, H starts empty.
+
+    ``max_failed_eqs`` (not in the paper): an EQ that raises ``OracleError`` is
+    tolerated this many times in a row (the next round asks again, with H unchanged);
+    each failed EQ counts towards ``max_eqs``.
+
+    ``reuse_counterexamples`` (not in the paper) keeps what a counterexample taught.
+    (1) When decomposition on the right moves from the left side A to a name A′ of
+    the root's label, A ⊑ A′ is added to H too if H lacks it (O ⊨ it is already
+    confirmed; Phase 1 would have added it).  (2) After a round that extended H, the
+    same counterexample is processed again, without an EQ, as long as H does not
+    entail it.  Reused rounds don't count towards ``max_eqs``; an unproductive reused
+    round ends reuse and asks an EQ next.
+
+    ``saturation`` (not in the paper): ``"paper"`` tries every name at every node in
+    alphabetical order; ``"hierarchy"`` orders root names general first by H's
+    subclass hierarchy and skips candidates H shows to be at least as specific as a
+    rejected one (``saturate_concept_rhs``).
+
+    ``repair`` (not in the paper): ``False``, ``True`` (the default
+    ``HypothesisRepairer``) or a custom ``HypothesisRepairer`` instance: hypothesis
+    repair during EQs (see ``learner.repair``).
+    """
+
+    max_eqs: int = 50
+    phase1: bool = True
+    max_failed_eqs: int = 0
+    reuse_counterexamples: bool = False
+    saturation: str = "paper"
+    repair: RepairSpec = False
+
+
 def learn_el_terminology(
     oracle: Oracle,
-    max_iterations: int = 1000,
-    precomputation: bool = True,
-    max_failed_eqs: int = 0,
-    reuse_counterexamples: bool = False,
-    saturation: str = "paper",
-    repair: RepairSpec = False,
+    settings: LearnerSettings = LearnerSettings(),
     on_round: Optional[Callable[[RoundEvent], None]] = None,
 ) -> LearningResult:
     """
@@ -92,15 +129,18 @@ def learn_el_terminology(
         The teacher, asked MQs and EQs.  ``Oracle``'s docstring
         (``learner/oracles/base.py``) lists its whole interface, by who uses it.
 
-    max_iterations : int
-        Safety cap to prevent infinite loops during development/debugging.
+    settings : LearnerSettings
+        How the learner runs (the EQ budget, Phase 1, what is not in the paper).
+
+    on_round : callable, optional
+        Gets each round's ``RoundEvent``, and the final one.
 
     Returns
     -------
     LearningResult
         ``H``: the learned terminology, minimised (equivalent to O with a sound and
         complete oracle).  ``ended``: the run's final event, which says how learning
-        ended (``COMPLETE``, ``MAX_ITERATIONS`` or ``STOPPED`` with a reason) and
+        ended (``COMPLETE``, ``MAX_EQS`` or ``STOPPED`` with a reason) and
         gives the counts then; ``on_round`` gets it too.
 
     Algorithm walkthrough
@@ -124,41 +164,12 @@ def learn_el_terminology(
 
     An ``OracleError`` (the oracle has no usable answer, e.g. an LLM reply that
     does not parse) stops learning with a warning; the H learned so far is
-    returned, minimised as usual, with a ``STOPPED`` final event.  ``max_failed_eqs``: an EQ that raises it is
-    tolerated this many times in a row (the next iteration asks again, with H
-    unchanged); each failed EQ counts towards ``max_iterations``.
-
-    ``reuse_counterexamples`` (not in the paper) keeps what a counterexample
-    taught.  (1) When decomposition on the right moves from the left side A to
-    a name A′ of the root's label, A ⊑ A′ is added to H too if H lacks it (O ⊨
-    it is already confirmed; Phase 1 would have added it).  (2) After a round
-    that extended H, the same counterexample is processed again, without an EQ,
-    as long as H does not entail it.  Reused rounds don't count towards
-    ``max_iterations`` (which counts EQs); an unproductive reused round ends
-    reuse and asks an EQ next.
-
-    ``saturation`` (not in the paper): ``"paper"`` (default) tries every name at
-    every node in alphabetical order; ``"hierarchy"`` orders root names general
-    first by H's subclass hierarchy and skips candidates H shows to be at least
-    as specific as a rejected one (``saturate_concept_rhs``).
-
-    ``repair`` (not in the paper): ``False`` (default), ``True`` (the default
-    ``HypothesisRepairer``) or a custom ``HypothesisRepairer`` instance: hypothesis
-    repair during EQs (see ``learner.repair``).
+    returned, minimised as usual, with a ``STOPPED`` final event (unless
+    ``settings.max_failed_eqs`` tolerates it).
     """
     oracle.start_run()                       # start from scratch (Oracle.start_run)
     H: set[GCI] = set()
-    run = _LearningRun(
-        oracle,
-        H,
-        max_iterations=max_iterations,
-        precomputation=precomputation,
-        max_failed_eqs=max_failed_eqs,
-        reuse_counterexamples=reuse_counterexamples,
-        saturation=saturation,
-        repairer=build_repairer(repair),
-        on_round=on_round,
-    )
+    run = _LearningRun(oracle, H, settings, on_round=on_round)
     try:
         run.run()
     except OracleError as exc:
@@ -184,27 +195,13 @@ def learn_el_terminology(
 def _learn(
     oracle: Oracle,
     H: set[GCI],
-    max_iterations: int,
-    precomputation: bool = True,
-    max_failed_eqs: int = 0,
-    reuse_counterexamples: bool = False,
-    saturation: str = "paper",
-    repair: RepairSpec = False,
+    settings: LearnerSettings = LearnerSettings(),
     on_round: Optional[Callable[[RoundEvent], None]] = None,
 ) -> None:
-    """Phase 1 and the refinement loop of ``learn_el_terminology``, adding to *H*
-    in place, so that what was learned survives an ``OracleError``."""
-    _LearningRun(
-        oracle,
-        H,
-        max_iterations=max_iterations,
-        precomputation=precomputation,
-        max_failed_eqs=max_failed_eqs,
-        reuse_counterexamples=reuse_counterexamples,
-        saturation=saturation,
-        repairer=build_repairer(repair),
-        on_round=on_round,
-    ).run()
+    """Phase 1 and the refinement loop of ``learn_el_terminology``, starting from *H*
+    and adding to it in place (tests and simulations start from a given H), so that
+    what was learned survives an ``OracleError``."""
+    _LearningRun(oracle, H, settings, on_round=on_round).run()
 
 
 # ---------------------------------------------------------------------------
@@ -224,23 +221,14 @@ class _LearningRun:
         self,
         oracle: Oracle,
         H: set[GCI],
+        settings: LearnerSettings,
         *,
-        max_iterations: int,
-        precomputation: bool,
-        max_failed_eqs: int,
-        reuse_counterexamples: bool,
-        saturation: str,
-        repairer: Repairer,
         on_round: Optional[Callable[[RoundEvent], None]],
     ) -> None:
         self.oracle = oracle
         self.H = Hypothesis(H, oracle.h_reasoner)
-        self.max_iterations = max_iterations
-        self.precomputation = precomputation
-        self.max_failed_eqs = max_failed_eqs
-        self.reuse_counterexamples = reuse_counterexamples
-        self.saturation = saturation
-        self.repairer = repairer
+        self.settings = settings
+        self.repairer: Repairer = build_repairer(settings.repair)
         self.on_round = on_round
         # The loop's bookkeeping (not in the paper).
         self.iteration = 0                                     # EQs asked so far
@@ -270,12 +258,11 @@ class _LearningRun:
 
     def phase1(self) -> None:
         """Line 1: add to H every atomic subsumption A ⊑ B that O entails (with
-        ``precomputation=False`` H starts empty instead)."""
+        ``settings.phase1`` off, H starts empty instead)."""
         logger.info("=== Phase 1: Enumerating atomic subsumptions ===")
         sigma = sorted(self.oracle.signature)
 
-        # Check to allow us to skip the precomputation
-        if self.precomputation:
+        if self.settings.phase1:
             logger.info("  Precomputing all atomic subsumptions in Σ_O × Σ_O")
             for a_name in sigma:
                 for b_name in sigma:
@@ -305,7 +292,7 @@ class _LearningRun:
 
         Encapsulates round-level operational admin outside Algorithm 1 proper:
         start-of-round refutation checks, queued/reused counterexamples, the
-        ``max_iterations`` / ``max_failed_eqs`` guards, mid/post-EQ hypothesis
+        ``max_eqs`` / ``max_failed_eqs`` guards, mid/post-EQ hypothesis
         repair, and filtering refuted conjuncts.
         """
         while True:
@@ -322,11 +309,11 @@ class _LearningRun:
                 logger.info("Iteration %d, reused | Counterexample: %s (H still misses it)",
                             self.iteration, counterexample)
             else:
-                if self.iteration >= self.max_iterations:
-                    self._stop(EventKind.MAX_ITERATIONS, None, logging.WARNING,
-                               "Reached max_iterations=%d without convergence. "
+                if self.iteration >= self.settings.max_eqs:
+                    self._stop(EventKind.MAX_EQS, None, logging.WARNING,
+                               "Reached max_eqs=%d without convergence. "
                                "H may not yet be equivalent to O.",
-                               self.max_iterations)
+                               self.settings.max_eqs)
                     return None
                 res = self._ask_eq()
                 if res.status == _EQStatus.COMPLETE:
@@ -336,12 +323,12 @@ class _LearningRun:
                 self.iteration += 1
                 if res.status == _EQStatus.FAILED_EQ:
                     self.failed_eqs += 1
-                    if self.failed_eqs > self.max_failed_eqs:
+                    if self.failed_eqs > self.settings.max_failed_eqs:
                         assert res.error is not None
                         raise res.error
                     logger.warning("EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a "
                                    "row, asking again.", self.iteration, res.error, self.failed_eqs,
-                                   self.max_failed_eqs)
+                                   self.settings.max_failed_eqs)
                     self._emit(EventKind.FAILED_EQ, reason=str(res.error))
                     continue
                 self.failed_eqs = 0
@@ -475,7 +462,7 @@ class _LearningRun:
         D_prime = normalised.rhs
         # With reuse_counterexamples: A ⊑ A′ for each move of decomposition at
         # the root from A to A′ (compute_right_essential), added to H in _add.
-        links: Optional[list[GCI]] = [] if self.reuse_counterexamples else None
+        links: Optional[list[GCI]] = [] if self.settings.reuse_counterexamples else None
 
         # Determine whether C' or D' is atomic (∈ Σ_O ∩ N_C)
         C_prime_is_atomic = C_prime.is_atomic_in(self.oracle.signature)
@@ -505,7 +492,7 @@ class _LearningRun:
                 signature=self.oracle.signature,
                 H_MQ=self.H.entails,
                 links=links,
-                saturation=self.saturation,
+                saturation=self.settings.saturation,
             )
         else:
             # Lines 7–8: D' ∈ Σ_O ∩ N_C  →  compute a LEFT O-essential
@@ -572,7 +559,7 @@ class _LearningRun:
         # Not in the paper: the counterexample may hold more than α (e.g. α came
         # from a zoom into a subtree).  While H misses it, it is still a positive
         # counterexample, so the next round takes it again instead of an EQ.
-        if self.reuse_counterexamples and not self.H.entails(counterexample):
+        if self.settings.reuse_counterexamples and not self.H.entails(counterexample):
             self.pending = counterexample
 
     # ------------------------------------------------------------------

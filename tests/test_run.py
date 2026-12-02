@@ -22,7 +22,7 @@ import pytest
 import run
 from utils.experiment import reporting
 from learner.el_types import ELConcept, GCI
-from learner.el_algorithm import EventKind, LearningResult, RoundEvent
+from learner.el_algorithm import EventKind, LearnerSettings, LearningResult, RoundEvent
 from learner.oracles.base import Oracle
 
 from el_helpers import FunctionReasoner
@@ -42,8 +42,7 @@ def test_1_learned_h_tags(monkeypatch, capsys):
     monkeypatch.setattr(
         run,
         "learn_el_terminology",
-        lambda oracle, max_iterations, precomputation, max_failed_eqs, reuse_counterexamples,
-               saturation="paper", repair=False: _result(H),
+        lambda oracle, settings, on_round=None: _result(H),
     )
     oracle = SimpleNamespace(
         mq_count=0, eq_count=0, axioms={axiom}, signature={"A", "B", "C"},
@@ -94,7 +93,7 @@ def test_3_query_report():
 
 
 def test_4_cut_off_count_reported(monkeypatch, capsys):
-    monkeypatch.setattr(run, "learn_el_terminology", lambda oracle, **kwargs: _result(set()))
+    monkeypatch.setattr(run, "learn_el_terminology", lambda oracle, settings, **kwargs: _result(set()))
     llm = SimpleNamespace(
         mq_count=0, eq_count=0, axioms=set(), signature={"A"},
         h_reasoner=lambda gci: False, truncated=3,
@@ -130,8 +129,8 @@ def test_5_result_json_and_events_jsonl(tmp_path):
     ev_path = tmp_path / "out" / "run.events.jsonl"
     run.run_and_report(
         TinyOracle(),
+        LearnerSettings(phase1=False),
         verbose=False,
-        precomputation=False,
         result_json=str(res_path),
         events_jsonl=str(ev_path),
         run_meta={"oracle": "reasoner", "ontology": "tiny.owl", "seed": 0},
@@ -191,8 +190,8 @@ def test_6_in_run_reference_scoring_and_proposals(tmp_path):
     res_path = tmp_path / "run.result.json"
     run.run_and_report(
         MiniOracle(),
+        LearnerSettings(phase1=False),
         verbose=False,
-        precomputation=False,
         result_json=str(res_path),
         score_reference=str(ref_path),
         score_firm=str(firm_path),
@@ -242,8 +241,8 @@ def test_7_reference_scoring_error_keeps_completed_run(tmp_path, capsys):
     out_path = tmp_path / "h.owl"
     run.run_and_report(
         MiniOracle(),
+        LearnerSettings(phase1=False),
         verbose=False,
-        precomputation=False,
         output=str(out_path),
         result_json=str(res_path),
         score_reference=str(ref_path),
@@ -272,11 +271,11 @@ def test_8_cli_main_dispatch_and_exit_codes(monkeypatch):
     monkeypatch.setattr(run, "run_reasoner", fake_reasoner)
     monkeypatch.setattr(run, "run_llm", fake_llm)
 
-    rc = run.main(["--ontology", "ontologies/medical.ttl", "--seed", "3", "--output", "out.ttl", "--no-precompute"])
+    rc = run.main(["--ontology", "ontologies/medical.ttl", "--seed", "3", "--output", "out.ttl", "--no-phase1"])
     assert rc == 0
     args, output, meta = seen["reasoner"]
     assert args.ontology == "ontologies/medical.ttl" and args.seed == 3 and not args.verbose
-    assert args.no_precompute
+    assert args.no_phase1
     assert output.endswith(os.path.join("ontologies", "learned", "out.ttl"))
     assert meta["oracle"] == "reasoner" and meta["backend"] is None
 

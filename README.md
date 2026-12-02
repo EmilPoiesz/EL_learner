@@ -149,7 +149,7 @@ Two oracle implementations are provided:
 
 ### Algorithm internals
 
-The core of the learner is `learn_el_terminology` in `el_algorithm.py`.  When a counterexample `C ⊑ D` is received from the oracle it is processed by one of two pipelines depending on which side is atomic; both, and the normalisation before them, are in `essentials.py`.
+The core of the learner is `learn_el_terminology` in `el_algorithm.py`; how it runs is a `LearnerSettings` (the EQ budget, Phase 1, and the options not in the paper: the run configuration's `learner.*` section).  When a counterexample `C ⊑ D` is received from the oracle it is processed by one of two pipelines depending on which side is atomic; both, and the normalisation before them, are in `essentials.py`.
 
 **Right O-essential** (C is atomic):
 
@@ -253,13 +253,14 @@ Set `ELK_JAR=/path/to/elk-owlapi-standalone-0.4.2.jar` to bypass the search enti
 
 ```python
 from learner.oracles.reasoner_oracle import ReasonerOracle
-from learner.el_algorithm import learn_el_terminology
+from learner.el_algorithm import LearnerSettings, learn_el_terminology
 
 with ReasonerOracle(
         path="ontologies/medical.ttl",
         gateway_jar_dir="java"  # directory containing OWLGateway.class
 ) as oracle:
-    H = learn_el_terminology(oracle).H
+    # The default settings: Phase 1, at most 50 EQs, nothing beyond the paper.
+    H = learn_el_terminology(oracle, LearnerSettings(max_eqs=50)).H
 
 for gci in sorted(H, key=str):
     print(gci)
@@ -409,7 +410,7 @@ Concepts are encoded as strings when passed to the Java gateway:
 | `--saturation paper\|hierarchy` | Right-side saturation order (`hierarchy` orders root names general-first by H and skips ruled-out candidates) |
 | `--repair` | Dispute and weaken H axioms immediately during an EQ when a proposal already follows from H (`learner/repair.py`) |
 | `--repair-temperature T` | Sampling temperature for fresh uncached repair MQs (`0`: replay normal cache) |
-| `--no-precompute` | Skip Phase 1 (pair-wise atomic MQs) so H starts empty |
+| `--no-phase1` | Skip Phase 1 (pair-wise atomic MQs) so H starts empty (old name `--no-precompute` still works) |
 
 **Run configurations.** Runs can be described in JSON (`utils/experiment/config_schema.py`, with `extends` inheritance) and passed via `--config FILE`; CLI flags override config values. Inspect a config with `python -m utils.experiment.config_schema FILE check` or `resolve`.
 
@@ -442,7 +443,7 @@ The skills draw from a `random.Random(seed)` owned by the oracle (`seed=0` by de
 **Reproducibility:** the learner and `ReasonerOracle` iterate signatures, existentials, O and H in sorted order, never in Python's set order (which changes per process with hash randomisation). With the same ontology and seed, a run asks the same queries in the same order, and gives the same H and the same MQ/EQ counts, in every process.
 
 **Progress guard:** none of the cases below happens with a correct oracle; all can with an LLM, whose answers can contradict each other.
-- If the oracle returns a counterexample already entailed by H, `learn_el_terminology` stops with a warning instead of looping until `max_iterations`.
+- If the oracle returns a counterexample already entailed by H, `learn_el_terminology` stops with a warning instead of looping until `max_eqs`.
 - If the O-essential computed from a counterexample is already entailed by H, it is skipped with a warning and learning continues. Learning stops only if the same counterexample comes back with H unchanged, as a deterministic LLM judge would return it. With PAC sampling, every equivalence query draws fresh statements, so the run continues, as upstream's does.
 - If a counterexample cannot be normalised to a GCI with a concept name on one side (Lemma 4), the oracle accepted it but rejected every smaller GCI it implies. A consistent oracle always admits one, so this means the oracle contradicted itself. The counterexample is skipped with a warning saying so, under the same rule: learning stops only if it comes back with H unchanged.
 - If right decomposition (Lemma 5) produces a GCI it has already produced for the same counterexample, `compute_right_essential` stops there and returns that GCI, as upstream's `decomposeRight` does. With a consistent oracle decomposition never repeats, so this guard does not change any run with ELK. It does fire when the model contradicts itself. For example, the model denies `Person ⊑ Researcher` but accepts `Person ⊑ Researcher ⊓ ∃manages.C`, and also `Researcher ⊑ Person ⊓ ∃manages.C`. Then decomposition alternates between `Person ⊑ ∃manages.C` and `Researcher ⊑ ∃manages.C` forever. In the paper reproduction, desaturation makes this likelier: H can drop `Researcher` from the question, so the model is only asked `Person ⊑ ∃manages.C`. The guard is part of the learner, so it applies to every oracle.
