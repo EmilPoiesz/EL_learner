@@ -87,7 +87,9 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 │   └── java_env.bash                # Helper script to recompile OWLGateway.java
 ├── tests/
 │   ├── conftest.py                  # Pytest fixtures for the ELK reasoner oracles
-│   ├── test_el_algorithm.py         # Unit and integration tests
+│   ├── el_helpers.py                # Concepts, the test ontology and a small reasoner shared by the two below
+│   ├── test_essentials.py           # Normalisation and right/left O-essentials, function by function
+│   ├── test_el_algorithm.py         # The learning loop (Phase 1, progress guards, reuse) and repair
 │   ├── test_cache.py                # Unit tests for the LLMCache layer
 │   ├── test_llm_oracle.py           # LLMOracle prompts, answer parsing and caching, without a model
 │   ├── test_evaluation.py           # 4-shape score, OWL API read, reference scoring
@@ -154,7 +156,7 @@ The core of the learner is `learn_el_terminology` in `el_algorithm.py`.  When a 
 
 **Right O-essential** (C is atomic):
 
-1. **Concept saturation** (`saturate_concept_rhs`) — close the RHS under O-subsumptions to add all implied atomic names.  *Not in the paper (since 2026-11-16):* a candidate RHS at least as specific as one the MQ already rejected in the same saturation (structurally, with no axioms: `subsumed_without_axioms`) is answered False without an MQ, since O ⊭ lhs ⊑ R and R′ ⊑ R give O ⊭ lhs ⊑ R′.  The paper's rule re-tries every rejected name after each addition; with a correct oracle the learned H is the same (checked on all five ontologies with ELK) and saturation asks about half the MQs (animals 648 → 327, university 144 → 76, football 238 → 111, generations 1030 → 506).  With an LLM it also stops the model from accepting a filler that contains one it rejected.  Tests 48–49 in `tests/test_el_algorithm.py`.
+1. **Concept saturation** (`saturate_concept_rhs`) — close the RHS under O-subsumptions to add all implied atomic names.  *Not in the paper (since 2026-11-16):* a candidate RHS at least as specific as one the MQ already rejected in the same saturation (structurally, with no axioms: `subsumed_without_axioms`) is answered False without an MQ, since O ⊭ lhs ⊑ R and R′ ⊑ R give O ⊭ lhs ⊑ R′.  The paper's rule re-tries every rejected name after each addition; with a correct oracle the learned H is the same (checked on all five ontologies with ELK) and saturation asks about half the MQs (animals 648 → 327, university 144 → 76, football 238 → 111, generations 1030 → 506).  With an LLM it also stops the model from accepting a filler that contains one it rejected.  Tests 48–49 in `tests/test_essentials.py`.
 2. **Sibling merge** (`sibling_merge`) — merge same-role existentials validated against O.
 3. **RHS decomposition** (`decompose_rhs`) — split off sub-GCIs already known to H.
 

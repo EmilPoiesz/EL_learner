@@ -3,8 +3,10 @@ conftest.py — shared pytest fixtures for the EL learning algorithm test suite.
 
 Fixtures
 --------
-reasoner_oracle    : ReasonerOracle | None — session-scoped ELK oracle for unit tests
-integration_oracle : ReasonerOracle | None — separate session-scoped ELK oracle for test 20
+reasoner_oracle    : ReasonerOracle | None — session-scoped ELK oracle for the unit tests
+                     in test_essentials.py
+integration_oracle : ReasonerOracle | None — separate session-scoped ELK oracle for tests 35–37
+                     in test_el_algorithm.py
 """
 
 import os
@@ -28,7 +30,7 @@ def _start_oracle(skills: dict) -> ReasonerOracle:
 @pytest.fixture(scope="session")
 def reasoner_oracle():
     """
-    Session-scoped oracle for unit tests 1–19.
+    Session-scoped oracle for the unit tests in test_essentials.py.
     Yields None if the reasoner process cannot start (tests that require it will skip).
     """
     try:
@@ -50,7 +52,7 @@ def reasoner_oracle():
 @pytest.fixture(scope="session")
 def integration_oracle():
     """
-    Fresh session-scoped oracle for test_20_integration.
+    Fresh session-scoped oracle for tests 35–37 (learned_h in test_el_algorithm.py).
     A separate process is used so the H-reasoner starts from an empty state.
     Yields None if the reasoner process cannot start.
     """
