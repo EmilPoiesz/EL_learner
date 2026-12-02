@@ -25,6 +25,7 @@ from typing import Callable, Optional, Sequence, Tuple
 
 from learner.el_types import ELConcept, GCI, minimise_hypothesis as _minimise
 from learner.essentials import compute_left_essential, compute_right_essential, normalise_counterexample
+from learner.hypothesis import Hypothesis, OracleHooks
 from learner.oracles.base import HRepaired, Oracle, OracleError, _in_step, step
 from learner.repair import RepairSpec, Repairer, build_repairer
 
@@ -212,8 +213,7 @@ class _LearningRun:
         on_round: Optional[Callable[[RoundEvent], None]],
     ) -> None:
         self.oracle = oracle
-        self.H = H
-        self.H_MQ = oracle.make_H_MQ(H)
+        self.H = Hypothesis(H, OracleHooks(oracle, H))
         self.max_iterations = max_iterations
         self.precomputation = precomputation
         self.max_failed_eqs = max_failed_eqs
@@ -235,7 +235,7 @@ class _LearningRun:
         logger.info("=== Phase 2: Iterative refinement ===")
         # Bind the repairer to this run's oracle and H (wires mid-EQ repair hooks
         # onto oracle and detaches them on exit; a no-op when repair is disabled).
-        with self.repairer.session(self.oracle, self.H, self.H_MQ, lambda: self.iteration + 1):
+        with self.repairer.session(self.oracle, self.H, lambda: self.iteration + 1):
             while not self.stopped:                            # Lines 2–11
                 counterexample = self.next_counterexample()    # Line 3
                 if counterexample is None:
@@ -269,7 +269,6 @@ class _LearningRun:
                     if entailed:
                         logger.debug("  Adding atomic subsumption: %s", gci)
                         self.H.add(gci)
-                        self.oracle.on_H_add(gci)
         else:
             logger.info("  Enumerating atomic subsumptions in Σ_O × Σ_O on demand")
 
@@ -341,14 +340,14 @@ class _LearningRun:
             if weaker != counterexample:
                 counterexample, skip_if_entailed = weaker, True
 
-            if skip_if_entailed and self.H_MQ(counterexample):
+            if skip_if_entailed and self.H.entails(counterexample):
                 logger.info("Counterexample %s already follows from H; skipped.", counterexample)
                 continue
 
             # A positive counterexample must not follow from H.  If an oracle returns
             # one directly (without intercepting it mid-EQ), give the repairer a chance
             # to weaken H from it; only stop when H cannot be repaired (or repair is off).
-            if self.H_MQ(counterexample):
+            if self.H.entails(counterexample):
                 if self.repairer.repair_one(counterexample, self.iteration):
                     self.unproductive_counterexample = None
                     queued = self.repairer.pop_queued()
@@ -374,7 +373,7 @@ class _LearningRun:
         eq_num = self.iteration + 1
         try:
             with step("EQ"):   # the EQ's own MQs: the check, PAC sampling
-                counterexample = self.oracle.EQ(self.H)
+                counterexample = self.oracle.EQ(self.H.axioms)
         except HRepaired:
             # A proposal repaired H during the EQ.
             queued = self.repairer.pop_queued()
@@ -421,7 +420,7 @@ class _LearningRun:
             counterexample=counterexample,
             signature=self.oracle.signature,
             MQ=_in_step("normalisation", self.oracle.MQ),
-            H_MQ=self.H_MQ,
+            H_MQ=self.H.entails,
         )
         # A consistent oracle always allows normalisation (Lemma 4).  None means the
         # oracle's answers contradict each other, as an LLM's can: it accepted the
@@ -482,10 +481,10 @@ class _LearningRun:
             alpha = compute_right_essential(
                 lhs=C_prime,
                 rhs=D_prime,
-                hypothesis=self.H,
+                hypothesis=self.H.axioms,
                 MQ=self.oracle.MQ,
                 signature=self.oracle.signature,
-                H_MQ=self.H_MQ,
+                H_MQ=self.H.entails,
                 links=links,
                 saturation=self.saturation,
             )
@@ -500,7 +499,7 @@ class _LearningRun:
                 rhs=D_prime,
                 MQ=self.oracle.MQ,
                 signature=self.oracle.signature,
-                H_MQ=self.H_MQ,
+                H_MQ=self.H.entails,
             )
         return alpha, links
 
@@ -520,13 +519,12 @@ class _LearningRun:
         # the counterexample back.  A new link counts as progress.
         new_links = []
         for link in links or ():
-            if not self.H_MQ(link):
+            if not self.H.entails(link):
                 logger.info("  Adding to H (link from decomposition): %s", link)
                 self.H.add(link)
-                self.oracle.on_H_add(link)
                 new_links.append(link)
 
-        if self.H_MQ(alpha) and not new_links:
+        if self.H.entails(alpha) and not new_links:
             if counterexample == self.unproductive_counterexample:
                 logger.warning(
                     "Counterexample %s again yields O-essential %s, already entailed "
@@ -546,18 +544,17 @@ class _LearningRun:
 
         # Line 10: Add the essential GCI to H (H may already entail it when only new
         # links made this round productive; then only the links were added).
-        alpha_added = not self.H_MQ(alpha)
+        alpha_added = not self.H.entails(alpha)
         if alpha_added:
             logger.info("  Adding to H: %s", alpha)
             self.H.add(alpha)
-            self.oracle.on_H_add(alpha)
         logger.info("  |H| = %d", len(self.H))
         self._emit("learned", cex=counterexample, added=alpha if alpha_added else None, links=new_links)
 
         # Not in the paper: the counterexample may hold more than α (e.g. α came
         # from a zoom into a subtree).  While H misses it, it is still a positive
         # counterexample, so the next round takes it again instead of an EQ.
-        if self.reuse_counterexamples and not self.H_MQ(counterexample):
+        if self.reuse_counterexamples and not self.H.entails(counterexample):
             self.pending = counterexample
 
     # ------------------------------------------------------------------
@@ -577,7 +574,7 @@ class _LearningRun:
         self.on_round(RoundEvent(
             eq=self.iteration,
             event=event,
-            H=frozenset(self.H),
+            H=frozenset(self.H.axioms),
             mq_count=self.oracle.mq_count,
             eq_count=self.oracle.eq_count,
             counterexample=cex,

@@ -60,6 +60,7 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 │   ├── el_types.py                  # ELConcept, GCI, and pure structural EL helpers
 │   ├── el_algorithm.py              # Core EL exact learning algorithm (Algorithm 1) and RoundEvent
 │   ├── essentials.py                # Lines 4–9 of Algorithm 1: normalisation and right/left O-essentials
+│   ├── hypothesis.py                # Hypothesis: H and the reasoner kept in step with it
 │   ├── repair.py                    # Pluggable hypothesis repair for unreliable teachers (RepairConfig, HypothesisRepairer)
 │   ├── oracles/
 │   │   ├── base.py                  # Oracle ABC, OracleError, HRepaired, and MQ step tracking

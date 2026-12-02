@@ -183,15 +183,6 @@ class Oracle(ABC):
         removed GCIs): bring an external H-reasoner in line with *H*."""
         raise NotImplementedError(f"{type(self).__name__} does not support the repair step")
 
-    def H_entails_in(self, axioms: set[GCI], gci: GCI, H: set[GCI]) -> bool:
-        """Whether *axioms* (a subset of H) entail *gci*; afterwards the H-reasoner is
-        H again.  The repair step finds justifications with it."""
-        self.on_H_replace(axioms)
-        try:
-            return bool(self.make_H_MQ(axioms)(gci))
-        finally:
-            self.on_H_replace(H)
-
     # With repair enabled, the learner sets this to a callable that repairs H from the
     # proposals that followed from H so far and says whether H changed; an oracle that
     # makes such proposals calls it at once and, on True, ends the EQ with HRepaired.

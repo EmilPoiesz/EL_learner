@@ -51,6 +51,7 @@ from learner.el_types import (
     gci_implies,
     rhs_conjuncts,
 )
+from learner.hypothesis import Hypothesis, OracleHooks
 from learner.oracles.base import Oracle, step
 
 logger = logging.getLogger(__name__)
@@ -121,8 +122,7 @@ class HypothesisRepairer:
     def __init__(self, config: Optional[RepairConfig] = None) -> None:
         self.config: RepairConfig = config if config is not None else RepairConfig(enabled=True)
         self.oracle: Optional[Oracle] = None
-        self.H: Optional[set[GCI]] = None
-        self.H_MQ: Optional[Callable[[GCI], bool]] = None
+        self.H: Optional[Hypothesis] = None
         self.queue: list[GCI] = []
 
     # ------------------------------------------------------------------
@@ -132,14 +132,12 @@ class HypothesisRepairer:
     def attach(
         self,
         oracle: Oracle,
-        H: set[GCI],
-        H_MQ: Callable[[GCI], bool],
+        H: Hypothesis,
         next_eq: Callable[[], int],
     ) -> None:
         """Bind to a learning run's state and wire mid-EQ repair onto *oracle*."""
         self.oracle = oracle
         self.H = H
-        self.H_MQ = H_MQ
         self.queue = []
         oracle.collect_followed_from_H = True
         oracle.repair_now = lambda: self.repair_followed(next_eq())
@@ -152,12 +150,11 @@ class HypothesisRepairer:
     def session(
         self,
         oracle: Oracle,
-        H: set[GCI],
-        H_MQ: Callable[[GCI], bool],
+        H: Hypothesis,
         next_eq: Callable[[], int],
     ) -> Iterator[None]:
         """Context manager binding this repairer for the duration of a learning run."""
-        self.attach(oracle, H, H_MQ, next_eq)
+        self.attach(oracle, H, next_eq)
         try:
             yield
         finally:
@@ -171,10 +168,10 @@ class HypothesisRepairer:
     # Overridable repair primitives
     # ------------------------------------------------------------------
 
-    def _bound(self) -> tuple[Oracle, set[GCI], Callable[[GCI], bool]]:
-        if self.oracle is None or self.H is None or self.H_MQ is None:
+    def _bound(self) -> tuple[Oracle, Hypothesis]:
+        if self.oracle is None or self.H is None:
             raise RuntimeError("HypothesisRepairer must be bound via attach() before use.")
-        return self.oracle, self.H, self.H_MQ
+        return self.oracle, self.H
 
     def _enforce_cap(self) -> int:
         return ENFORCE_ROUNDS if self.max_enforce_rounds is None else self.max_enforce_rounds
@@ -203,14 +200,14 @@ class HypothesisRepairer:
     def select_culprits(self, gci: GCI) -> list[GCI]:
         """One H axiom that implies *gci* without other axioms, else a minimal
         subset of H that entails it (deletion, with the oracle's H-reasoner)."""
-        oracle, H, _ = self._bound()
+        _, H = self._bound()
         single = [h for h in sorted(H, key=str) if gci_implies(h, gci)]
         if single:
             return single[:1]
         J = sorted(H, key=str)
         for h in list(J):
             rest = [x for x in J if x != h]
-            if oracle.H_entails_in(set(rest), gci, H):
+            if H.entails_with(set(rest), gci):
                 J = rest
         return J
 
@@ -246,30 +243,31 @@ class HypothesisRepairer:
     def weaken(self, event: dict) -> bool:
         """Drop from H every conjunct that implies a refuted statement.
         Returns whether H changed."""
-        oracle, H, _ = self._bound()
+        _, H = self._bound()
         refuted = self.refuted_list()
+        axioms = set(H.axioms)
         changed = False
-        for g in sorted(H, key=str):
+        for g in sorted(H.axioms, key=str):
             parts = rhs_conjuncts(g.rhs)
             keep = [c for c in parts if not any(gci_implies(GCI(g.lhs, c), n) for n in refuted)]
             if len(keep) < len(parts):
-                H.discard(g)
+                axioms.discard(g)
                 weaker = GCI(g.lhs, conjoin(keep)) if keep else None
                 if weaker is not None:
-                    H.add(weaker)
+                    axioms.add(weaker)
                 event["weakened"].append(f"{g}  →  {weaker if weaker is not None else 'removed'}")
                 changed = True
         if changed:
-            oracle.on_H_replace(H)
+            H.replace(axioms)
         return changed
 
     def enforce(self, event: dict) -> None:
         """Weaken H until it entails no refuted statement."""
-        _, _, H_MQ = self._bound()
+        _, H = self._bound()
         cap = self._enforce_cap()
         self.weaken(event)
         for _ in range(cap):
-            left = [n for n in self.refuted_list() if H_MQ(n)]
+            left = [n for n in self.refuted_list() if H.entails(n)]
             if not left:
                 return
             J = self.select_culprits(left[0])
@@ -282,7 +280,7 @@ class HypothesisRepairer:
         else:
             # The cap reached: say so, or the outcome would read "repaired".
             # The check at the next EQ (check_refuted) tries again.
-            left = [n for n in self.refuted_list() if H_MQ(n)]
+            left = [n for n in self.refuted_list() if H.entails(n)]
             if left:
                 event["still_entailed"] = [str(n) for n in left]
                 logger.warning("Repair: H still entails the refuted %s after %d rounds.", left[0], cap)
@@ -290,8 +288,8 @@ class HypothesisRepairer:
     def resolve_proposal(self, alpha: GCI, event: dict) -> str:
         """Decide the repair exit for *alpha* after weakening H (queueing *alpha*
         when H misses it and the teacher confirms it on its own)."""
-        oracle, _, H_MQ = self._bound()
-        if H_MQ(alpha):
+        oracle, H = self._bound()
+        if H.entails(alpha):
             return EXIT_STILL_IMPLIED
         if alpha in self.queue:
             return EXIT_CONFIRMED                      # already waiting to be learned
@@ -308,9 +306,9 @@ class HypothesisRepairer:
     def repair_one(self, alpha: GCI, eq: int) -> bool:
         """Repair H from one proposal *alpha*.  Returns whether H changed.
         Records its exit (``EXIT_*``) in the event and ``oracle.repair_exit``."""
-        oracle, H, H_MQ = self._bound()
+        oracle, H = self._bound()
         changed = False
-        if not H_MQ(alpha):
+        if not H.entails(alpha):
             # An earlier proposal's repair in this call already weakened H so it no longer
             # implies alpha: still check alpha with direct_MQ, queue if confirmed, and log it.
             event = _new_event(eq, str(alpha))
@@ -330,7 +328,7 @@ class HypothesisRepairer:
             _repair_log(oracle, event)
             return False
         event = _new_event(eq, str(alpha))
-        if oracle.H_entails_in(set(), alpha, H):
+        if H.entails_with(set(), alpha):
             # True of anything (e.g. ⊤ on the right): it points at no axiom of H, and
             # any axiom select_culprits() would name is correct for all it shows.
             event["outcome"] = "follows from the empty H, skipped"
@@ -359,7 +357,7 @@ class HypothesisRepairer:
     def repair_followed(self, eq: int) -> bool:
         """Repair H from the proposals of the last EQ that already followed from it.
         Returns whether H changed."""
-        oracle, _, _ = self._bound()
+        oracle, _ = self._bound()
         changed = False
         oracle.__dict__["repair_exit"] = None
         for alpha in dict.fromkeys(oracle.take_followed_from_H()):
@@ -368,8 +366,8 @@ class HypothesisRepairer:
 
     def check_refuted(self, eq: int) -> bool:
         """At every EQ: H must entail no refuted statement.  Returns whether H changed."""
-        oracle, _, H_MQ = self._bound()
-        if not any(H_MQ(n) for n in self.refuted_list()):
+        oracle, H = self._bound()
+        if not any(H.entails(n) for n in self.refuted_list()):
             return False
         event = _new_event(eq, "(check at the EQ)")
         with step("repair"):
@@ -410,8 +408,7 @@ class Repairer(Protocol):
     def session(
         self,
         oracle: Oracle,
-        H: set[GCI],
-        H_MQ: Callable[[GCI], bool],
+        H: Hypothesis,
         next_eq: Callable[[], int],
     ) -> Iterator[None]: ...
 
@@ -432,8 +429,7 @@ class NoOpRepairer:
     def session(
         self,
         oracle: Oracle,
-        H: set[GCI],
-        H_MQ: Callable[[GCI], bool],
+        H: Hypothesis,
         next_eq: Callable[[], int],
     ) -> Iterator[None]:
         yield
@@ -483,8 +479,7 @@ def _bound_repairer(
 ) -> HypothesisRepairer:
     r = HypothesisRepairer()
     r.oracle = oracle
-    r.H = H
-    r.H_MQ = H_MQ
+    r.H = Hypothesis(H, OracleHooks(oracle, H, H_MQ))
     if queue is not None:
         r.queue = queue
     return r
