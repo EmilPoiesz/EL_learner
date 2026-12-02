@@ -8,6 +8,10 @@ on:
       - 'updates/**'
       - 'feature/**'
       - 'features/**'
+  pull_request:
+    branches:
+      - master
+      - main
   workflow_dispatch:
 env:
   PROJECT_NAME: EL_learner
