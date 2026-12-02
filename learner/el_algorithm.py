@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Callable, Optional, Sequence, Tuple
 
 from learner.el_types import ELConcept, GCI, minimise_hypothesis as _minimise
@@ -36,11 +37,24 @@ logger = logging.getLogger(__name__)
 # Algorithm 1: the entry point
 # ---------------------------------------------------------------------------
 
+class EventKind(StrEnum):
+    """What a ``RoundEvent`` reports: a round's outcome, or how learning ended (a run's
+    last event is ``COMPLETE``, ``MAX_ITERATIONS`` or ``STOPPED``).  The values are what
+    ``events.jsonl`` shows."""
+
+    LEARNED = "learned"                 # a round added α (or decomposition links) to H
+    REPAIRED = "repaired"               # the repair step changed H; the next round asks again
+    FAILED_EQ = "failed_eq"             # an EQ gave no usable answer, tolerated (max_failed_eqs)
+    COMPLETE = "complete"               # the EQ found H complete: learning ends
+    MAX_ITERATIONS = "max_iterations"   # the EQ budget is used up: learning ends
+    STOPPED = "stopped"                 # learning ended early, for the event's reason
+
+
 @dataclass(frozen=True)
 class RoundEvent:
     """Snapshot emitted to ``on_round`` after each learning round or terminal event."""
     eq: int
-    event: str
+    event: EventKind
     H: frozenset[GCI]
     mq_count: int
     eq_count: int
@@ -150,7 +164,7 @@ def learn_el_terminology(
         if on_round is not None:
             on_round(RoundEvent(
                 eq=oracle.eq_count,
-                event="stopped",
+                event=EventKind.STOPPED,
                 H=frozenset(H),
                 mq_count=oracle.mq_count,
                 eq_count=oracle.eq_count,
@@ -300,18 +314,18 @@ class _LearningRun:
                             self.iteration, counterexample)
             else:
                 if self.iteration >= self.max_iterations:
-                    self._stop("max_iterations", None, logging.WARNING,
+                    self._stop(EventKind.MAX_ITERATIONS, None, logging.WARNING,
                                "Reached max_iterations=%d without convergence. "
                                "H may not yet be equivalent to O.",
                                self.max_iterations)
                     return None
                 res = self._ask_eq()
-                if res.status == "complete":
-                    self._stop("complete", None, logging.INFO,
+                if res.status == _EQStatus.COMPLETE:
+                    self._stop(EventKind.COMPLETE, None, logging.INFO,
                                "Oracle confirmed H ≡ O after %d iteration(s).", self.iteration)
                     return None
                 self.iteration += 1
-                if res.status == "failed_eq":
+                if res.status == _EQStatus.FAILED_EQ:
                     self.failed_eqs += 1
                     if self.failed_eqs > self.max_failed_eqs:
                         assert res.error is not None
@@ -319,13 +333,13 @@ class _LearningRun:
                     logger.warning("EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a "
                                    "row, asking again.", self.iteration, res.error, self.failed_eqs,
                                    self.max_failed_eqs)
-                    self._emit("failed_eq", reason=str(res.error))
+                    self._emit(EventKind.FAILED_EQ, reason=str(res.error))
                     continue
                 self.failed_eqs = 0
                 if res.h_changed:
                     self.unproductive_counterexample = None
-                if res.status == "repaired":
-                    self._emit("repaired")
+                if res.status == _EQStatus.REPAIRED:
+                    self._emit(EventKind.REPAIRED)
                     continue
                 assert res.counterexample is not None
                 counterexample = res.counterexample
@@ -349,13 +363,13 @@ class _LearningRun:
                     self.unproductive_counterexample = None
                     queued = self.repairer.pop_queued()
                     if queued is None:
-                        self._emit("repaired")
+                        self._emit(EventKind.REPAIRED)
                         continue
                     counterexample = queued
                     logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
                                 self.iteration, counterexample)
                 else:
-                    self._stop("stopped", "counterexample already entailed by H, and no repair changed H",
+                    self._stop(EventKind.STOPPED, "counterexample already entailed by H, and no repair changed H",
                                logging.WARNING,
                                "Counterexample %s is already entailed by H; it cannot refine H. "
                                "Stopping after %d iteration(s); H may not be equivalent to O.",
@@ -375,26 +389,26 @@ class _LearningRun:
             # A proposal repaired H during the EQ.
             queued = self.repairer.pop_queued()
             if queued is None:
-                return _EQResult("repaired", h_changed=True)
+                return _EQResult(_EQStatus.REPAIRED, h_changed=True)
             logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
                         eq_num, queued)
-            return _EQResult("counterexample", counterexample=queued, h_changed=True)
+            return _EQResult(_EQStatus.COUNTEREXAMPLE, counterexample=queued, h_changed=True)
         except OracleError as exc:
             if self.repairer.repair_followed(eq_num):
                 # No usable answer, but its proposals repaired H: not a failed EQ, for
                 # the oracle either (it would tell the next EQ that this one failed).
                 self.oracle.failed_eq_repaired()
-                return _EQResult("repaired", h_changed=True)
-            return _EQResult("failed_eq", error=exc)
+                return _EQResult(_EQStatus.REPAIRED, h_changed=True)
+            return _EQResult(_EQStatus.FAILED_EQ, error=exc)
 
         repaired = self.repairer.repair_followed(eq_num)
         if counterexample is None:
             if repaired:
                 # "H is complete" was about the H before the repair: go on.
-                return _EQResult("repaired", h_changed=True)
-            return _EQResult("complete")
+                return _EQResult(_EQStatus.REPAIRED, h_changed=True)
+            return _EQResult(_EQStatus.COMPLETE)
         logger.info("Iteration %d | Counterexample: %s", eq_num, counterexample)
-        return _EQResult("counterexample", counterexample=counterexample, h_changed=repaired)
+        return _EQResult(_EQStatus.COUNTEREXAMPLE, counterexample=counterexample, h_changed=repaired)
 
     # ------------------------------------------------------------------
     # Lines 4–10: from the counterexample to an O-essential α in H
@@ -426,7 +440,7 @@ class _LearningRun:
         # same counterexample coming back with H unchanged stops learning.
         if normalised is None:
             if counterexample == self.unproductive_counterexample:
-                self._stop("stopped", "counterexample again cannot be normalised (inconsistent answers)",
+                self._stop(EventKind.STOPPED, "counterexample again cannot be normalised (inconsistent answers)",
                            logging.WARNING,
                            "Counterexample %s again cannot be normalised: the oracle's answers "
                            "are inconsistent (see the previous warning), so no progress is "
@@ -522,7 +536,7 @@ class _LearningRun:
 
         if self.H.entails(alpha) and not new_links:
             if counterexample == self.unproductive_counterexample:
-                self._stop("stopped", "counterexample again yields an O-essential H already entails",
+                self._stop(EventKind.STOPPED, "counterexample again yields an O-essential H already entails",
                            logging.WARNING,
                            "Counterexample %s again yields O-essential %s, already entailed "
                            "by H; no progress is possible. Stopping after %d iteration(s); "
@@ -544,7 +558,7 @@ class _LearningRun:
             logger.info("  Adding to H: %s", alpha)
             self.H.add(alpha)
         logger.info("  |H| = %d", len(self.H))
-        self._emit("learned", cex=counterexample, added=alpha if alpha_added else None, links=new_links)
+        self._emit(EventKind.LEARNED, cex=counterexample, added=alpha if alpha_added else None, links=new_links)
 
         # Not in the paper: the counterexample may hold more than α (e.g. α came
         # from a zoom into a subtree).  While H misses it, it is still a positive
@@ -556,7 +570,7 @@ class _LearningRun:
     # Events, and how learning ends
     # ------------------------------------------------------------------
 
-    def _stop(self, event: str, reason: Optional[str], level: int, msg: str, *args) -> None:
+    def _stop(self, event: EventKind, reason: Optional[str], level: int, msg: str, *args) -> None:
         """End learning: log *msg* (at *level*, as from the caller's line), emit the run's
         final *event* with *reason*, and stop the loop.  Every ending inside the run comes
         here; an ``OracleError`` ends it in ``learn_el_terminology``."""
@@ -566,7 +580,7 @@ class _LearningRun:
 
     def _emit(
         self,
-        event: str,
+        event: EventKind,
         cex: Optional[GCI] = None,
         added: Optional[GCI] = None,
         reason: Optional[str] = None,
@@ -587,10 +601,19 @@ class _LearningRun:
         ))
 
 
+class _EQStatus(StrEnum):
+    """How one EQ came back to the loop (``_LearningRun._ask_eq``)."""
+
+    COUNTEREXAMPLE = "counterexample"   # a counterexample to learn from (or a confirmed proposal)
+    REPAIRED = "repaired"               # the repair step changed H instead
+    COMPLETE = "complete"               # H is complete
+    FAILED_EQ = "failed_eq"             # no usable answer
+
+
 @dataclass(frozen=True)
 class _EQResult:
     """Outcome of one EQ attempt (including any mid-EQ or post-EQ hypothesis repair)."""
-    status: str                           # "counterexample" | "repaired" | "complete" | "failed_eq"
+    status: _EQStatus
     counterexample: Optional[GCI] = None
     h_changed: bool = False
     error: Optional[OracleError] = None
