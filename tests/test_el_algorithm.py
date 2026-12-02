@@ -475,7 +475,7 @@ class _BeliefOracle(Oracle):
             alpha = GCI(h.lhs, conjoin(core)) if core else None
             if alpha is not None and (h, alpha) not in self.proposed:
                 self.proposed.add((h, alpha))
-                self.__dict__.setdefault("followed_from_H", []).append(alpha)
+                self.followed_from_H.append(alpha)
         for gci in sorted(self.O, key=str):
             if not entails(H, gci):
                 return gci
@@ -553,7 +553,7 @@ def test_60_failed_eq_repaired_is_no_failed_eq():
 
         def _EQ(self, H):
             if self.eq_count == 2:
-                self.__dict__.setdefault("followed_from_H", []).append(GCI(_BIRD, _ANIMAL))
+                self.followed_from_H.append(GCI(_BIRD, _ANIMAL))
                 raise OracleError("no usable counterexample in 10 attempts")
             return super()._EQ(H)
 
@@ -599,7 +599,7 @@ class _ProposesOnce(_BeliefOracle):
 
     def _EQ(self, H):
         if self.eq_count == 1:
-            self.__dict__.setdefault("followed_from_H", []).append(GCI(_BIRD, _lays("Egg")))
+            self.followed_from_H.append(GCI(_BIRD, _lays("Egg")))
             return self.first
         for gci in sorted(self.O, key=str):
             if not entails(H, gci):
@@ -634,7 +634,7 @@ def test_63_progress_guard_forgets_after_a_repair(monkeypatch):
             if n == 2:
                 return GCI(A, C_)
             if n == 4:
-                self.__dict__.setdefault("followed_from_H", []).append(GCI(A, D_))
+                self.followed_from_H.append(GCI(A, D_))
             if n in (3, 4):
                 return GCI(A, B_)
             return GCI(A, E_) if not entails(H, GCI(A, E_)) else None
@@ -677,7 +677,7 @@ def test_66_repair_during_eq():
         def _EQ(self, H):
             self.hook_seen.append(self.repair_now is not None)
             if self.eq_count == 2:
-                self.__dict__.setdefault("followed_from_H", []).append(GCI(_BIRD, _ANIMAL))
+                self.followed_from_H.append(GCI(_BIRD, _ANIMAL))
                 if self.repair_now is not None and self.repair_now():
                     self.ended_early += 1
                     raise HRepaired()
@@ -709,7 +709,7 @@ def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
     class AtOnce(_BeliefOracle):
         def _EQ(self, H):
             if entails(H, alpha) and not entails(self.O, next(iter(H))):
-                self.__dict__.setdefault("followed_from_H", []).append(alpha)
+                self.followed_from_H.append(alpha)
                 if self.repair_now is not None and self.repair_now():
                     raise HRepaired()
             for gci in sorted(self.O, key=str):
@@ -787,7 +787,7 @@ def test_73_second_run_on_the_same_oracle_starts_from_scratch():
     H_fresh = learn_el_terminology(fresh, max_iterations=10, precomputation=False)
     assert H2 == H_fresh and entails(H2, GCI(_BIRD, _BACKBONE))
     assert (oracle.mq_count, oracle.eq_count) == (fresh.mq_count, fresh.eq_count)
-    assert "refuted" not in oracle.__dict__ and "repair_log" not in oracle.__dict__
+    assert oracle.refuted == [] and oracle.repair_log == []
 
 
 def test_74_learned_event_reports_only_what_was_added(monkeypatch):

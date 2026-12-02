@@ -1158,8 +1158,7 @@ def test_72_start_run_forgets_the_previous_run(tmp_path):
     assert (oracle._accepted, oracle._mask_accepted) == (0, 0)
     assert oracle.eq_outcomes == Counter() and oracle.eq_proposals == []
     assert oracle.query_stats == {} and oracle.truncated == 0
-    for key in ("refuted", "followed_from_H", "repair_log", "repair_exit"):
-        assert key not in oracle.__dict__
+    assert (oracle.refuted, oracle.followed_from_H, oracle.repair_log, oracle.repair_exit) == ([], [], [], None)
     assert oracle.take_followed_from_H() == []
     assert oracle.MQ(_gci("A SubClassOf B")) is True  # no longer refuted: the model is asked
     oracle._accepted = 1                              # the new run's first counterexample

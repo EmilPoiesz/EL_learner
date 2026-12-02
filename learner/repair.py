@@ -100,14 +100,6 @@ def _new_event(eq: int, proposal: str) -> dict:
     }
 
 
-def _refuted(oracle: Oracle) -> list[GCI]:
-    return oracle.__dict__.setdefault("refuted", [])
-
-
-def _repair_log(oracle: Oracle, event: dict) -> None:
-    oracle.__dict__.setdefault("repair_log", []).append(event)
-
-
 class HypothesisRepairer:
     """Pluggable hypothesis-repair engine bound to a learning run via ``attach()``.
 
@@ -144,7 +136,7 @@ class HypothesisRepairer:
 
     def detach(self, oracle: Oracle) -> None:
         """Remove per-run hooks installed on *oracle* (safe to call even if attach failed)."""
-        oracle.__dict__.pop("repair_now", None)
+        oracle.repair_now = None
 
     @contextmanager
     def session(
@@ -180,7 +172,7 @@ class HypothesisRepairer:
         oracle = self.oracle
         if oracle is None:
             raise RuntimeError("HypothesisRepairer is not bound to an oracle.")
-        return _refuted(oracle)
+        return oracle.refuted
 
     def is_denied(self, q: GCI, event: dict) -> bool:
         """Whether the teacher denies *q* when asked on its own."""
@@ -324,16 +316,16 @@ class HypothesisRepairer:
                 else:
                     exit_ = EXIT_DENIED
                     event["outcome"] = "H already weakened; denied"
-            event["exit"] = oracle.__dict__["repair_exit"] = exit_
-            _repair_log(oracle, event)
+            event["exit"] = oracle.repair_exit = exit_
+            oracle.repair_log.append(event)
             return False
         event = _new_event(eq, str(alpha))
         if H.entails_with(set(), alpha):
             # True of anything (e.g. ⊤ on the right): it points at no axiom of H, and
             # any axiom select_culprits() would name is correct for all it shows.
             event["outcome"] = "follows from the empty H, skipped"
-            event["exit"] = oracle.__dict__["repair_exit"] = EXIT_UNCHANGED
-            _repair_log(oracle, event)
+            event["exit"] = oracle.repair_exit = EXIT_UNCHANGED
+            oracle.repair_log.append(event)
             return False
         J = self.select_culprits(alpha)
         event["culprits"] = [str(h) for h in J]
@@ -343,7 +335,7 @@ class HypothesisRepairer:
                 self.enforce(event)
                 changed = bool(event["weakened"])
                 exit_ = self.resolve_proposal(alpha, event)
-        event["exit"] = oracle.__dict__["repair_exit"] = exit_ if changed else EXIT_UNCHANGED
+        event["exit"] = oracle.repair_exit = exit_ if changed else EXIT_UNCHANGED
         event["outcome"] = (
             "nothing denied" if not event["refuted"]
             else "H still entails a refuted statement" if event.get("still_entailed")
@@ -351,7 +343,7 @@ class HypothesisRepairer:
         )
         logger.info("Repair at EQ %d: %s follows from %s; refuted %s; %s",
                     eq, alpha, event["culprits"], event["refuted"], event["outcome"])
-        _repair_log(oracle, event)
+        oracle.repair_log.append(event)
         return changed
 
     def repair_followed(self, eq: int) -> bool:
@@ -359,7 +351,7 @@ class HypothesisRepairer:
         Returns whether H changed."""
         oracle, _ = self._bound()
         changed = False
-        oracle.__dict__["repair_exit"] = None
+        oracle.repair_exit = None
         for alpha in dict.fromkeys(oracle.take_followed_from_H()):
             changed = self.repair_one(alpha, eq) or changed
         return changed
@@ -374,7 +366,7 @@ class HypothesisRepairer:
             self.enforce(event)
         event["outcome"] = "H still entails a refuted statement" if event.get("still_entailed") else "repaired"
         logger.info("Repair check at EQ %d: refuted %s; weakened %s", eq, event["refuted"], event["weakened"])
-        _repair_log(oracle, event)
+        oracle.repair_log.append(event)
         return bool(event["weakened"])
 
     def filter_counterexample(self, gci: GCI, eq: int) -> Optional[GCI]:
@@ -391,7 +383,7 @@ class HypothesisRepairer:
         event = _new_event(eq, f"(counterexample) {gci}")
         event["weakened"] = [f"{gci}  →  {weaker if weaker is not None else 'removed'}"]
         event["outcome"] = "counterexample weakened"
-        _repair_log(oracle, event)
+        oracle.repair_log.append(event)
         logger.info("Counterexample %s implies a refuted statement; processed as %s.", gci, weaker)
         return weaker
 

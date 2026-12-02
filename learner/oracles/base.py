@@ -105,6 +105,7 @@ class Oracle(ABC):
         self.mq_count: int = 0
         self.eq_count: int = 0
         self.mq_by_step: Counter = Counter()
+        self._new_repair_state()
 
     def reset_counts(self) -> None:
         """Reset MQ and EQ call counters to zero."""
@@ -112,32 +113,43 @@ class Oracle(ABC):
         self.eq_count = 0
         self.mq_by_step = Counter()
 
-    # The repair step's per-run state, kept on the oracle (see learner/repair.py).
-    refuted: tuple[GCI, ...] | list[GCI] = ()
-    followed_from_H: tuple[GCI, ...] | list[GCI] = ()
-    repair_log: Optional[list[dict]] = None
-    repair_exit: Optional[str] = None
-    _RUN_STATE = (
-        "refuted",
-        "followed_from_H",
-        "repair_log",
-        "repair_exit",
-        "repair_now",
-        "collect_followed_from_H",
-    )
+    def _new_repair_state(self) -> None:
+        """The repair step's per-run state, kept on the oracle (see ``learner/repair.py``):
+
+        refuted          statements the repair step refuted; every later MQ answers no
+                         to a GCI that implies one (``is_refuted``)
+        followed_from_H  counterexample proposals that already followed from H, waiting
+                         for the repair step (``record_followed_from_H``)
+        repair_log       one event per repair, for the report
+        repair_exit      how the last repair left
+        repair_now       set by the learner for a run with repair: a callable that repairs
+                         H from the proposals that followed from H so far and says whether
+                         H changed; an oracle that makes such proposals calls it at once
+                         and, on True, ends the EQ with ``HRepaired``
+        collect_followed_from_H
+                         set by the learner for a run with repair: an oracle records the
+                         proposals that follow from H only then, since only the repair
+                         step takes them (code review 2026-12-01, 31: without repair the
+                         list only grew)
+        """
+        self.refuted: list[GCI] = []
+        self.followed_from_H: list[GCI] = []
+        self.repair_log: list[dict] = []
+        self.repair_exit: Optional[str] = None
+        self.repair_now: Optional[Callable[[], bool]] = None
+        self.collect_followed_from_H: bool = False
 
     def start_run(self) -> None:
         """Called by ``learn_el_terminology`` before it learns: forget whatever a previous
         run on this oracle left behind, so that a second run on the same oracle object
-        goes as on a fresh one.  Zeroes the call counts and drops the repair step's
-        state (refuted statements, proposals that followed from H, the repair log).
+        goes as on a fresh one.  Zeroes the call counts and starts the repair step's
+        state afresh (refuted statements, proposals that followed from H, the repair log).
         An oracle with more per-run state (prompt feedback, the masked phase) extends
         this; H and its reasoner start afresh with the learner's ``Hypothesis``.  Kept:
         what holds across runs, such as cached answers.  The state stays readable after
         the run, for the report."""
         self.reset_counts()
-        for key in self._RUN_STATE:
-            self.__dict__.pop(key, None)
+        self._new_repair_state()
 
     def count_mq(self) -> None:
         """Count one MQ, towards the current step."""
@@ -178,25 +190,15 @@ class Oracle(ABC):
         this; for the others it is the MQ."""
         return self.MQ(gci)
 
-    # With repair enabled, the learner sets this to a callable that repairs H from the
-    # proposals that followed from H so far and says whether H changed; an oracle that
-    # makes such proposals calls it at once and, on True, ends the EQ with HRepaired.
-    repair_now: Optional[Callable[[], bool]] = None
-
     def failed_eq_repaired(self) -> None:
         """Called when an EQ gave no usable counterexample but the repair step changed H
         with its proposals, so the learner counts it as progress, not as a failed EQ.  An
         oracle that tells its next EQ about failed ones (the LLM oracle) forgets this one."""
 
-    # Set by the learner for a run with repair: an oracle that makes proposals records
-    # the ones that follow from H (``followed_from_H``) only then, since only the repair
-    # step takes them (code review 2026-12-01, 31: without repair the list only grew).
-    collect_followed_from_H: bool = False
-
     def record_followed_from_H(self, gci: GCI) -> None:
         """Record a counterexample proposal that already followed from H."""
         if self.collect_followed_from_H:
-            self.__dict__.setdefault("followed_from_H", []).append(gci)
+            self.followed_from_H.append(gci)
 
     def take_followed_from_H(self) -> list[GCI]:
         """The counterexample proposals since the last call that already followed from
