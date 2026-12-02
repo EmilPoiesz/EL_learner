@@ -69,11 +69,10 @@ def test_1_catalogue_matches_parser():
 
 
 def test_2_choices_are_the_codes():
-    from learner.oracles.llm_oracle import BACKENDS, PROMPT_STYLES
     from learner.prompts.llm_prompts import CHECK_DOMAINS
+    from utils.llm_backend import BACKENDS
     choices = lambda key: list(BY_KEY[key].choices)
     assert choices("oracle.backend") == list(BACKENDS)
-    assert choices("oracle.mq.prompt") == list(PROMPT_STYLES)
     assert choices("oracle.eq.check.domain") == list(CHECK_DOMAINS)
     for opt in OPTIONS:
         assert opt.help, opt.key
@@ -118,16 +117,15 @@ def test_4_to_argv():
     for flag in ("--model", "--ontology", "--seed", "--cluster"):
         assert flag not in argv                     # job options, or several to pick from
     expected = {"--max-eqs": "50", "--max-failed-eqs": "5", "--oracle": "signature",
-                "--prompt": "paper-advanced", "--eq": "oracle",
                 "--eq-temperature": "1.0", "--eq-attempts": "3"}
     flags = [a for a in argv if a.startswith("--")]
     assert set(flags) == set(expected) | {"--no-precompute", "--eq-memory"}
     rest = [a for a in argv if a not in ("--no-precompute", "--eq-memory")]
     assert dict(zip(rest[::2], rest[1::2])) == expected
     one = {**STANDARD, "ontologies": ["animals"], "seeds": [3],
-           "learner": {"phase1": True}, "oracle": {"kind": "axioms", "max_new_tokens": None}}
+           "learner": {"phase1": True}, "oracle": {"kind": "signature", "max_new_tokens": None}}
     assert config_schema.to_argv(one) == ["--ontology", "ontologies/animals.owl", "--seed", "3",
-                                       "--oracle", "axioms"]
+                                       "--oracle", "signature"]
 
 
 def test_5_cli_config_then_command_line(tmp_path):
@@ -135,13 +133,12 @@ def test_5_cli_config_then_command_line(tmp_path):
     parser = run.build_parser()
     args = run.parse_args(parser, ["--config", path, "--ontology", "ontologies/university.owl",
                                     "--seed", "2", "--eq-attempts", "7"])
-    assert (args.oracle, args.prompt, args.eq_temperature) == \
-        ("signature", "paper-advanced", 1.0)
+    assert (args.oracle, args.eq_temperature) == ("signature", 1.0)
     assert args.no_precompute and args.eq_memory and args.max_failed_eqs == 5
     assert args.eq_attempts == 7                     # the command line wins
     assert (args.ontology, args.seed) == ("ontologies/university.owl", 2)
-    plain = run.parse_args(parser, ["--oracle", "axioms"])
-    assert plain.prompt == "paper-advanced" and not plain.no_precompute   # the default, as the standard
+    plain = run.parse_args(parser, ["--oracle", "signature"])
+    assert not plain.no_precompute and plain.eq_attempts == 3
 
 
 @pytest.mark.parametrize("argv, message", [
@@ -161,9 +158,9 @@ def test_7_command_line(tmp_path, capsys):
     path = _write(tmp_path, STANDARD)
     assert config_schema.main([path, "get", "seeds"]) == 0
     assert config_schema.main([path, "get", "model"]) == 0
-    assert config_schema.main([path, "get", "oracle.eq.kind"]) == 0
+    assert config_schema.main([path, "get", "oracle.kind"]) == 0
     assert config_schema.main([path, "get", "oracle.temperature"]) == 0
-    assert capsys.readouterr().out.split("\n")[:4] == ["0 1 2 3 4", "Mistral-7B-Instruct-v0.3", "oracle", "0.0"]
+    assert capsys.readouterr().out.split("\n")[:4] == ["0 1 2 3 4", "Mistral-7B-Instruct-v0.3", "signature", "0.0"]
     bad = _write(tmp_path, {**STANDARD, "seeds": "all"}, "bad.json")
     assert config_schema.main([bad, "get", "seeds"]) == 1
     assert "seeds: expected" in capsys.readouterr().err
@@ -175,7 +172,6 @@ def test_8_old_oracle_names(tmp_path):
     assert config_schema.value(config_schema.load(path), "oracle.kind") == "signature"
     assert config_schema.to_argv(old)[config_schema.to_argv(old).index("--oracle") + 1] == "signature"
     parser = run.build_parser()
-    assert run.parse_args(parser, ["--oracle", "taught"]).oracle == "axioms"
     assert run.parse_args(parser, ["--oracle", "parametric"]).oracle == "signature"
     with pytest.raises(SystemExit):
         run.parse_args(parser, ["--oracle", "grounded"])
@@ -201,57 +197,39 @@ def test_9_review_fixes(tmp_path, capsys):
     assert run.parse_args(parser, ["--eq-memory", "--no-precompute"]).no_precompute
 
 
-def test_10_prompt_list(tmp_path, capsys):
-    many = {**STANDARD, "oracle": {**STANDARD["oracle"], "mq": {"prompt": ["paper-simple", "paper-nl-advanced"],
-                                                                  "asked_as": "paper"}}}
-    path = _write(tmp_path, many)
-    assert "--prompt" not in config_schema.to_argv(many)
-    pick = ["--config", path, "--ontology", "ontologies/animals.owl", "--seed", "0"]
-    parser = run.build_parser()
-    assert run.parse_args(parser, pick + ["--prompt", "paper-nl-advanced"]).prompt == "paper-nl-advanced"
-    for extra, message in (([], "pick one with --prompt"), (["--prompt", "paper-advanced"], "not in the config")):
-        with pytest.raises(SystemExit):
-            run.parse_args(parser, pick + extra)
-        assert message in capsys.readouterr().err
-    one = {**many, "oracle": {**many["oracle"], "mq": {"prompt": ["paper-simple"], "asked_as": "check"}}}
-    argv = config_schema.to_argv(one)
-    assert argv[argv.index("--prompt") + 1] == "paper-simple"
-    assert argv[argv.index("--mq-asked-as") + 1] == "check"
-    with pytest.raises(ConfigError, match="'paper-s' is not one of"):
-        config_schema.load(_write(tmp_path, {**many, "oracle": {**many["oracle"], "mq": {"prompt": ["paper-s"]}}}, "bad.json"))
+def test_10_legacy_paper_keys_ignored(tmp_path):
+    legacy = {
+        **STANDARD,
+        "oracle": {
+            **STANDARD["oracle"],
+            "mq": {"prompt": ["paper-simple", "paper-nl-advanced"], "asked_as": "check"},
+            "eq": {**STANDARD["oracle"]["eq"], "kind": "pac", "epsilon": 0.2, "delta": 0.1},
+        },
+    }
+    loaded = config_schema.load(_write(tmp_path, legacy))
+    assert loaded == legacy
+    argv = config_schema.to_argv(loaded)
+    for flag in ("--prompt", "--mq-asked-as", "--eq", "--epsilon", "--delta"):
+        assert flag not in argv
 
 
-@pytest.mark.parametrize("oracle, message", [
-    ({"max_new_tokens": 0}, "max_new_tokens: expected a whole number ≥ 1"),
-    ({"eq": {"kind": "pac", "epsilon": 0}}, "epsilon: expected a number > 0"),
-    ({"eq": {"kind": "pac", "delta": 0}}, "delta: expected a number > 0 and < 1"),
-    ({"eq": {"kind": "pac", "delta": 1}}, "delta: expected a number > 0 and < 1"),
-])
-def test_11_values_that_crash_a_job(tmp_path, capsys, oracle, message):
-    bad = {**STANDARD, "oracle": {**STANDARD["oracle"], **oracle}}
-    with pytest.raises(ConfigError, match=message):
+def test_11_values_that_crash_a_job(tmp_path, capsys):
+    bad = {**STANDARD, "oracle": {**STANDARD["oracle"], "max_new_tokens": 0}}
+    with pytest.raises(ConfigError, match="max_new_tokens: expected a whole number ≥ 1"):
         config_schema.load(_write(tmp_path, bad))
-    flag, value = {"max_new_tokens": ("--max-new-tokens", "0"), "epsilon": ("--epsilon", "0"),
-                   "delta": ("--delta", str(oracle.get("eq", {}).get("delta")))}[message.split(":")[0]]
     with pytest.raises(SystemExit):
-        run.parse_args(run.build_parser(), [flag, value])
+        run.parse_args(run.build_parser(), ["--max-new-tokens", "0"])
     assert "expected a" in capsys.readouterr().err
-    ok = {**STANDARD, "oracle": {**STANDARD["oracle"], "max_new_tokens": 1, "eq": {"kind": "pac", "epsilon": 0.5,
-                                                                                    "delta": 0.5}}}
+    ok = {**STANDARD, "oracle": {**STANDARD["oracle"], "max_new_tokens": 1}}
     config_schema.load(_write(tmp_path, ok, "ok.json"))
 
 
-def test_12_repair_needs_llm_eqs(tmp_path, capsys):
+def test_12_repair_needs_llm_eqs(capsys):
     parser = run.build_parser()
-    for argv in (["--repair"], ["--oracle", "signature", "--eq", "pac", "--repair"]):
-        with pytest.raises(SystemExit):
-            run.parse_args(parser, argv)
-        assert "--repair needs an LLM's own equivalence queries" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        run.parse_args(parser, ["--repair"])
+    assert "--repair needs --oracle signature" in capsys.readouterr().err
     assert run.parse_args(parser, ["--oracle", "signature", "--repair"]).repair
-    pac = {**STANDARD, "oracle": {**STANDARD["oracle"], "eq": {"kind": "pac"}}, "learner": {"repair": True}}
-    with pytest.raises(SystemExit):                       # also from a config
-        run.parse_args(parser, ["--config", _write(tmp_path, pac), "--ontology", "ontologies/animals.owl",
-                                 "--seed", "0"])
 
 
 def test_13_command_line_undoes_config_bools(tmp_path):

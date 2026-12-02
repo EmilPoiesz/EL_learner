@@ -1,7 +1,6 @@
 """
-Prompt templates for LLMOracle equivalence queries, counterexample checks, and
-retry feedback (the original ExactLearner-LLM MQ prompts live in
-``learner/prompts/paper_prompts.py``).  Pure functions, no model.
+Prompt templates and answer parsers for LLMOracle membership queries,
+equivalence queries, and retry feedback.  Pure functions, no model.
 """
 
 from __future__ import annotations
@@ -10,8 +9,8 @@ import ast
 import re
 from typing import Sequence
 
-from learner.el_types import GCI
-from utils.el_syntax import gci_to_manchester, hypothesis_to_manchester
+from learner.el_types import ELConcept, GCI
+from utils.el_syntax import hypothesis_to_manchester
 
 
 def _scope(sig: set[str] | Sequence[str], roles: set[str]) -> tuple[str, str]:
@@ -31,26 +30,79 @@ _EQ_SYSTEM_INTRO = (
     "counterexample is a statement that is true in O but does not follow from H."
 )
 _EQ_SYSTEM_OUTRO = "Follow the output format exactly as specified, without explanation."
-EQ_SYSTEM_SIGNATURE = (
+EQ_SYSTEM_PROMPT = (
     f"{_EQ_SYSTEM_INTRO} O describes the domain that these names are about; answer "
     f"from your own knowledge of that domain. {_EQ_SYSTEM_OUTRO}"
 )
 
 
-def eq_system_message(axioms: set[GCI] | None) -> str:
-    """EQ system message: ``EQ_SYSTEM_SIGNATURE``, or grounded with *axioms*."""
-    if axioms is None:
-        return EQ_SYSTEM_SIGNATURE
-    text = "\n".join(f"  {gci_to_manchester(g)}" for g in sorted(axioms, key=str))
-    return f"{_EQ_SYSTEM_INTRO} O is:\n{text}\n\n{_EQ_SYSTEM_OUTRO}"
-
-
 # ---------------------------------------------------------------------------
-# Counterexample check
+# Membership queries (natural-language True/False questions)
 # ---------------------------------------------------------------------------
 
-CHECK_SYSTEM_PROMPT = "Answer with only True or False."
+MQ_SYSTEM_PROMPT = "Answer with only True or False."
 CHECK_DOMAINS = ("off", "names")
+
+
+def _conjuncts(concept: ELConcept) -> list[ELConcept]:
+    return ([ELConcept({a}) for a in concept.atoms]
+            + [ELConcept(set(), {e}) for e in concept.existentials])
+
+
+def _concept_order(concept: ELConcept) -> tuple:
+    """Deterministic ordering of EL conjuncts (named classes, intersections, existentials;
+    ``owl:Thing`` sorts after domain names)."""
+    parts = _conjuncts(concept)
+    if not parts:
+        return (1, 1, "")
+    if len(parts) > 1:
+        return (2, sorted(map(_concept_order, parts)))
+    if concept.atoms:
+        return (1, 0, next(iter(concept.atoms)))
+    (role, filler), = concept.existentials
+    return (3, role, _concept_order(filler))
+
+
+def _manchester_for_nl(concept: ELConcept, nested: bool = False) -> str:
+    """Render *concept* in the Manchester shape expected by :func:`_rewrite_natural_language`."""
+    parts = _conjuncts(concept)
+    if not parts:
+        return "Thing"
+    if len(parts) > 1:
+        text = " and ".join(_manchester_for_nl(p, nested=True) for p in sorted(parts, key=_concept_order))
+    elif concept.atoms:
+        return next(iter(concept.atoms))
+    else:
+        (role, filler), = concept.existentials
+        text = f"{role} some {_manchester_for_nl(filler, nested=True)}"
+    return f"({text})" if nested else text
+
+
+def _rewrite_natural_language(message: str) -> str:
+    """Rewrite a Manchester GCI into the natural-language MQ question."""
+    if " SubClassOf " in message:
+        lhs, rhs = message.split(" SubClassOf ", 1)
+        return (f"Can {_rewrite_natural_language(lhs)} be considered a subcategory of "
+                f"'{_rewrite_natural_language(rhs)}'?")
+    if " and " in message:
+        first, rest = message.split(" and ", 1)
+        return f"{_rewrite_natural_language(first)} that is also {_rewrite_natural_language(rest)}"
+    if " some " in message:
+        role, filler = message.split(" some ", 1)
+        return f"something that {_rewrite_natural_language(role)} some {_rewrite_natural_language(filler)}"
+    if message.startswith("(") and message.endswith(")"):
+        return _rewrite_natural_language(message[1:-1])
+    return message
+
+
+def mq_prompt(gci: GCI) -> str:
+    """Render *gci* as a natural-language membership query question."""
+    return _rewrite_natural_language(f"{_manchester_for_nl(gci.lhs)} SubClassOf {_manchester_for_nl(gci.rhs)}")
+
+
+def is_true(response: str) -> bool:
+    """Strict True/False parser: True iff *response* (ignoring case, ``'.'``, and literal ``'\\n'``) is ``'true'``."""
+    return response.lower().replace(".", "").replace("\\n", "").strip() == "true"
 
 
 def domain_note(sig: set[str], roles: set[str]) -> str:
@@ -62,11 +114,11 @@ def domain_note(sig: set[str], roles: set[str]) -> str:
             "of that domain.")
 
 
-def check_system(base: str, domain: str, sig: set[str], roles: set[str]) -> str:
-    """Counterexample-check system prompt, optionally followed by the domain note."""
+def mq_system_prompt(domain: str, sig: set[str], roles: set[str]) -> str:
+    """MQ system prompt, optionally followed by the domain-context note."""
     if domain == "off":
-        return base
-    return f"{base}\n\n{domain_note(sig, roles)}"
+        return MQ_SYSTEM_PROMPT
+    return f"{MQ_SYSTEM_PROMPT}\n\n{domain_note(sig, roles)}"
 
 
 # ---------------------------------------------------------------------------
@@ -81,6 +133,9 @@ EQ_EXAMPLES_G2B = (
 
 NONE_LINE = ("If every statement you know to be true in O already follows from H, reply with "
              "exactly one word instead: none.\n")
+
+EL_RULES_LINE = ("Use only 'SubClassOf', 'and', and 'some' (no 'not', 'DisjointWith', 'only', "
+                 "'or', or cardinality restrictions).\n")
 
 
 def _eq_context(sig: set[str], roles: set[str], H: set[GCI],
@@ -100,12 +155,14 @@ def _eq_context(sig: set[str], roles: set[str], H: set[GCI],
 
 def eq_counterexample_prompt(sig: set[str], roles: set[str], H: set[GCI],
                              feedback: Sequence[str] = (),
-                             allow_none: bool = True) -> str:
+                             allow_none: bool = True,
+                             el_rules: bool = False) -> str:
     """Prompt asking for one Manchester-syntax counterexample (or ``"none"`` if *allow_none*)."""
     examples = "".join(f"  {e}\n" for e in EQ_EXAMPLES_G2B)
     return _eq_context(sig, roles, H, feedback) + (
         "Name one counterexample: a statement that is true in O but does not follow from H.\n"
         + (NONE_LINE if allow_none else "")
+        + (EL_RULES_LINE if el_rules else "")
         + "Output exactly one line in Manchester syntax, for example, about cars:\n"
         f"{examples}Output nothing else."
     )
@@ -155,8 +212,14 @@ def _explain_form(answer: str, reason: str) -> str:
     return ""
 
 
-def explain_unusable(reason: str) -> str:
+def explain_unusable(reason: str, allow_none: bool = True) -> str:
     """One corrective sentence for a parser or scope-check failure *reason*."""
+    if reason == "no answer line in ''":
+        tail = " or 'none' if nothing is missing." if allow_none else "."
+        return (
+            "Your previous response ended before giving an answer (likely cut off while reasoning). "
+            f"Keep your reasoning brief and output one line in Manchester syntax{tail}"
+        )
     quoted = re.match(r"""^('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")(?: is not of the form|: )""", reason, flags=re.S)
     answer = ast.literal_eval(quoted.group(1)) if quoted else ""
     words = set(re.findall(r"[A-Za-z]+", answer))

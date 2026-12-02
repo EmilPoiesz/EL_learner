@@ -69,8 +69,8 @@ def test_3_query_report():
             "new_tokens": 2, "seconds": 0.5,
         },
     }
-    inner = SimpleNamespace(mq_by_step={"saturation": 4, "Phase 1": 2}, query_stats=stats)
-    lines = reporting.query_report(SimpleNamespace(inner=inner), 12.3)    # PAC: the inner oracle's
+    oracle = SimpleNamespace(mq_by_step={"saturation": 4, "Phase 1": 2}, query_stats=stats)
+    lines = reporting.query_report(oracle, 12.3)
     assert lines[0] == "Learning took 12 s.  MQs by step: Phase 1 2 · saturation 4"
     rows = [line.split()[0] for line in lines[3:-1]]
     assert rows == ["EQ", "saturation", "total"]                           # in the algorithm's order
@@ -84,18 +84,14 @@ def test_3_query_report():
     assert reporting.query_report(SimpleNamespace(), 0)[0] == "Learning took 0 s.  MQs by step: none"
 
 
-def test_4_cut_off_count_through_pac(monkeypatch, capsys):
+def test_4_cut_off_count_reported(monkeypatch, capsys):
     monkeypatch.setattr(run, "learn_el_terminology", lambda oracle, **kwargs: set())
-    for wrapped in (False, True):
-        llm = SimpleNamespace(
-            mq_count=0, eq_count=0, axioms=set(), signature={"A"},
-            make_H_MQ=lambda H: lambda gci: False, truncated=3,
-        )
-        # PAC: a wrapper without a count of its own around the LLM oracle.
-        oracle = SimpleNamespace(**{k: v for k, v in vars(llm).items() if k != "truncated"}, inner=llm) \
-            if wrapped else llm
-        run.run_and_report(oracle, verbose=False, judge=lambda gci: True)
-        assert "cut off while reasoning: 3" in capsys.readouterr().out
+    llm = SimpleNamespace(
+        mq_count=0, eq_count=0, axioms=set(), signature={"A"},
+        make_H_MQ=lambda H: lambda gci: False, truncated=3,
+    )
+    run.run_and_report(llm, verbose=False, judge=lambda gci: True)
+    assert "cut off while reasoning: 3" in capsys.readouterr().out
 
 
 def test_5_result_json_and_events_jsonl(tmp_path):
@@ -261,8 +257,8 @@ def test_8_cli_main_dispatch_and_exit_codes(monkeypatch):
         seen["reasoner"] = (args, output, run_meta)
         return True
 
-    def fake_llm(args, eq_settings, max_new_tokens, output, run_meta):
-        seen["llm"] = (args, eq_settings, max_new_tokens, output, run_meta)
+    def fake_llm(args, query_settings, output, run_meta):
+        seen["llm"] = (args, query_settings, output, run_meta)
         return False
 
     monkeypatch.setattr(run, "run_reasoner", fake_reasoner)
@@ -272,14 +268,14 @@ def test_8_cli_main_dispatch_and_exit_codes(monkeypatch):
     assert rc == 0
     args, output, meta = seen["reasoner"]
     assert args.ontology == "ontologies/medical.ttl" and args.seed == 3 and not args.verbose
-    assert args.no_precompute and args.eq == "oracle"
+    assert args.no_precompute
     assert output.endswith(os.path.join("ontologies", "learned", "out.ttl"))
     assert meta["oracle"] == "reasoner" and meta["backend"] is None
 
     rc_llm = run.main(["--oracle", "signature", "--model", "/models/Qwen3-14B/", "--no-thinking", "--repair"])
     assert rc_llm == 1
-    args, eq_settings, max_new_tokens, output, meta = seen["llm"]
-    assert args.oracle == "signature" and args.no_thinking and max_new_tokens == 2
+    args, query_settings, output, meta = seen["llm"]
+    assert args.oracle == "signature" and args.no_thinking and query_settings.max_new_tokens == 1024
     assert args.repair and meta["model"] == "Qwen3-14B" and meta["backend"] == "vllm"
 
     with pytest.raises(SystemExit):

@@ -134,7 +134,7 @@ def query_report(oracle: Oracle, seconds: float) -> list[str]:
     """The report's lines on what learning asked: the MQs by step of the algorithm,
     and for an LLM oracle its model calls by step and kind of query, with tokens and
     time; then one line "QUERIES {json}" with all of it, for scripts."""
-    base = getattr(oracle, "inner", oracle)        # PAC: the inner oracle counts sampling too
+    base = oracle
     by_step = dict(getattr(base, "mq_by_step", {}))
     order = [s for s in (*STEPS, "other") if by_step.get(s)]
     lines = [
@@ -215,6 +215,7 @@ def print_result_report(
     ref_score: dict | None = None,
     score_reference: str | None = None,
     score_firm: str | None = None,
+    skipped_axioms: list[str] | None = None,
 ) -> None:
     section("Result")
     print(f"\n  |H| = {len(H)}  (target |O| = {len(target_O)})")
@@ -232,7 +233,7 @@ def print_result_report(
 
     # The parsed GCIs (target_O) are the file's EL GCIs only; O reasons over the
     # whole file.  Completeness then also needs H to entail every statement O does.
-    skipped = getattr(getattr(oracle, "inner", oracle), "skipped_axioms", [])
+    skipped = skipped_axioms if skipped_axioms is not None else getattr(oracle, "skipped_axioms", [])
     if skipped:
         print(
             f"\n  Note: {len(skipped)} axiom(s) of the file are not EL GCIs and not among the "
@@ -257,12 +258,6 @@ def print_result_report(
     outcomes = getattr(oracle, "eq_outcomes", None)
     if outcomes:
         print("  " + format_outcomes(outcomes))
-    sampler = getattr(oracle, "sampler", None)
-    if sampler is not None:   # PACOracle
-        print(
-            f"  PAC samples: {sampler.provided} of {sampler.budget}  |  "
-            f"MQs while sampling: {oracle.sample_mq_count}"
-        )
     for line in queries:
         print("  " + line)
 
@@ -318,7 +313,7 @@ def build_result_payload(
     repairs = getattr(oracle, "repair_log", None)
     refuted_list = refuted_statements(oracle, repairs)
     outcomes = getattr(oracle, "eq_outcomes", None)
-    proposals = getattr(getattr(oracle, "inner", oracle), "eq_proposals", None)
+    proposals = getattr(oracle, "eq_proposals", None)
     sorted_H = sorted(H, key=str)
     return {
         "schema_version": 1,

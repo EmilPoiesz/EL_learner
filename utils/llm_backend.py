@@ -165,6 +165,50 @@ class LLMBackend(ABC):
         ``do_sample``, optional ``temperature``/``top_k``/``top_p``/``repetition_penalty``).
         ``fresh=True`` draws from an isolated sampling RNG stream (for repair questions)."""
 
+    def build_messages(self, system: str, prompt: str) -> list[dict]:
+        """Format *system* and *prompt* as chat messages, folding *system* into the
+        user turn when the chat template drops or rejects the system role."""
+        if self.system_dropped and system:
+            return [{"role": "user", "content": f"{system}\n\n{prompt}"}]
+        return [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ]
+
+    def cache_params(self, max_new_tokens: int, sampling: dict | None) -> dict:
+        """Cache-key parameters for a generation request."""
+        params = {
+            "max_new_tokens": max_new_tokens,
+            **(sampling or {"do_sample": False}),
+            **self.template_kwargs,
+        }
+        if self.name != "hf":
+            params["backend"] = self.name
+        return params
+
+    def generation_config(self, params: dict) -> dict:
+        """Strip cache-only keys from *params* before passing to :meth:`generate`."""
+        return {
+            k: v for k, v in params.items()
+            if k not in ("seed", "backend") and k not in self.template_kwargs
+        }
+
+    def is_reasoning(self, response: str) -> bool:
+        """Whether *response* contains a ``<think>`` reasoning trace."""
+        return self.thinks or response.lstrip().startswith("<think>")
+
+    def is_truncated(self, response: str) -> bool:
+        """Whether a reasoning response ran out of tokens before ``</think>``."""
+        return self.is_reasoning(response) and "</think>" not in response
+
+    def extract_answer(self, response: str) -> tuple[str, bool]:
+        """Return ``(answer_text, truncated)``, stripping any ``<think>...</think>`` trace."""
+        if not self.is_reasoning(response):
+            return response, False
+        if self.is_truncated(response):
+            return "", True
+        return after_think(response).strip(), False
+
     def count_tokens(self, messages: list[dict], response: str) -> dict:
         """The prompt's and the response's length in tokens; {} without a tokenizer."""
         tokenizer = self.tokenizer

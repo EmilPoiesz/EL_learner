@@ -114,6 +114,10 @@ class Oracle(ABC):
         self.mq_by_step = Counter()
 
     # The repair step's per-run state, kept on the oracle (see learner/repair.py).
+    refuted: tuple[GCI, ...] | list[GCI] = ()
+    followed_from_H: tuple[GCI, ...] | list[GCI] = ()
+    repair_log: Optional[list[dict]] = None
+    repair_exit: Optional[str] = None
     _RUN_STATE = (
         "refuted",
         "followed_from_H",
@@ -149,6 +153,10 @@ class Oracle(ABC):
         The learner is given this upfront as background knowledge.
         """
 
+    def is_refuted(self, gci: GCI) -> bool:
+        """Whether *gci* implies a statement refuted by the repair step."""
+        return any(gci_implies(gci, n) for n in self.refuted)
+
     def MQ(self, gci: GCI) -> bool:
         """
         Membership query: return True iff O entails the given GCI.
@@ -158,7 +166,7 @@ class Oracle(ABC):
         answered no without asking.
         """
         self.count_mq()
-        if any(gci_implies(gci, n) for n in self.__dict__.get("refuted", ())):
+        if self.is_refuted(gci):
             return False
         return self._MQ(gci)
 
@@ -199,11 +207,16 @@ class Oracle(ABC):
     # step takes them (code review 2026-12-01, 31: without repair the list only grew).
     collect_followed_from_H: bool = False
 
+    def record_followed_from_H(self, gci: GCI) -> None:
+        """Record a counterexample proposal that already followed from H."""
+        if self.collect_followed_from_H:
+            self.__dict__.setdefault("followed_from_H", []).append(gci)
+
     def take_followed_from_H(self) -> list[GCI]:
         """The counterexample proposals since the last call that already followed from
         H (an oracle that can make them records them in ``followed_from_H``)."""
-        out = list(self.__dict__.get("followed_from_H", ()))
-        self.__dict__["followed_from_H"] = []
+        out = list(self.followed_from_H)
+        self.followed_from_H = []
         return out
 
     def EQ(self, hypothesis: set[GCI]) -> Optional[GCI]:

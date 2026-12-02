@@ -454,10 +454,7 @@ def compute_right_essential(lhs: ELConcept, rhs: ELConcept, hypothesis: set[GCI]
     """
 
     # Collect all right-hand sides of H-axioms whose lhs == C' and conjoin with D'
-    rhs_parts_from_H = [
-        gci.rhs for gci in hypothesis
-        if gci.lhs == lhs
-    ]
+    rhs_parts_from_H = [ gci.rhs for gci in hypothesis if gci.lhs == lhs ]
     rhs_refined = conjoin([rhs, *rhs_parts_from_H])
 
     # 1) Concept Saturation

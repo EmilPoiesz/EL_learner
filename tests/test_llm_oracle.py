@@ -52,14 +52,17 @@ import re
 import pytest
 
 from utils.cache.cache import LLMCache
-from utils.llm_backend import HFBackend
+from utils.llm_backend import (
+    HFBackend, OLLAMA_SAMPLING, model_defaults_off, sampling_params, template_keeps_system,
+)
 from learner.el_types import ELConcept, GCI
 from learner.oracles.base import OracleError, step
 from learner.prompts import llm_prompts as prompts
 from utils.el_syntax import parse_manchester_gci
-from learner.oracles.llm_oracle import EQ_MIN_NEW_TOKENS, EQSettings, LLMOracle, query_kind, template_keeps_system
-from learner.prompts.llm_prompts import CHECK_SYSTEM_PROMPT
-from learner.prompts.paper_prompts import OLLAMA_SAMPLING, PAPER_SYSTEM_PROMPTS, upstream_natural_language
+from learner.oracles.llm_oracle import (
+    EQ_MIN_NEW_TOKENS, EQSettings, LLMOracle, MQSettings, QuerySettings, desaturate, query_kind,
+)
+from learner.prompts.llm_prompts import MQ_SYSTEM_PROMPT
 
 _GCI = GCI(ELConcept({"A"}), ELConcept({"B"}))
 
@@ -85,30 +88,19 @@ class _StubPipe:
         return [{"generated_text": messages + [{"role": "assistant", "content": reply}]}]
 
 
-def _oracle(tmp_path, responses: list[str]) -> LLMOracle:
-    # Bypass __init__: it loads a model and needs a running H-reasoner.
-    oracle = LLMOracle.__new__(LLMOracle)
-    oracle.mq_count = oracle.eq_count = 0
-    oracle._pipe = _StubPipe(responses)
-    oracle._engine = HFBackend.from_pipeline(oracle._pipe)
-    oracle._model_name = "stub"
-    oracle._max_new_tokens = 16
-    oracle._sampling = None
-    oracle._prompt_style = "paper-advanced"      # the standard's MQ: True/False per conjunct
-    oracle._mq_as_check = False
-    oracle._verbose = False
-    oracle._system_msg = PAPER_SYSTEM_PROMPTS["paper-advanced"]
-    oracle._sig = {"A", "B"}
-    oracle._roles = set()
-    oracle._h_reasoner = lambda gci: False
-    oracle._cache = LLMCache(enabled=True, db_path=str(tmp_path / "cache.db"))
-    oracle._seed = 0
-    oracle._eq = EQSettings()
-    oracle._eq_system_msg = None          # None: the MQ system message
-    oracle._rejected = ()
-    oracle._failed = ()
-    oracle._accepted = oracle._mask_accepted = 0
-    oracle._scope = None
+def _oracle(tmp_path, responses: list[str], *, settings: QuerySettings | None = None,
+            h_reasoner=None, roles: set[str] | None = None) -> LLMOracle:
+    pipe = _StubPipe(responses)
+    oracle = LLMOracle(
+        "stub",
+        {"A", "B"},
+        h_reasoner or (lambda gci: False),
+        roles=roles,
+        settings=settings or QuerySettings(max_new_tokens=16),
+        engine=HFBackend.from_pipeline(pipe),
+        cache=LLMCache(enabled=True, db_path=str(tmp_path / "cache.db")),
+    )
+    oracle._pipe = pipe
     return oracle
 
 
@@ -140,7 +132,7 @@ def test_2_unparseable_response_not_cached(tmp_path):
 def test_3_stale_cached_response_regenerated(tmp_path):
     oracle = _oracle(tmp_path, ["A SubClassOf B"])
     messages = [
-        {"role": "system", "content": oracle._system_msg},
+        {"role": "system", "content": MQ_SYSTEM_PROMPT},
         {"role": "user", "content": "Name one"},
     ]
     params = {"max_new_tokens": 16, "do_sample": False}
@@ -262,7 +254,7 @@ def test_16_eq_system_message_and_budget(tmp_path):
     oracle._max_new_tokens = 2               # the paper's MQ budget
     oracle._eq_system_msg = "eq system"
     assert oracle.EQ(set()) == _GCI
-    assert oracle._pipe.systems == ["eq system", CHECK_SYSTEM_PROMPT]   # counterexample, check
+    assert oracle._pipe.systems == ["eq system", MQ_SYSTEM_PROMPT]   # counterexample, check
     assert oracle._pipe.budgets == [EQ_MIN_NEW_TOKENS, 2]
 
 
@@ -312,7 +304,7 @@ def test_20_role_repair_needs_a_role_in_scope(tmp_path):
 def test_21_counterexample_check_in_natural_language(tmp_path):
     oracle = _oracle(tmp_path, ["A SubClassOf B", "True"])
     assert oracle.EQ(set()) == _GCI
-    assert oracle._pipe.prompts[1] == upstream_natural_language("A SubClassOf B")
+    assert oracle._pipe.prompts[1] == prompts.mq_prompt(_GCI)
     assert oracle.mq_count == 1
 
 
@@ -337,9 +329,9 @@ def test_23_no_line_parses_reports_the_last(tmp_path):
 def test_24_check_system_prompt(tmp_path):
     oracle = _oracle(tmp_path, ["A SubClassOf B", "True", "True"])
     assert oracle.EQ(set()) == _GCI
-    assert oracle._pipe.systems[1] == CHECK_SYSTEM_PROMPT == "Answer with only True or False."
+    assert oracle._pipe.systems[1] == MQ_SYSTEM_PROMPT == "Answer with only True or False."
     assert oracle.MQ(GCI(ELConcept({"B"}), ELConcept({"A"}))) is True
-    assert oracle._pipe.systems[2] == PAPER_SYSTEM_PROMPTS["paper-advanced"]
+    assert oracle._pipe.systems[2] == MQ_SYSTEM_PROMPT
 
 
 @pytest.mark.parametrize("memory", [False, True])
@@ -370,11 +362,15 @@ def test_26_only_counterexamples_sampled(tmp_path):
 
 def test_27_eq_settings():
     with pytest.raises(ValueError, match="check_domain must be one of"):
-        EQSettings(check_domain="invalid")
+        MQSettings(check_domain="invalid")
     with pytest.raises(ValueError, match="attempts must be at least 1"):
         EQSettings(attempts=0)
     with pytest.raises(ValueError, match="mask must be at least 0"):
         EQSettings(mask=-1)
+    with pytest.raises(ValueError, match="max_new_tokens must be at least 1"):
+        QuerySettings(max_new_tokens=0)
+    assert MQSettings().describe() == "natural language"
+    assert MQSettings(check_domain="names").describe() == "natural language, names domain"
     assert EQSettings().describe() == "counterexample"
     assert EQSettings(memory=True, temperature=1.0).describe(3) == (
         "counterexample, rejections remembered across EQs, counterexamples sampled at temperature 1.0, seed 3")
@@ -438,8 +434,6 @@ def test_37_thinking_model_answer_after_think(tmp_path):
     # the paper's MQ) and is counted.
     oracle = _oracle(tmp_path, ["Birds are animals, so... </think>\n\nTrue",
                                 "Let me think about whether every"])
-    oracle._prompt_style = "paper-advanced"
-    oracle._system_msg = PAPER_SYSTEM_PROMPTS["paper-advanced"]
     oracle._engine.thinks = True
     assert oracle.MQ(_GCI) is True
     assert oracle.MQ(GCI(ELConcept({"B"}), ELConcept({"A"}))) is False
@@ -450,7 +444,6 @@ def test_38_model_generation_defaults_off(tmp_path):
     # transformers 4.50-4.57 fill settings left at the library default from the model's own
     # generation config (Olmo: sampling at T 0.6, cex20); use_model_defaults=False stops that.
     # A generate() without the parameter (transformers 5) gets nothing.
-    from learner.oracles.llm_oracle import model_defaults_off
 
     class Old:
         def generate(self, inputs=None, generation_config=None, use_model_defaults=None, **kwargs):
@@ -475,8 +468,6 @@ def test_39_cut_off_reasoning_not_cached(tmp_path):
     # answer to this query, but it is not cached, so the next ask goes to the model.
     oracle = _oracle(tmp_path, ["Let me think about whether every",
                                 "Birds are animals. </think> True"])
-    oracle._prompt_style = "paper-advanced"
-    oracle._system_msg = PAPER_SYSTEM_PROMPTS["paper-advanced"]
     oracle._engine.thinks = True
     assert oracle.MQ(_GCI) is False
     assert oracle.MQ(_GCI) is True            # asked again, not replayed as False
@@ -486,11 +477,9 @@ def test_39_cut_off_reasoning_not_cached(tmp_path):
     # A cut-off reply cached by an older version counts as a miss.
     (tmp_path / "stale").mkdir()
     stale = _oracle(tmp_path / "stale", ["Done. </think> True"])
-    stale._prompt_style, stale._system_msg = "paper-advanced", PAPER_SYSTEM_PROMPTS["paper-advanced"]
     stale._engine.thinks = True
-    from learner.prompts.paper_prompts import upstream_gci_text
-    messages = [{"role": "system", "content": stale._system_msg},
-                {"role": "user", "content": upstream_gci_text(_GCI)}]
+    messages = [{"role": "system", "content": MQ_SYSTEM_PROMPT},
+                {"role": "user", "content": prompts.mq_prompt(_GCI)}]
     stale._cache.set("stub", messages, "cut off mid-thought", {"max_new_tokens": 16, "do_sample": False})
     assert stale.MQ(_GCI) is True and stale._pipe.calls == 1
 
@@ -548,24 +537,13 @@ def test_42_learners_notation_read_back():
         parse_dl_gci("Professor SubClassOf Person")
 
 
-@pytest.mark.parametrize("as_check", [False, True])
-def test_43_mqs_asked_as_the_check(tmp_path, as_check):
-    # mq_asked_as="check": the learner's MQs take the check's form (natural language, S1),
-    # so one statement is not asked in two ways within a run (cex19).
+def test_43_mqs_use_natural_language_check_prompt(tmp_path):
     gci = GCI(ELConcept({"A"}), ELConcept(existentials={("r", ELConcept({"B"}))}))
-    oracle = _oracle(tmp_path, ["True"])
-    oracle._prompt_style = "paper-advanced"
-    oracle._system_msg = PAPER_SYSTEM_PROMPTS["paper-advanced"]
-    oracle._roles = {"r"}
-    oracle._mq_as_check = as_check
+    oracle = _oracle(tmp_path, ["True"], roles={"r"})
     assert oracle.MQ(gci) is True
     assert oracle.mq_count == 1
-    if as_check:
-        assert oracle._pipe.prompts == ["Can A be considered a subcategory of 'something that r some B'?"]
-        assert oracle._pipe.systems == [CHECK_SYSTEM_PROMPT]
-    else:
-        assert oracle._pipe.prompts == ["A SubClassOf r some B"]
-        assert oracle._pipe.systems == [PAPER_SYSTEM_PROMPTS["paper-advanced"]]
+    assert oracle._pipe.prompts == ["Can A be considered a subcategory of 'something that r some B'?"]
+    assert oracle._pipe.systems == [MQ_SYSTEM_PROMPT]
 
 
 def test_44_counterexample_budget(tmp_path):
@@ -573,18 +551,26 @@ def test_44_counterexample_budget(tmp_path):
     oracle._eq = EQSettings(max_new_tokens=4096)
     assert oracle.EQ(set()) == _GCI
     assert oracle._pipe.budgets == [4096, 4096, 16]   # 2 attempts, check
+    # Raising oracle.max_new_tokens propagates to EQs (eq.max_new_tokens never clamps it down).
+    (tmp_path / "higher").mkdir()
+    oracle2 = _oracle(tmp_path / "higher", ["A SubClassOf B", "True"])
+    oracle2._max_new_tokens = 16384
+    oracle2._eq = EQSettings(max_new_tokens=8192)
+    assert oracle2.EQ(set()) == _GCI
+    assert oracle2._pipe.budgets == [16384, 16384]
     with pytest.raises(ValueError, match="max_new_tokens must be at least 1"):
         EQSettings(max_new_tokens=0)
     assert "4096 tokens per counterexample" in EQSettings(max_new_tokens=4096).describe()
 
 
 def test_45_query_stats(tmp_path):
+    other = GCI(ELConcept({"B"}), ELConcept({"A"}))
     oracle = _oracle(tmp_path, ["A SubClassOf B", "True", "True"])
     with step("EQ"):
         assert oracle.EQ(set()) == _GCI                 # counterexample, check (an MQ)
     with step("saturation"):
-        assert oracle.MQ(_GCI) is True                  # a paper MQ: its own prompt
-        assert oracle.MQ(_GCI) is True                  # asked again: from the cache
+        assert oracle.MQ(other) is True                 # fresh MQ
+        assert oracle.MQ(other) is True                 # asked again: from the cache
     stats = oracle.query_stats
     assert set(stats) == {("EQ", "EQ (counterexample)"), ("EQ", "MQ (check)"),
                           ("saturation", "MQ")}
@@ -593,6 +579,7 @@ def test_45_query_stats(tmp_path):
             stats[("saturation", "MQ")]["generated"]) == (2, 1, 1)
     assert oracle.mq_by_step == {"EQ": 1, "saturation": 2}
     assert query_kind("MQ (check, names domain)") == "MQ (check)"
+    assert query_kind("MQ (names domain)") == "MQ"
     assert query_kind("EQ (counterexample or yes)") == "EQ (counterexample or yes)"
 
 
@@ -604,16 +591,32 @@ def test_45_query_stats(tmp_path):
     ("'A SubClassOf employs some B': employs is not an object property in scope", "two sides swapped"),
     ("'A SubClassOf q some B': q is not an object property in scope", "object properties listed"),
     ("'A SubClassOf Z': Z is not a concept name in scope", "concept names listed"),
+    ("no answer line in ''", "cut off while reasoning"),
 ])
 def test_49_failures_explained(reason, expected):
     explanation = prompts.explain_unusable(reason)
     assert expected in explanation
     assert "employed_by" not in explanation and "r_s" not in explanation   # no names of the signature
+    # Truncation hint respects allow_none (masked phase omits "'none'").
+    assert "'none'" in prompts.explain_unusable("no answer line in ''", allow_none=True)
+    assert "'none'" not in prompts.explain_unusable("no answer line in ''", allow_none=False)
     # repr() puts an answer with an apostrophe in double quotes; it is explained as well.
     line = "Bird's wing SubClassOf not Fish"
     assert "no 'not'" in prompts.explain_unusable(f"{line!r} is not of the form 'C SubClassOf D' in Manchester syntax")
     line = "It's B and not A SubClassOf A, isn't \"it\""                 # both quotes: escaped
     assert "no 'not'" in prompts.explain_unusable(f"{line!r} is not of the form 'C SubClassOf D' in Manchester syntax")
+
+
+def test_49b_el_rules_prompt_option(tmp_path):
+    assert "EL syntax rules stated" in EQSettings(el_rules=True).describe()
+    assert "EL syntax rules" not in EQSettings().describe()
+    for enabled in (False, True):
+        (tmp_path / str(enabled)).mkdir()
+        oracle = _oracle(tmp_path / str(enabled), ["A SubClassOf B", "True"])
+        oracle._eq = EQSettings(el_rules=enabled)
+        assert oracle.EQ(set()) == _GCI
+        prompt = oracle._pipe.prompts[0]
+        assert (prompts.EL_RULES_LINE in prompt) is enabled
 
 
 def test_50_explain_setting_in_retry_lines(tmp_path):
@@ -719,30 +722,30 @@ def test_54_thinking_off_reaches_template_and_cache_key(tmp_path):
 
 
 def test_55_check_domain_names(tmp_path):
-    oracle = _oracle(tmp_path, ["A SubClassOf B", "True", "True"])
-    oracle._prompt_style = "paper-advanced"
-    oracle._system_msg = PAPER_SYSTEM_PROMPTS["paper-advanced"]
-    oracle._sig, oracle._roles = {"A", "B", "owl:Thing"}, {"r"}
-    oracle._mq_as_check = True
-    oracle._eq = EQSettings(check_domain="names")
+    oracle = _oracle(
+        tmp_path,
+        ["A SubClassOf B", "True", "True"],
+        roles={"r"},
+        settings=QuerySettings(mq=MQSettings(check_domain="names"), max_new_tokens=16),
+    )
+    oracle._sig = {"A", "B", "owl:Thing"}
     assert oracle.EQ(set()) == _GCI
-    base = CHECK_SYSTEM_PROMPT
+    base = MQ_SYSTEM_PROMPT
     note = ("The statements use these category names: A, B; and these relations: r. They all "
             "come from one domain. Read each name in the sense it has in that domain, together "
             "with the other names, and answer from your own knowledge of that domain.")
     assert oracle._pipe.systems[1] == f"{base}\n\n{note}"
-    # The learner's MQs, asked as the check, get the note too.
+    # The learner's MQs get the domain note too.
     assert oracle.MQ(GCI(ELConcept({"B"}), ELConcept({"A"}))) is True
     assert oracle._pipe.systems[2] == f"{base}\n\n{note}"
-    assert prompts.check_system("S", "off", {"A"}, set()) == "S"
+    assert prompts.mq_system_prompt("off", {"A"}, set()) == MQ_SYSTEM_PROMPT
     assert "(none)" in prompts.domain_note({"A"}, set())
-    assert EQSettings(check_domain="names").describe() == "counterexample, check domain names"
+    assert MQSettings(check_domain="names").describe() == "natural language, names domain"
     with pytest.raises(ValueError, match="check_domain must be one of"):
-        EQSettings(check_domain="university")
+        MQSettings(check_domain="university")
 
 
 def test_56_sampled_mq_replayed_from_cache(tmp_path):
-    from learner.oracles.llm_oracle import sampling_params
     # Sampled: the second ask is replayed from the cache, so the answers behave like one
     # ontology within a run (oracle.resample, which sampled each repeat afresh, was
     # removed on 2026-11-26 after cex47).
@@ -755,9 +758,7 @@ def test_56_sampled_mq_replayed_from_cache(tmp_path):
 
 
 def test_57_direct_mq_skips_the_h_layer(tmp_path):
-    oracle = _oracle(tmp_path, ["no", "yes"])
-    oracle._prompt_style = "paper-advanced"
-    oracle._h_reasoner = lambda gci: True             # H entails everything
+    oracle = _oracle(tmp_path, ["no", "yes"], h_reasoner=lambda gci: True)
     assert oracle.MQ(_GCI) is True                    # answered from H: the model is not asked
     assert oracle._pipe.calls == 0
     assert oracle.direct_MQ(_GCI) is False            # asked as it is: the model says no
@@ -769,20 +770,20 @@ def test_57_direct_mq_skips_the_h_layer(tmp_path):
 
 def test_58_repair_temperature_samples_repair_questions_afresh(tmp_path):
     import torch
-    from learner.oracles.llm_oracle import sampling_params
     # Default (0): the repair question saturation already asked is replayed from the cache.
     (tmp_path / "off").mkdir()
     oracle = _oracle(tmp_path / "off", ["True", "False"])
-    oracle._prompt_style = "paper-advanced"
     assert oracle.MQ(_GCI) is True
     assert oracle.direct_MQ(_GCI) is True
     assert oracle._pipe.calls == 1
 
     # Above 0: generated afresh, sampled, and the global random stream is left as it was.
     (tmp_path / "on").mkdir()
-    oracle = _oracle(tmp_path / "on", ["True", "False", "False"])
-    oracle._prompt_style = "paper-advanced"
-    oracle._repair_sampling = sampling_params(0.6, 0)
+    oracle = _oracle(
+        tmp_path / "on",
+        ["True", "False", "False"],
+        settings=QuerySettings(mq=MQSettings(repair_temperature=0.6), max_new_tokens=16),
+    )
     assert oracle.MQ(_GCI) is True
     torch.manual_seed(123)
     before = torch.get_rng_state()
@@ -858,7 +859,6 @@ def test_61_eq_start_timestamp(tmp_path, capsys):
 
 def test_62_check_rejects_a_refuted_proposal(tmp_path):
     oracle = _oracle(tmp_path, ["A SubClassOf B", "B SubClassOf A", "True"])
-    oracle._prompt_style = "paper-advanced"
     oracle.refuted = [_GCI]
     assert oracle.EQ(set()) == _gci("B SubClassOf A")
     assert oracle._pipe.calls == 3                    # two proposals, one check
@@ -997,9 +997,11 @@ def test_69_vllm_backend_and_cache_isolation(tmp_path, monkeypatch):
         model_name_or_path="stub-model",
         signature={"A", "B"},
         h_reasoner=lambda gci: False,
-        max_new_tokens=32,
-        seed=7,
-        repair_temperature=0.6,
+        settings=QuerySettings(
+            mq=MQSettings(repair_temperature=0.6),
+            max_new_tokens=32,
+            seed=7,
+        ),
     ) as oracle:
         assert oracle._engine.name == "vllm"
         assert oracle._engine.llm.enable_prefix_caching is True
@@ -1040,11 +1042,9 @@ def test_70_refuted_checked_after_desaturation(tmp_path):
         atoms = set(c.atoms) | ({"B"} if "A" in c.atoms else set())
         return ELConcept(frozenset(atoms), frozenset((r, hnorm(f)) for r, f in c.existentials))
 
-    o = _oracle(tmp_path, ["True", "True"])
-    o._prompt_style = "paper-advanced"
+    o = _oracle(tmp_path, ["True", "True"], roles={"r"},
+                h_reasoner=lambda g: subsumed_without_axioms(hnorm(g.lhs), g.rhs))
     o._sig = {"A", "B", "C"}
-    o._roles = {"r"}
-    o._h_reasoner = lambda g: subsumed_without_axioms(hnorm(g.lhs), g.rhs)
     refuted_gci = GCI(ELConcept({"A"}), ELConcept(existentials={("r", ELConcept({"C"}))}))
     assert o.MQ(refuted_gci) is True
     calls = o._pipe.calls
@@ -1138,7 +1138,7 @@ def test_72_start_run_forgets_the_previous_run(tmp_path):
     # What run 1 left behind: a used-up masked phase, feedback, records, repair state.
     oracle.mq_count, oracle.eq_count = 5, 3
     oracle._rejected, oracle._failed, oracle._failed_eqs = ("A SubClassOf B",), ("unusable",), 2
-    oracle._accepted, oracle._mask_accepted, oracle._scope = 3, 2, {"B"}
+    oracle._accepted, oracle._mask_accepted = 3, 2
     oracle.eq_outcomes, oracle.eq_proposals = Counter(accepted=3), [{"eq": 1}]
     oracle.query_stats, oracle.truncated = {("MQ", "paper"): {}}, 1
     oracle.refuted = [_gci("A SubClassOf B")]
@@ -1151,9 +1151,9 @@ def test_72_start_run_forgets_the_previous_run(tmp_path):
     assert oracle._h_reasoner.axioms == set()
     assert (oracle.mq_count, oracle.eq_count) == (0, 0)
     assert (oracle._rejected, oracle._failed, oracle._failed_eqs) == ((), (), 0)
-    assert (oracle._accepted, oracle._mask_accepted, oracle._scope) == (0, 0, None)
+    assert (oracle._accepted, oracle._mask_accepted) == (0, 0)
     assert oracle.eq_outcomes == Counter() and oracle.eq_proposals == []
-    assert oracle.query_stats is None and oracle.truncated == 0
+    assert oracle.query_stats == {} and oracle.truncated == 0
     for key in ("refuted", "followed_from_H", "repair_log", "repair_exit"):
         assert key not in oracle.__dict__
     assert oracle.take_followed_from_H() == []
@@ -1197,9 +1197,97 @@ def test_76_system_prompt_folded_into_user_when_template_drops_it(tmp_path):
     # every check MQ came back as prose and read as False.
     oracle = _oracle(tmp_path, ["True", "True"])
     assert oracle.MQ(_GCI) is True
-    assert oracle._pipe.systems[0] == PAPER_SYSTEM_PROMPTS["paper-advanced"]
+    assert oracle._pipe.systems[0] == MQ_SYSTEM_PROMPT
     oracle._engine.system_dropped = True
     assert oracle.MQ(GCI(ELConcept({"B"}), ELConcept({"A"}))) is True
     # One user message, the system prompt on top.
     assert oracle._pipe.prompts[1] == oracle._pipe.systems[1]
-    assert oracle._pipe.prompts[1].startswith(PAPER_SYSTEM_PROMPTS["paper-advanced"] + "\n\n")
+    assert oracle._pipe.prompts[1].startswith(MQ_SYSTEM_PROMPT + "\n\n")
+
+
+def test_77_backend_message_and_answer_helpers():
+    plain = HFBackend.from_pipeline(None, template_kwargs={"enable_thinking": False})
+    assert plain.build_messages("SYS", "USR") == [
+        {"role": "system", "content": "SYS"},
+        {"role": "user", "content": "USR"},
+    ]
+    params = plain.cache_params(64, sampling_params(0.7, seed=5))
+    assert params["seed"] == 5 and params["enable_thinking"] is False
+    cfg = plain.generation_config(params)
+    assert "seed" not in cfg and "enable_thinking" not in cfg and cfg["max_new_tokens"] == 64
+    assert plain.extract_answer("True") == ("True", False)
+    assert plain.extract_answer("<think>hmm</think> False") == ("False", False)
+    assert plain.extract_answer("<think>cut off") == ("", True)
+
+    thinker = HFBackend.from_pipeline(None, thinks=True, system_dropped=True)
+    assert thinker.build_messages("SYS", "USR") == [{"role": "user", "content": "SYS\n\nUSR"}]
+    assert thinker.extract_answer("still thinking") == ("", True)
+    assert thinker.extract_answer("done</think>\nTrue") == ("True", False)
+
+
+@pytest.mark.parametrize("response, expected", [
+    ("True", True), ("true.", True), (" TRUE \\n", True),
+    ("False", False), ("Yes", False), ("True, because", False), ("", False),
+])
+def test_78_is_true_parser(response, expected):
+    assert prompts.is_true(response) is expected
+
+
+def test_79_mq_h_shortcut_and_conjunction_splitting(tmp_path):
+    # H entails A ⊑ B: answered without calling the model.
+    oracle = _oracle(tmp_path, [], h_reasoner=lambda g: g == _GCI)
+    assert oracle.MQ(_GCI) is True
+    assert oracle._pipe.prompts == []
+
+    # RHS conjunction: conjuncts entailed by H are skipped; remaining conjuncts are asked separately.
+    (tmp_path / "split").mkdir()
+    lhs = ELConcept({"A"})
+    rhs = ELConcept({"B", "C"}, {("r", ELConcept({"D"}))})
+    known = GCI(lhs, ELConcept({"B"}))
+    oracle2 = _oracle(tmp_path / "split", ["True", "False"], roles={"r"}, h_reasoner=lambda g: g == known)
+    oracle2._sig = {"A", "B", "C", "D"}
+    assert oracle2.MQ(GCI(lhs, rhs)) is False
+    assert oracle2._pipe.prompts == [
+        prompts.mq_prompt(GCI(lhs, ELConcept({"C"}))),
+        prompts.mq_prompt(GCI(lhs, ELConcept(existentials={("r", ELConcept({"D"}))}))),
+    ]
+
+
+def test_80_mq_natural_language_and_desaturate(tmp_path):
+    E = lambda *atoms, **ex: ELConcept(set(atoms), {(r, f) for r, f in ex.items()})
+    assert prompts.mq_prompt(GCI(E("Cat"), E("Animal"))) == "Can Cat be considered a subcategory of 'Animal'?"
+    assert prompts.mq_prompt(GCI(E("A", r=E("B")), E("C"))) == (
+        "Can A that is also something that (r some B) be considered a subcategory of 'C'?"
+    )
+    assert prompts.mq_prompt(GCI(E("A"), E(r=E("B", "C")))) == (
+        "Can A be considered a subcategory of 'something that r some (B that is also C)'?"
+    )
+
+    # Desaturate drops redundant atoms implied by H before asking.
+    def told(inclusions: set[tuple[str, str]]):
+        def up(a):
+            seen, todo = {a}, [a]
+            while todo:
+                x = todo.pop()
+                for s, b in inclusions:
+                    if s == x and b not in seen:
+                        seen.add(b)
+                        todo.append(b)
+            return seen
+
+        def sub(c: ELConcept, d: ELConcept) -> bool:
+            implied = set().union(*(up(a) for a in c.atoms)) if c.atoms else set()
+            return (d.atoms <= implied and
+                    all(any(r == s and sub(e, f) for s, e in c.existentials) for r, f in d.existentials))
+        return lambda g: sub(g.lhs, g.rhs)
+
+    h = told({("Dog", "Mammal"), ("Mammal", "Animal")})
+    concept = E("Animal", "Dog", "Mammal", r=E("Mammal", "Dog"))
+    simplified = desaturate(concept, lambda c: h(GCI(c, concept)))
+    assert simplified == E("Dog", r=E("Dog"))
+    assert h(GCI(simplified, concept)) and h(GCI(concept, simplified))
+
+    oracle = _oracle(tmp_path, ["True"], h_reasoner=h)
+    oracle._sig = {"Dog", "Mammal", "Cat"}
+    assert oracle.MQ(GCI(E("Dog", "Mammal"), E("Cat"))) is True
+    assert oracle._pipe.prompts == ["Can Dog be considered a subcategory of 'Cat'?"]

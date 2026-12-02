@@ -1134,7 +1134,6 @@ def test_55_saturation_hierarchy_skips_names_below_a_rejected_one():
     # O says only X ⊑ C; H knows B ⊑ A.  Saturating X ⊑ C tries every name.  With H's
     # hierarchy, A (nothing above it) is tried before B; once X ⊑ C ⊓ A is rejected,
     # X ⊑ C ⊓ B is answered no without an MQ (H ⊨ C ⊓ B ⊑ C ⊓ A).  Same result.
-    from learner.el_algorithm import saturate_concept_rhs
     X, C = ELConcept(frozenset({"X"})), ELConcept(frozenset({"C"}))
     O = {GCI(X, C)}
     H = {GCI(ELConcept(frozenset({"B"})), ELConcept(frozenset({"A"})))}
