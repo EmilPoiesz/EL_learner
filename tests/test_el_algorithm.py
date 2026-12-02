@@ -828,13 +828,15 @@ def test_75_collect_followed_from_H_only_with_repair(repair):
 
 
 def test_76_custom_repairer_subclass_and_notes_reporting(capsys):
-    from learner.repair import HypothesisRepairer, NoOpRepairer, RepairConfig, build_repairer
+    from learner.repair import HypothesisRepairer, NoOpRepairer, build_repairer
     from utils.reporting import print_repairs
 
     assert isinstance(build_repairer(False), NoOpRepairer)
-    assert isinstance(build_repairer(None), NoOpRepairer)
-    assert isinstance(build_repairer(RepairConfig(enabled=False)), NoOpRepairer)
-    assert isinstance(build_repairer(RepairConfig(enabled=True)), HypothesisRepairer)
+    assert isinstance(build_repairer(True), HypothesisRepairer)
+    custom = HypothesisRepairer()
+    assert build_repairer(custom) is custom
+    with pytest.raises(TypeError):
+        build_repairer(None)                             # repair is a bool or a repairer
 
     class AnnotatedRepairer(HypothesisRepairer):
         def __init__(self):

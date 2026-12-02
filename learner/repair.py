@@ -24,11 +24,11 @@ Default repair pipeline (``HypothesisRepairer``):
 
 Extensibility
 -------------
-``learn_el_terminology(..., repair=...)`` accepts ``False``, ``True``, a
-``RepairConfig``, or any ``HypothesisRepairer`` instance.  Future experiments can:
+``learn_el_terminology(..., repair=...)`` accepts ``False``, ``True`` (the default
+``HypothesisRepairer``) or a ``HypothesisRepairer`` instance.  Future experiments can:
 
-- Add options to ``RepairConfig`` without changing ``el_algorithm.py``,
-  ``run_and_report``, or ``utils/reporting.py``.
+- Add options as constructor arguments of ``HypothesisRepairer``, without changing
+  ``el_algorithm.py``, ``run_and_report``, or ``utils/reporting.py``.
 - Subclass ``HypothesisRepairer`` and override any single step (``is_denied``,
   ``select_culprits``, ``record_refutation``, ``weaken``, ``enforce``,
   ``resolve_proposal``, ``filter_counterexample``, etc.) and pass the instance
@@ -81,28 +81,6 @@ class RepairResult:
     exit: str
 
 
-@dataclass(frozen=True)
-class RepairConfig:
-    """Configuration for hypothesis repair (mirrors ``EQSettings``).
-
-    New experimental repair parameters can be added here and read inside
-    ``HypothesisRepairer`` without changing ``learn_el_terminology`` or
-    ``run.run_and_report``.
-    """
-
-    enabled: bool = True
-
-    def describe(self, repair_temperature: float = 0.0) -> str:
-        """Human-readable summary for run headers."""
-        base = "proposals that follow from H are repaired immediately during the EQ"
-        if repair_temperature > 0:
-            base += (
-                f"; its questions sampled afresh at temperature {repair_temperature} "
-                "(never from the cache)"
-            )
-        return base
-
-
 def _new_event(eq: int, proposal: str) -> dict:
     return {
         "eq": eq,
@@ -124,8 +102,7 @@ class HypothesisRepairer:
 
     max_enforce_rounds: Optional[int] = None
 
-    def __init__(self, config: Optional[RepairConfig] = None) -> None:
-        self.config: RepairConfig = config if config is not None else RepairConfig(enabled=True)
+    def __init__(self) -> None:
         self.oracle: Optional[Oracle] = None
         self.H: Optional[Hypothesis] = None
         self.queue: list[GCI] = []
@@ -393,10 +370,6 @@ class HypothesisRepairer:
         logger.info("Counterexample %s implies a refuted statement; processed as %s.", gci, weaker)
         return weaker
 
-    def describe(self, repair_temperature: float = 0.0) -> str:
-        """Human-readable summary for run headers."""
-        return self.config.describe(repair_temperature)
-
 
 class Repairer(Protocol):
     """Interface consumed by ``el_algorithm._LearningRun`` (implemented by
@@ -445,17 +418,15 @@ class NoOpRepairer:
 
 NO_OP_REPAIRER = NoOpRepairer()
 
-RepairSpec = bool | RepairConfig | HypothesisRepairer | NoOpRepairer | None
+RepairSpec = bool | HypothesisRepairer
 
 
 def build_repairer(repair: RepairSpec) -> Repairer:
-    """Normalize ``False | None | True | RepairConfig | HypothesisRepairer`` into
-    an active ``HypothesisRepairer`` or ``NO_OP_REPAIRER``."""
-    if not repair:
-        return NO_OP_REPAIRER
-    if isinstance(repair, (HypothesisRepairer, NoOpRepairer)):
+    """The repairer for a run: ``False`` → none (``NO_OP_REPAIRER``), ``True`` → the
+    default ``HypothesisRepairer``, an instance → that one."""
+    if isinstance(repair, HypothesisRepairer):
         return repair
-    if isinstance(repair, RepairConfig):
-        return HypothesisRepairer(repair) if repair.enabled else NO_OP_REPAIRER
-    return HypothesisRepairer()
+    if isinstance(repair, bool):
+        return HypothesisRepairer() if repair else NO_OP_REPAIRER
+    raise TypeError(f"repair must be a bool or a HypothesisRepairer, not {type(repair).__name__}")
 

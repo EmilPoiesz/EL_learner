@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Callable
 from learner.el_algorithm import learn_el_terminology
 from learner.el_types import GCI, role_names
 from learner.oracles.base import Oracle
-from learner.repair import RepairConfig, RepairSpec
+from learner.repair import RepairSpec
 from utils.reporting import (
     build_error_payload,
     build_result_payload,
@@ -299,9 +299,12 @@ def run_llm(
         print("  Reuse    : a counterexample H still misses is processed again before the next EQ")
     if args.saturation != "paper":
         print("  Saturate : names tried general first by H's hierarchy; candidates H rules out are not asked")
-    repair_config = RepairConfig(enabled=args.repair)
-    if repair_config.enabled:
-        print(f"  Repair   : {repair_config.describe(query_settings.mq.repair_temperature)}")
+    if args.repair:
+        repair_line = "proposals that follow from H are repaired immediately during the EQ"
+        if query_settings.mq.repair_temperature > 0:
+            repair_line += (f"; its questions sampled afresh at temperature "
+                            f"{query_settings.mq.repair_temperature} (never from the cache)")
+        print(f"  Repair   : {repair_line}")
     if not thinking:
         print("  Thinking : off (enable_thinking=False in the chat template)")
 
@@ -348,7 +351,7 @@ def run_llm(
                     max_failed_eqs=args.max_failed_eqs,
                     reuse_counterexamples=args.reuse_counterexamples,
                     saturation=args.saturation,
-                    repair=repair_config,
+                    repair=args.repair,
                     result_json=args.result_json,
                     events_jsonl=args.events_jsonl,
                     run_meta=run_meta,

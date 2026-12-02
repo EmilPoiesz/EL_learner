@@ -119,9 +119,9 @@ def learn_el_terminology(
     first by H's subclass hierarchy and skips candidates H shows to be at least
     as specific as a rejected one (``saturate_concept_rhs``).
 
-    ``repair`` (not in the paper): ``False`` (default), ``True``, a
-    ``RepairConfig``, or a custom ``HypothesisRepairer`` instance configuring
-    immediate hypothesis repair during EQs (see ``learner.repair``).
+    ``repair`` (not in the paper): ``False`` (default), ``True`` (the default
+    ``HypothesisRepairer``) or a custom ``HypothesisRepairer`` instance: hypothesis
+    repair during EQs (see ``learner.repair``).
     """
     # Start from scratch (Oracle.start_run).  Duck-typed oracles without it (tests) have
     # no state to forget.
