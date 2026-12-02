@@ -1,16 +1,12 @@
 import logging
 import random
-import subprocess
 import os
-
-from py4j.java_gateway import JavaGateway, GatewayParameters
 
 from learner.el_types import ELConcept, GCI, all_statements
 from learner.oracles.base import Oracle
 from typing import Optional
 
-from utils.java_utils import (OntologyInfo, build_classpath, encode, find_java,
-                              load_ontology, start_gateway)
+from utils.java_utils import OntologyInfo, build_classpath
 from utils.hypothesis_reasoner import HypothesisReasoner
 from utils.owl_parser import extract_ontology
 
@@ -23,14 +19,11 @@ logger = logging.getLogger(__name__)
 
 class ReasonerOracle(Oracle):
     """
-    An Oracle backed by the OWL API and the ELK DL reasoner via a py4j gateway.
+    An Oracle backed by the OWL API and the ELK DL reasoner.
 
-    The gateway is a small Java process (OWLGateway.java) that wraps
-    OWL API + ELK and exposes these methods over py4j:
-      - load_file(path)            — load the target ontology file
-      - add_gci(lhs_str, rhs_str)  — load an axiom
-      - entails(lhs_str, rhs_str)  — subsumption query
-      - clear()                    — reset the ontology
+    It runs two ELK reasoners (``HypothesisReasoner``: each a small Java process,
+    OWLGateway.java, reached over py4j): the O-reasoner over the target ontology
+    file, and the H-reasoner, which the learner keeps in step with H.
 
     MQs are answered on the file as the OWL API reads it, so they also use the
     axioms our EL parser skips (e.g. the nominals of generations.owl); the
@@ -75,27 +68,13 @@ class ReasonerOracle(Oracle):
 
         classpath = build_classpath(gateway_jar_dir)
         logger.debug("Java classpath: %s", classpath)
-        logger.info("Starting OWLGateway Java process (ELK)...")
-        self._java_proc = subprocess.Popen(
-            [find_java(), "-cp", classpath, "OWLGateway", "0"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-        # From here on a Java process runs: if the rest fails, stop what was started.
+        logger.info("Starting the O- and H-reasoners (ELK)...")
+        # If anything here fails, stop the reasoner already started.
         try:
-            port = start_gateway(self._java_proc)
-            logger.info("OWLGateway listening on port %d", port)
-
-            self._gw  = JavaGateway(
-                gateway_parameters=GatewayParameters(port=port, eager_load=True),
-                callback_server_parameters=None,
-            )
-            self._owl = self._gw.entry_point
-
             # The O-reasoner reasons over the file itself; Σ is the OWL API's class signature.
-            self.info: OntologyInfo = load_ontology(self._owl, path)
+            self._o_reasoner = HypothesisReasoner(classpath)
+            self.info: OntologyInfo = self._o_reasoner.load_ontology(path)
             self._sig = set(self.info.classes)
-
-            # Start a second gateway for H-entailment
             self._h_reasoner = HypothesisReasoner(classpath)
         except BaseException:
             self.close()
@@ -110,24 +89,11 @@ class ReasonerOracle(Oracle):
         logger.info("ReasonerOracle ready. Σ = %s", self._sig)
 
     def close(self) -> None:
-        """Shut down both the O-reasoner and H-reasoner Java processes (those that
-        were started: the constructor also calls this when it fails part-way)."""
-        if hasattr(self, "_gw"):
-            try:
-                self._gw.close()
-            except Exception:
-                logger.debug("Error closing O-reasoner gateway", exc_info=True)
-        if hasattr(self, "_java_proc"):
-            try:
-                self._java_proc.terminate()
-                self._java_proc.wait(timeout=5)
-            except Exception:
-                logger.debug("Error shutting down O-reasoner", exc_info=True)
-        if hasattr(self, "_h_reasoner"):
-            try:
-                self._h_reasoner.close()
-            except Exception:
-                logger.debug("Error shutting down H-reasoner", exc_info=True)
+        """Shut down the O- and H-reasoners' Java processes (those that were started:
+        the constructor also calls this when it fails part-way)."""
+        for reasoner in (getattr(self, "_o_reasoner", None), getattr(self, "_h_reasoner", None)):
+            if reasoner is not None:
+                reasoner.close()
 
     def __enter__(self):
         return self
@@ -151,13 +117,13 @@ class ReasonerOracle(Oracle):
 
     @property
     def h_reasoner(self) -> HypothesisReasoner:
-        """The H-reasoner (a second ELK gateway); the learner keeps it in step with H."""
+        """The H-reasoner (the second ELK reasoner); the learner keeps it in step with H."""
         return self._h_reasoner
 
     def _MQ(self, gci: GCI) -> bool:
         """Membership query via the configured reasoner: O |= lhs ⊑ rhs?"""
         if gci not in self._mq_cache:
-            self._mq_cache[gci] = self._owl.entails(encode(gci.lhs), encode(gci.rhs))
+            self._mq_cache[gci] = self._o_reasoner.entails(gci)
         return self._mq_cache[gci]
 
     # ------------------------------------------------------------------
@@ -166,8 +132,7 @@ class ReasonerOracle(Oracle):
 
     def _is_counterexample(self, gci: GCI) -> bool:
         """True iff O |= gci and H ⊭ gci."""
-        return (self._owl.entails(encode(gci.lhs), encode(gci.rhs))
-                and not self._h_reasoner.entails(gci))
+        return self._o_reasoner.entails(gci) and not self._h_reasoner.entails(gci)
 
     def _saturate_left(self, gci: GCI) -> GCI:
         """
@@ -301,7 +266,7 @@ class ReasonerOracle(Oracle):
         # Direction 2: H ⊄ O — find a GCI in H not entailed by O
         if base is None:
             for h_gci in sorted(hypothesis, key=str):
-                if not self._owl.entails(encode(h_gci.lhs), encode(h_gci.rhs)):
+                if not self._o_reasoner.entails(h_gci):
                     return h_gci
             return None
 

@@ -24,12 +24,16 @@ class HypothesisReasoner:
             [find_java(), "-cp", classpath, "OWLGateway", "0"],  # "0" → OS assigns a free port
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
-        port = start_gateway(self._java_proc)
-
-        self._gw = JavaGateway(
-            gateway_parameters=GatewayParameters(port=port, eager_load=True),
-            callback_server_parameters=None,
-        )
+        # From here on a Java process runs: if connecting to it fails, stop it.
+        try:
+            port = start_gateway(self._java_proc)
+            self._gw = JavaGateway(
+                gateway_parameters=GatewayParameters(port=port, eager_load=True),
+                callback_server_parameters=None,
+            )
+        except BaseException:
+            self.close()
+            raise
         self._owl = self._gw.entry_point
         # Positive-only cache: EL entailment is monotone, so a GCI entailed by H
         # remains entailed after any further axiom is added — cached True values
@@ -65,8 +69,10 @@ class HypothesisReasoner:
         return self.entails(gci)
 
     def close(self) -> None:
+        """Stop the gateway and its Java process (also after a failed start)."""
         try:
-            self._gw.close()
+            if hasattr(self, "_gw"):
+                self._gw.close()
         except Exception:
             logger.debug("Error closing py4j gateway", exc_info=True)
         try:
