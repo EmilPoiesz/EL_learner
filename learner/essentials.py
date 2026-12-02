@@ -490,7 +490,7 @@ def compute_left_essential(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], b
         logger.info(f"re-saturated left: {current_lhs} ⊑ {current_rhs}")
 
     # Step 3: Desaturate — remove atoms from the LHS that are redundant under O.
-    lhs_essential = unsaturate_left(current_lhs, current_rhs, in_step(Step.LEFT_DESATURATION, MQ))
+    lhs_essential = desaturate_left(current_lhs, current_rhs, in_step(Step.LEFT_DESATURATION, MQ))
     return GCI(lhs=lhs_essential, rhs=current_rhs)
 
 
@@ -564,7 +564,7 @@ def decompose_left(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], bool], H_
     return None
 
 
-def unsaturate_left(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], bool]) -> ELConcept:
+def desaturate_left(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], bool]) -> ELConcept:
     """
     Concept desaturation on the left side of the inclusion lhs ⊑ rhs.
 

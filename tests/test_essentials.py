@@ -35,11 +35,11 @@ Test catalogue
 15  decompose_left         — no existentials to prune or zoom; returns None
 16  decompose_left         — pruned=⊤ fails; C implies no new A' → returns None
 17  decompose_left case 2  — subtree zoom: G ⊑ E fires
-18  unsaturate_left        — both atoms essential; LHS unchanged
-19  unsaturate_left        — one redundant atom removed from LHS
-20  unsaturate_left        — nested atom in existential filler removed
-21  unsaturate_left        — real MQ: B dropped from A⊓B (A⊑B in O collapses LHS)
-81  unsaturate_left        — two r-successors become one: the result is what the last MQ accepted
+18  desaturate_left        — both atoms essential; LHS unchanged
+19  desaturate_left        — one redundant atom removed from LHS
+20  desaturate_left        — nested atom in existential filler removed
+21  desaturate_left        — real MQ: B dropped from A⊓B (A⊑B in O collapses LHS)
+81  desaturate_left        — two r-successors become one: the result is what the last MQ accepted
 22  compute_right_essential — ∃r.C: saturation adds B to root, decomposition fires → GCI 3
 23  compute_right_essential — sibling merge fires; two ∃r. → ∃r.(C⊓D)
 24  compute_right_essential — decompose_rhs case (a) inside right-essential
@@ -77,7 +77,7 @@ from learner.essentials import (
     saturate_concept_rhs,
     saturate_left,
     sibling_merge,
-    unsaturate_left,
+    desaturate_left,
 )
 
 from el_helpers import (
@@ -321,7 +321,7 @@ def test_17_decompose_left_case2_subtree_zoom(req, mq):
 
 
 # ===========================================================================
-# 18–21  unsaturate_left
+# 18–21  desaturate_left
 # ===========================================================================
 
 
@@ -330,7 +330,7 @@ def test_18_unsaturate_left_essential_atoms_unchanged():
     def mock_mq(gci: GCI) -> bool:
         return gci.lhs == AB and gci.rhs == E
 
-    result = unsaturate_left(AB, E, mock_mq)
+    result = desaturate_left(AB, E, mock_mq)
     assert result.atoms == frozenset({"A", "B"})
 
 
@@ -341,7 +341,7 @@ def test_19_unsaturate_left_redundant_atom_removed():
             return False
         return gci.lhs in (AB, A)
 
-    result = unsaturate_left(AB, E, mock_mq)
+    result = desaturate_left(AB, E, mock_mq)
     assert result.atoms == frozenset({"A"})
     assert not result.existentials
 
@@ -357,7 +357,7 @@ def test_20_unsaturate_left_nested_filler_atom_removed():
             return False
         return gci.lhs in (rAB, rA_only)
 
-    result = unsaturate_left(rAB, F, mock_mq)
+    result = desaturate_left(rAB, F, mock_mq)
     assert len(result.existentials) == 1
     _, filler = next(iter(result.existentials))
     assert filler.atoms == frozenset({"A"})
@@ -365,8 +365,8 @@ def test_20_unsaturate_left_nested_filler_atom_removed():
 
 def test_21_unsaturate_left_real_mq_b_dropped(mq):
     # O contains A ⊑ B (GCI 1), which makes A alone sufficient to satisfy
-    # A⊓B ⊑ E (GCI 4).  unsaturate_left should therefore drop B from the LHS.
-    result = unsaturate_left(AB, E, mq)
+    # A⊓B ⊑ E (GCI 4).  desaturate_left should therefore drop B from the LHS.
+    result = desaturate_left(AB, E, mq)
     assert result.atoms == frozenset({"A"})
     assert not result.existentials
 
@@ -387,7 +387,7 @@ def test_81_unsaturate_left_returns_what_the_last_mq_accepted():
         asked.append(gci.lhs)
         return gci.rhs == E and gci.lhs in accepted
 
-    assert unsaturate_left(lhs, E, mock_mq) == r(top)
+    assert desaturate_left(lhs, E, mock_mq) == r(top)
     both = ELConcept(existentials=frozenset({("r", top), ("r", B)}))
     assert asked == [r(B), both, r(top)]
 
@@ -468,7 +468,7 @@ def test_27_left_essential_h_saturation_enables_decompose():
 
     result = compute_left_essential(rC_concept, E, mock_mq, SIG, lambda gci: gci in H)
     # decompose_left zooms into C⊓B → GCI(C⊓B, E).
-    # unsaturate_left cannot drop either atom (neither alone satisfies mock_mq).
+    # desaturate_left cannot drop either atom (neither alone satisfies mock_mq).
     assert result == GCI(CB, E)
 
 

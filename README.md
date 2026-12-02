@@ -161,7 +161,7 @@ The core of the learner is `learn_el_terminology` in `el_algorithm.py`.  When a 
 
 1. **Left saturation** (`saturate_left`) — add to each LHS node every atomic name implied by H.
 2. **LHS decomposition** (`decompose_left`) — prune existentials and descend into sub-concepts whose conjunction alone forces D.
-3. **Left desaturation** (`unsaturate_left`) — iterate over every node in the LHS tree and remove each atomic concept name whose removal still leaves the GCI entailed by O.  This minimises the left-hand side so the learner does not commit to an unnecessarily strong precondition.
+3. **Left desaturation** (`desaturate_left`) — iterate over every node in the LHS tree and remove each atomic concept name whose removal still leaves the GCI entailed by O.  This minimises the left-hand side so the learner does not commit to an unnecessarily strong precondition.
 
 ### ELKReasoner
 

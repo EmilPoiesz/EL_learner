@@ -144,7 +144,7 @@ def desaturate(concept: ELConcept, holds: Callable[[ELConcept], bool],
     drops, and the result is the concept the last accepted check was about.
 
     Left desaturation (Lemma 6) asks O, ``holds(C) = MQ(C ⊑ rhs)``
-    (``learner.essentials.unsaturate_left``); the LLM oracle asks H, to simplify a
+    (``learner.essentials.desaturate_left``); the LLM oracle asks H, to simplify a
     proposal to an equivalent one.  ``_in_tree`` is for the recursion (``in_tree_below``).
     """
     current = concept
