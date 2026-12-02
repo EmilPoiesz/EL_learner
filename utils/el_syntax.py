@@ -6,6 +6,8 @@ counterexample response parsing/repair.  Pure functions, no model.
 from __future__ import annotations
 
 import re
+from enum import StrEnum
+from typing import Sequence
 
 from learner.el_types import ELConcept, GCI, existential_key
 
@@ -249,13 +251,55 @@ def parse_dl_gci(s: str) -> GCI:
 # LLM counterexample response parsing and repair
 # ---------------------------------------------------------------------------
 
+class ParseFailure(StrEnum):
+    """Why an answer could not be read as a counterexample (``CounterexampleParseError``)."""
+    NO_ANSWER = "no answer"           # the reply has no answer line
+    NOT_A_GCI = "not a GCI"           # the line is not 'C SubClassOf D' in Manchester syntax
+    OUT_OF_SCOPE = "out of scope"     # it uses concept or role names outside the scope
+
+
+class CounterexampleParseError(ValueError):
+    """An answer that could not be read as a counterexample.
+
+    The message is shown to the model on a retry ("Your previous answer could not be
+    used: ..."), so its wording is part of the prompt: rewording it changes the prompts
+    and misses the LLM cache.  The fields say the same for code (the hint that
+    ``learner.prompts.llm_prompts.explain_unusable`` adds):
+
+      kind           a ``ParseFailure``
+      line           the answer line (for NO_ANSWER: the whole reply)
+      unknown_names  the concept names out of scope (OUT_OF_SCOPE)
+      unknown_roles  the role names out of scope (OUT_OF_SCOPE)
+    """
+
+    def __init__(self, kind: ParseFailure, line: str,
+                 unknown_names: Sequence[str] = (), unknown_roles: Sequence[str] = ()):
+        self.kind, self.line = kind, line
+        self.unknown_names, self.unknown_roles = list(unknown_names), list(unknown_roles)
+        super().__init__(self._message())
+
+    def _message(self) -> str:
+        if self.kind == ParseFailure.NO_ANSWER:
+            return f"no answer line in {self.line!r}"
+        if self.kind == ParseFailure.NOT_A_GCI:
+            return f"{self.line!r} is not of the form 'C SubClassOf D' in Manchester syntax"
+        problems = []
+        if names := self.unknown_names:
+            problems.append(f"{', '.join(names)} "
+                            f"{'is not a concept name' if len(names) == 1 else 'are not concept names'} in scope")
+        if roles := self.unknown_roles:
+            problems.append(f"{', '.join(roles)} "
+                            f"{'is not an object property' if len(roles) == 1 else 'are not object properties'} in scope")
+        return f"{self.line!r}: " + "; ".join(problems)
+
+
 def answer_lines(response: str) -> list[str]:
     """Candidate answer lines from *response* (after any ``</think>``), last line first,
     unwrapped from list bullets, labels, quotes, backticks, and trailing periods."""
     text = response.rsplit("</think>", 1)[-1]
     lines = [ln.strip() for ln in text.splitlines() if ln.strip() and ln.strip().strip("`")]
     if not lines:
-        raise ValueError(f"no answer line in {response!r}")
+        raise CounterexampleParseError(ParseFailure.NO_ANSWER, response)
 
     def unwrap(line: str) -> str:
         line = re.sub(r'^[-*]\s+', '', line)
@@ -314,17 +358,12 @@ def parse_manchester_in_scope(line: str, concepts: set[str], roles: set[str]) ->
     try:
         gci = parse_manchester_gci(line)
     except ValueError:
-        raise ValueError(f"{line!r} is not of the form 'C SubClassOf D' in Manchester syntax")
+        raise CounterexampleParseError(ParseFailure.NOT_A_GCI, line)
     atoms, used_roles = gci_names(gci)
     unknown = sorted(atoms - concepts)
     unknown_roles = sorted(used_roles - roles)
-    problems = []
-    if unknown:
-        problems.append(f"{', '.join(unknown)} {'is not a concept name' if len(unknown) == 1 else 'are not concept names'} in scope")
-    if unknown_roles:
-        problems.append(f"{', '.join(unknown_roles)} {'is not an object property' if len(unknown_roles) == 1 else 'are not object properties'} in scope")
-    if problems:
-        raise ValueError(f"{line!r}: " + "; ".join(problems))
+    if unknown or unknown_roles:
+        raise CounterexampleParseError(ParseFailure.OUT_OF_SCOPE, line, unknown, unknown_roles)
     return gci
 
 
@@ -351,7 +390,7 @@ def parse_counterexample(
     """Extract an in-scope Manchester counterexample GCI from *response*.
 
     When *allow_none* is True, a single-line ``"none"`` reply returns ``None``.
-    Raises ``ValueError`` (describing why the last line failed) if no line parses.
+    Raises ``CounterexampleParseError`` (why the last line failed) if no line parses.
     """
     if allow_none:
         raw_lines = [ln for ln in response.rsplit("</think>", 1)[-1].splitlines() if ln.strip()]

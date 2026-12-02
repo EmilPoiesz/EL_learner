@@ -5,12 +5,11 @@ equivalence queries, and retry feedback.  Pure functions, no model.
 
 from __future__ import annotations
 
-import ast
 import re
 from typing import Sequence
 
 from learner.el_types import ELConcept, GCI
-from utils.el_syntax import hypothesis_to_manchester
+from utils.el_syntax import CounterexampleParseError, ParseFailure, hypothesis_to_manchester
 
 
 def _scope(sig: set[str] | Sequence[str], roles: set[str]) -> tuple[str, str]:
@@ -194,9 +193,10 @@ def _names(text: str) -> set[str]:
     return set(re.findall(r"⊥|[\w:]+", text))
 
 
-def _explain_form(answer: str, reason: str) -> str:
+def _explain_form(error: CounterexampleParseError) -> str:
     """Guidance for negation symbols, disjointness/Nothing, and inverse roles."""
-    if "not of the form" in reason:
+    if error.kind == ParseFailure.NOT_A_GCI:
+        answer = error.line
         if "¬" in answer:
             return ("EL statements cannot say what is not the case: there is no 'not' and no '¬'. "
                     "Name something that is true of every member instead.")
@@ -206,26 +206,29 @@ def _explain_form(answer: str, reason: str) -> str:
             return ("There are no inverse roles: a role can only be followed forward, from the left "
                     "side. 'C SubClassOf r some D' says that every C has an r to some D; if what you "
                     "mean is true of every member of the class on the other side, state it about that class.")
-    m = re.search(r": (.*?) (?:is not a concept name|are not concept names) in scope", reason)
-    if m and any(n.strip() in _NOTHING for n in m.group(1).split(",")):
+    if _NOTHING.intersection(error.unknown_names):
         return _DISJOINT
     return ""
 
 
-def explain_unusable(reason: str, allow_none: bool = True) -> str:
-    """One corrective sentence for a parser or scope-check failure *reason*."""
-    if reason == "no answer line in ''":
+def explain_unusable(error: ValueError, allow_none: bool = True) -> str:
+    """One corrective sentence for why an answer could not be used (*error*, from
+    ``parse_counterexample``); "" for any other error."""
+    if not isinstance(error, CounterexampleParseError):
+        return ""
+    if error.kind == ParseFailure.NO_ANSWER:
+        if error.line:                  # only blank lines or backticks: nothing to add
+            return ""
         tail = " or 'none' if nothing is missing." if allow_none else "."
         return (
             "Your previous response ended before giving an answer (likely cut off while reasoning). "
             f"Keep your reasoning brief and output one line in Manchester syntax{tail}"
         )
-    quoted = re.match(r"""^('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")(?: is not of the form|: )""", reason, flags=re.S)
-    answer = ast.literal_eval(quoted.group(1)) if quoted else ""
-    words = set(re.findall(r"[A-Za-z]+", answer))
-    if extra := _explain_form(answer, reason):
+    if extra := _explain_form(error):
         return extra
-    if "not of the form" in reason:
+    if error.kind == ParseFailure.NOT_A_GCI:
+        answer = error.line
+        words = set(re.findall(r"[A-Za-z]+", answer))
         if words & {"not", "Not", "NOT", "no", "No", "without"}:
             return ("EL statements cannot say what is not the case: there is no 'not'. "
                     "Name something that is true of every member instead.")
@@ -237,10 +240,10 @@ def explain_unusable(reason: str, allow_none: bool = True) -> str:
             return ("That names a concept, not a statement: a statement has the form "
                     "'C SubClassOf D', saying that every C is a D.")
         return "A statement has the form 'C SubClassOf D', written as in the examples."
-    if re.search(r"(?:is not an object property|are not object properties) in scope", reason):
+    if error.unknown_roles:
         return ("Use only the object properties listed above. For a relation in the other "
                 "direction than a listed one, use the listed one with the two sides swapped.")
-    if "not a concept name" in reason or "not concept names" in reason:
+    if error.unknown_names:
         return "Use only the concept names listed above; a statement about other names cannot be used."
     return ""
 

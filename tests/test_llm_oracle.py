@@ -59,7 +59,9 @@ from learner.el_types import ELConcept, GCI
 from learner.oracles.base import OracleError, Step, step
 from learner.repair import RepairResult
 from learner.prompts import llm_prompts as prompts
-from utils.el_syntax import parse_manchester_gci
+from utils.el_syntax import (
+    CounterexampleParseError, ParseFailure, parse_counterexample, parse_manchester_gci,
+)
 from learner.oracles.llm_oracle import (
     EQ_MIN_NEW_TOKENS, EQSettings, LLMOracle, MQSettings, QuerySettings, desaturate, query_kind,
 )
@@ -584,28 +586,54 @@ def test_45_query_stats(tmp_path):
     assert query_kind("EQ (counterexample or yes)") == "EQ (counterexample or yes)"
 
 
-@pytest.mark.parametrize("reason, expected", [
-    ("'B and not A SubClassOf A' is not of the form 'C SubClassOf D' in Manchester syntax", "no 'not'"),
-    ("'A intersectionOf B' is not of the form 'C SubClassOf D' in Manchester syntax", "'intersectionOf' cannot"),
-    ("'A SubClassOf r_s only B' is not of the form 'C SubClassOf D' in Manchester syntax", "'only' cannot"),
-    ("'A and r_s some B' is not of the form 'C SubClassOf D' in Manchester syntax", "names a concept"),
-    ("'A SubClassOf employs some B': employs is not an object property in scope", "two sides swapped"),
-    ("'A SubClassOf q some B': q is not an object property in scope", "object properties listed"),
-    ("'A SubClassOf Z': Z is not a concept name in scope", "concept names listed"),
-    ("no answer line in ''", "cut off while reasoning"),
+def _not_gci(line):
+    return CounterexampleParseError(ParseFailure.NOT_A_GCI, line)
+
+
+def _out_of_scope(line, names=(), roles=()):
+    return CounterexampleParseError(ParseFailure.OUT_OF_SCOPE, line, names, roles)
+
+
+_NO_ANSWER = CounterexampleParseError(ParseFailure.NO_ANSWER, "")
+
+
+@pytest.mark.parametrize("error, expected", [
+    (_not_gci("B and not A SubClassOf A"), "no 'not'"),
+    (_not_gci("A intersectionOf B"), "'intersectionOf' cannot"),
+    (_not_gci("A SubClassOf r_s only B"), "'only' cannot"),
+    (_not_gci("A and r_s some B"), "names a concept"),
+    (_out_of_scope("A SubClassOf employs some B", roles=["employs"]), "two sides swapped"),
+    (_out_of_scope("A SubClassOf q some B", roles=["q"]), "object properties listed"),
+    (_out_of_scope("A SubClassOf Z", names=["Z"]), "concept names listed"),
+    (_NO_ANSWER, "cut off while reasoning"),
 ])
-def test_49_failures_explained(reason, expected):
-    explanation = prompts.explain_unusable(reason)
+def test_49_failures_explained(error, expected):
+    explanation = prompts.explain_unusable(error)
     assert expected in explanation
     assert "employed_by" not in explanation and "r_s" not in explanation   # no names of the signature
     # Truncation hint respects allow_none (masked phase omits "'none'").
-    assert "'none'" in prompts.explain_unusable("no answer line in ''", allow_none=True)
-    assert "'none'" not in prompts.explain_unusable("no answer line in ''", allow_none=False)
-    # repr() puts an answer with an apostrophe in double quotes; it is explained as well.
-    line = "Bird's wing SubClassOf not Fish"
-    assert "no 'not'" in prompts.explain_unusable(f"{line!r} is not of the form 'C SubClassOf D' in Manchester syntax")
-    line = "It's B and not A SubClassOf A, isn't \"it\""                 # both quotes: escaped
-    assert "no 'not'" in prompts.explain_unusable(f"{line!r} is not of the form 'C SubClassOf D' in Manchester syntax")
+    assert "'none'" in prompts.explain_unusable(_NO_ANSWER, allow_none=True)
+    assert "'none'" not in prompts.explain_unusable(_NO_ANSWER, allow_none=False)
+    # An answer with quotes in it is read as it is.
+    assert "no 'not'" in prompts.explain_unusable(_not_gci("Bird's wing SubClassOf not Fish"))
+    assert "no 'not'" in prompts.explain_unusable(_not_gci("It's B and not A SubClassOf A, isn't \"it\""))
+    assert prompts.explain_unusable(ValueError("any other error")) == ""
+
+
+@pytest.mark.parametrize("response, concepts, roles, kind, message", [
+    ("", set(), set(), ParseFailure.NO_ANSWER, "no answer line in ''"),
+    ("A is a kind of B", {"A", "B"}, set(), ParseFailure.NOT_A_GCI,
+     "'A is a kind of B' is not of the form 'C SubClassOf D' in Manchester syntax"),
+    ("A SubClassOf Z", {"A"}, set(), ParseFailure.OUT_OF_SCOPE,
+     "'A SubClassOf Z': Z is not a concept name in scope"),
+    ("A and Y SubClassOf q some Z", {"A"}, {"r"}, ParseFailure.OUT_OF_SCOPE,
+     "'A and Y SubClassOf q some Z': Y, Z are not concept names in scope; q is not an object property in scope"),
+])
+def test_49c_parse_errors_keep_their_messages(response, concepts, roles, kind, message):
+    """The message is shown to the model on a retry, so its text is part of the prompt."""
+    with pytest.raises(CounterexampleParseError) as caught:
+        parse_counterexample(response, concepts, roles)
+    assert caught.value.kind == kind and str(caught.value) == message
 
 
 def test_49b_el_rules_prompt_option(tmp_path):
@@ -866,23 +894,22 @@ def test_62_check_rejects_a_refuted_proposal(tmp_path):
     assert oracle.eq_outcomes["rejected"] == 1
 
 
-@pytest.mark.parametrize("reason, expected", [
-    ("'A SubClassOf ¬(r_s some B)' is not of the form 'C SubClassOf D' in Manchester syntax", "no '¬'"),
-    ("'B SubClassOf inverse(r_s) some A' is not of the form 'C SubClassOf D' in Manchester syntax", "no inverse roles"),
-    ("'B SubClassOf (r_s^ some A)' is not of the form 'C SubClassOf D' in Manchester syntax", "no inverse roles"),
-    ("'B SubClassOf r_s inv some A' is not of the form 'C SubClassOf D' in Manchester syntax", "no inverse roles"),
-    ("'A DisjointWith B' is not of the form 'C SubClassOf D' in Manchester syntax", "share no members"),
-    ("'A and B SubClassOf Nothing': Nothing is not a concept name in scope", "share no members"),
-    ("'A SubClassOf Z': Z is not a concept name in scope", "concept names listed"),
-    ("'BottomFeeder SubClassOf r_s some A' is not of the form 'C SubClassOf D' in Manchester syntax",
-     "has the form"),
-    ("'NothingBurger SubClassOf A': NothingBurger is not a concept name in scope", "concept names listed"),
-    ("'A SubClassOf Disjointed' is not of the form 'C SubClassOf D' in Manchester syntax", "has the form"),
-    ("'A SubClassOf ⊥' is not of the form 'C SubClassOf D' in Manchester syntax", "share no members"),
+@pytest.mark.parametrize("error, expected", [
+    (_not_gci("A SubClassOf ¬(r_s some B)"), "no '¬'"),
+    (_not_gci("B SubClassOf inverse(r_s) some A"), "no inverse roles"),
+    (_not_gci("B SubClassOf (r_s^ some A)"), "no inverse roles"),
+    (_not_gci("B SubClassOf r_s inv some A"), "no inverse roles"),
+    (_not_gci("A DisjointWith B"), "share no members"),
+    (_out_of_scope("A and B SubClassOf Nothing", names=["Nothing"]), "share no members"),
+    (_out_of_scope("A SubClassOf Z", names=["Z"]), "concept names listed"),
+    (_not_gci("BottomFeeder SubClassOf r_s some A"), "has the form"),
+    (_out_of_scope("NothingBurger SubClassOf A", names=["NothingBurger"]), "concept names listed"),
+    (_not_gci("A SubClassOf Disjointed"), "has the form"),
+    (_not_gci("A SubClassOf ⊥"), "share no members"),
 ])
-def test_63_explain_form(reason, expected):
-    assert expected in prompts.explain_unusable(reason)
-    assert "r_s" not in prompts.explain_unusable(reason)     # no names of the signature
+def test_63_explain_form(error, expected):
+    assert expected in prompts.explain_unusable(error)
+    assert "r_s" not in prompts.explain_unusable(error)     # no names of the signature
 
 
 @pytest.mark.parametrize("returns", ["ids", "mapping", "batch"])

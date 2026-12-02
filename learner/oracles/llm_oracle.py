@@ -452,7 +452,7 @@ class LLMOracle(Oracle):
             try:
                 proposal = self._propose_counterexample(view, feedback)
             except ValueError as exc:
-                reason = self._explained(str(exc), prompts.explain_unusable(str(exc), allow_none=view.allow_none))
+                reason = self._explained(str(exc), prompts.explain_unusable(exc, allow_none=view.allow_none))
                 attempt_reasons.append(reason)
                 carry_on_failure.append(reason)
                 self._outcome("unusable")
