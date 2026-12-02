@@ -184,8 +184,7 @@ class Oracle(ABC):
     def count_mq(self) -> None:
         """Count one MQ, towards the current step."""
         self.mq_count += 1
-        # Set here too: subclasses that skip __init__ (tests) still count.
-        self.__dict__.setdefault("mq_by_step", Counter())[current_step()] += 1
+        self.mq_by_step[current_step()] += 1
 
     @property
     @abstractmethod
