@@ -143,7 +143,7 @@ def test_38_phase1_adds_to_the_h_reasoner():
             self.mq_count += 1
             return gci == GCI(A, B)
 
-        def EQ(self, H):
+        def EQ(self, H, repair=None):
             self.eq_count += 1
             return None  # converge immediately; we only care about Phase 1 behaviour
 
@@ -168,7 +168,7 @@ def test_39_progress_guard_stops_on_h_entailed_counterexample(caplog):
             self.mq_count += 1
             return gci == GCI(A, B)
 
-        def EQ(self, H):
+        def EQ(self, H, repair=None):
             self.eq_count += 1
             return GCI(A, B)  # entailed by H after Phase 1
 
@@ -201,7 +201,7 @@ def test_40_progress_guard_skips_unproductive_essential(monkeypatch, caplog, rep
             self.mq_count += 1
             return gci == GCI(A, B)   # Phase 1 adds A ⊑ B; everything else is "no"
 
-        def EQ(self, H):
+        def EQ(self, H, repair=None):
             self.eq_count += 1
             if repeat:
                 return ces[0]
@@ -237,7 +237,7 @@ def test_42_unnormalisable_counterexample_skipped(caplog, repeat, expected_eqs):
             self.mq_count += 1
             return gci in (INCONSISTENT_CE, other_ce)
 
-        def EQ(self, H):
+        def EQ(self, H, repair=None):
             self.eq_count += 1
             if repeat:
                 return INCONSISTENT_CE
@@ -271,7 +271,7 @@ def test_43_oracle_error_returns_h_so_far(caplog, where):
                 raise OracleError("Unparseable MQ response: 'Let me think'")
             return gci == GCI(A, B)
 
-        def EQ(self, H):
+        def EQ(self, H, repair=None):
             self.eq_count += 1
             raise OracleError("no usable counterexample in 3 attempts")
 
@@ -296,7 +296,7 @@ def test_46_precomputation_off_skips_phase1(precomputation, expected_mqs):
             self.mq_count += 1
             return gci == GCI(A, B)
 
-        def EQ(self, H):
+        def EQ(self, H, repair=None):
             self.hypotheses.append(set(H))
             return None
 
@@ -322,7 +322,7 @@ def test_47_failed_eqs_tolerated(caplog, max_failed_eqs, expected_eqs, expected_
         def MQ(self, gci):
             return gci == GCI(A, B)
 
-        def EQ(self, H):
+        def EQ(self, H, repair=None):
             self.eq_count += 1
             if self.eq_count == 1:
                 raise OracleError("no usable counterexample")
@@ -374,7 +374,7 @@ class _FamilyOracle:
         self.mq_count += 1
         return entails(self.O, gci)
 
-    def EQ(self, H):
+    def EQ(self, H, repair=None):
         self.eq_count += 1
         for gci in (self.ce, *sorted(self.O, key=str)):
             if not entails(H, gci):
@@ -675,10 +675,11 @@ def test_66_repair_during_eq():
         hook_seen = []
 
         def _EQ(self, H):
-            self.hook_seen.append(self.repair_now is not None)
+            self.hook_seen.append(self.repairing)
             if self.eq_count == 2:
                 self.followed_from_H.append(GCI(_BIRD, _ANIMAL))
-                if self.repair_now is not None and self.repair_now():
+                repair = self.repair_now()
+                if repair is not None and repair.changed:
                     self.ended_early += 1
                     raise HRepaired()
             for gci in sorted(self.O, key=str):
@@ -694,7 +695,7 @@ def test_66_repair_during_eq():
     assert oracle.ended_early == 1
     assert set(oracle.hook_seen) == {True}
     assert [ev["exit"] for ev in oracle.repair_log] == [EXIT_STILL_IMPLIED]
-    assert oracle.repair_now is None                    # the hook is gone after learning
+    assert not oracle.repairing                         # the handler comes with each EQ only
 
 
 def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
@@ -710,7 +711,8 @@ def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
         def _EQ(self, H):
             if entails(H, alpha) and not entails(self.O, next(iter(H))):
                 self.followed_from_H.append(alpha)
-                if self.repair_now is not None and self.repair_now():
+                repair = self.repair_now()
+                if repair is not None and repair.changed:
                     raise HRepaired()
             for gci in sorted(self.O, key=str):
                 if not entails(H, gci):
@@ -745,13 +747,13 @@ def test_69_repair_exits():
     oracle.followed_from_H = [alpha]
     queue = []
     assert repair_followed(oracle, H, 1, queue)
-    assert queue == [] and oracle.repair_log[-1]["exit"] == EXIT_DENIED == oracle.repair_exit
+    assert queue == [] and oracle.repair_log[-1]["exit"] == EXIT_DENIED
     # Every part confirmed: nothing refuted, H unchanged.
     oracle = _BeliefOracle({alpha}, set(), {"Animal", "Bird", "Egg"})
     H = {alpha}
     oracle.followed_from_H = [alpha]
     assert not repair_followed(oracle, H, 1, [])
-    assert oracle.repair_log[-1]["exit"] == EXIT_UNCHANGED == oracle.repair_exit
+    assert oracle.repair_log[-1]["exit"] == EXIT_UNCHANGED
 
 
 def test_72_repair_keeps_later_proposals_after_h_weakened():
@@ -825,11 +827,10 @@ def test_75_collect_followed_from_H_only_with_repair(repair):
     oracle = _BeliefOracle(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird"})
     seen = []
     real_eq = oracle._EQ
-    oracle._EQ = lambda H: seen.append(oracle.collect_followed_from_H) or real_eq(H)
+    oracle._EQ = lambda H: seen.append(oracle.repairing) or real_eq(H)
     learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=repair)
     assert seen and set(seen) == {repair}
-    oracle.start_run()                                   # the next run decides afresh
-    assert oracle.collect_followed_from_H is False
+    assert not oracle.repairing                          # only during an EQ
 
 
 def test_76_custom_repairer_subclass_and_notes_reporting(capsys):
@@ -859,7 +860,7 @@ def test_76_custom_repairer_subclass_and_notes_reporting(capsys):
     H = learn_el_terminology(oracle, max_iterations=10, precomputation=False, repair=repairer)
     assert all(entails(H, ax) for ax in O) and not entails(H, GCI(_BIRD, _BACKBONE))
     assert (GCI(_BIRD, _BACKBONE), True) in repairer.checked
-    assert oracle.repair_now is None
+    assert not oracle.repairing
     print_repairs(oracle)
     out = capsys.readouterr().out
     assert "policy       denied Bird ⊑ Backbone" in out

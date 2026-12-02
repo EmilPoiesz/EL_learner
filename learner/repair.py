@@ -60,12 +60,21 @@ logger = logging.getLogger(__name__)
 # so it ends anyway; the cap guards against a bug.  cex50-55 needed at most 6.
 ENFORCE_ROUNDS = 20
 
-# Which way a repair leaves (its event's "exit", the oracle's ``repair_exit``): the
-# learning loop chart's three edges out of the repair, with the reason for "H changed".
+# Which way a repair leaves (its event's "exit", ``RepairResult.exit``): the learning
+# loop chart's three edges out of the repair, with the reason for "H changed".
 EXIT_CONFIRMED = "α confirmed: H now misses it and the model confirms it, learned in this round"
 EXIT_STILL_IMPLIED = "H changed: H still implies α, nothing to learn"
 EXIT_DENIED = "H changed: H now misses α, but the model denies it"
 EXIT_UNCHANGED = "H unchanged"
+
+
+@dataclass(frozen=True)
+class RepairResult:
+    """What a repair during an EQ did (``Oracle.repair_now``): whether H changed, and
+    how the (last) repair left (``EXIT_*``)."""
+
+    changed: bool
+    exit: str
 
 
 @dataclass(frozen=True)
@@ -116,41 +125,34 @@ class HypothesisRepairer:
         self.oracle: Optional[Oracle] = None
         self.H: Optional[Hypothesis] = None
         self.queue: list[GCI] = []
+        self._last_exit: Optional[str] = None
 
     # ------------------------------------------------------------------
     # Lifecycle hooks called by el_algorithm._LearningRun
     # ------------------------------------------------------------------
 
-    def attach(
-        self,
-        oracle: Oracle,
-        H: Hypothesis,
-        next_eq: Callable[[], int],
-    ) -> None:
-        """Bind to a learning run's state and wire mid-EQ repair onto *oracle*."""
+    def attach(self, oracle: Oracle, H: Hypothesis) -> None:
+        """Bind to a learning run's oracle and H."""
         self.oracle = oracle
         self.H = H
         self.queue = []
-        oracle.collect_followed_from_H = True
-        oracle.repair_now = lambda: self.repair_followed(next_eq())
-
-    def detach(self, oracle: Oracle) -> None:
-        """Remove per-run hooks installed on *oracle* (safe to call even if attach failed)."""
-        oracle.repair_now = None
 
     @contextmanager
-    def session(
-        self,
-        oracle: Oracle,
-        H: Hypothesis,
-        next_eq: Callable[[], int],
-    ) -> Iterator[None]:
+    def session(self, oracle: Oracle, H: Hypothesis) -> Iterator[None]:
         """Context manager binding this repairer for the duration of a learning run."""
-        self.attach(oracle, H, next_eq)
-        try:
-            yield
-        finally:
-            self.detach(oracle)
+        self.attach(oracle, H)
+        yield
+
+    def handler(self, eq: int) -> Callable[[], RepairResult]:
+        """The repair handler the learner passes to EQ *eq* (``Oracle.EQ(H, repair=...)``):
+        a teacher calls it, through ``Oracle.repair_now()``, when a proposal followed from H."""
+        return lambda: self.repair_now(eq)
+
+    def repair_now(self, eq: int) -> RepairResult:
+        """Repair H at once from the proposals of EQ *eq* that followed from it so far:
+        whether H changed, and how the (last) repair left."""
+        changed = self.repair_followed(eq)
+        return RepairResult(changed, self._last_exit or ("H changed" if changed else EXIT_UNCHANGED))
 
     def pop_queued(self) -> Optional[GCI]:
         """Pop the next confirmed proposal waiting to be learned, or None."""
@@ -297,7 +299,7 @@ class HypothesisRepairer:
 
     def repair_one(self, alpha: GCI, eq: int) -> bool:
         """Repair H from one proposal *alpha*.  Returns whether H changed.
-        Records its exit (``EXIT_*``) in the event and ``oracle.repair_exit``."""
+        Records its exit (``EXIT_*``) in the event, and for ``repair_now``."""
         oracle, H = self._bound()
         changed = False
         if not H.entails(alpha):
@@ -316,7 +318,7 @@ class HypothesisRepairer:
                 else:
                     exit_ = EXIT_DENIED
                     event["outcome"] = "H already weakened; denied"
-            event["exit"] = oracle.repair_exit = exit_
+            event["exit"] = self._last_exit = exit_
             oracle.repair_log.append(event)
             return False
         event = _new_event(eq, str(alpha))
@@ -324,7 +326,7 @@ class HypothesisRepairer:
             # True of anything (e.g. ⊤ on the right): it points at no axiom of H, and
             # any axiom select_culprits() would name is correct for all it shows.
             event["outcome"] = "follows from the empty H, skipped"
-            event["exit"] = oracle.repair_exit = EXIT_UNCHANGED
+            event["exit"] = self._last_exit = EXIT_UNCHANGED
             oracle.repair_log.append(event)
             return False
         J = self.select_culprits(alpha)
@@ -335,7 +337,7 @@ class HypothesisRepairer:
                 self.enforce(event)
                 changed = bool(event["weakened"])
                 exit_ = self.resolve_proposal(alpha, event)
-        event["exit"] = oracle.repair_exit = exit_ if changed else EXIT_UNCHANGED
+        event["exit"] = self._last_exit = exit_ if changed else EXIT_UNCHANGED
         event["outcome"] = (
             "nothing denied" if not event["refuted"]
             else "H still entails a refuted statement" if event.get("still_entailed")
@@ -351,7 +353,7 @@ class HypothesisRepairer:
         Returns whether H changed."""
         oracle, _ = self._bound()
         changed = False
-        oracle.repair_exit = None
+        self._last_exit = None
         for alpha in dict.fromkeys(oracle.take_followed_from_H()):
             changed = self.repair_one(alpha, eq) or changed
         return changed
@@ -397,12 +399,9 @@ class Repairer(Protocol):
     ``HypothesisRepairer`` and ``NoOpRepairer``)."""
 
     @contextmanager
-    def session(
-        self,
-        oracle: Oracle,
-        H: Hypothesis,
-        next_eq: Callable[[], int],
-    ) -> Iterator[None]: ...
+    def session(self, oracle: Oracle, H: Hypothesis) -> Iterator[None]: ...
+
+    def handler(self, eq: int) -> Optional[Callable[[], RepairResult]]: ...
 
     def check_refuted(self, eq: int) -> bool: ...
     def repair_one(self, alpha: GCI, eq: int) -> bool: ...
@@ -418,13 +417,11 @@ class NoOpRepairer:
     """
 
     @contextmanager
-    def session(
-        self,
-        oracle: Oracle,
-        H: Hypothesis,
-        next_eq: Callable[[], int],
-    ) -> Iterator[None]:
+    def session(self, oracle: Oracle, H: Hypothesis) -> Iterator[None]:
         yield
+
+    def handler(self, eq: int) -> None:
+        return None
 
     def check_refuted(self, eq: int) -> bool:
         return False

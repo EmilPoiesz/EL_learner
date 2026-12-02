@@ -232,9 +232,9 @@ class _LearningRun:
         or learning stops."""
         self.phase1()                                          # Line 1
         logger.info("=== Phase 2: Iterative refinement ===")
-        # Bind the repairer to this run's oracle and H (wires mid-EQ repair hooks
-        # onto oracle and detaches them on exit; a no-op when repair is disabled).
-        with self.repairer.session(self.oracle, self.H, lambda: self.iteration + 1):
+        # Bind the repairer to this run's oracle and H (a no-op when repair is off);
+        # each EQ gets the repairer's handler (_ask_eq).
+        with self.repairer.session(self.oracle, self.H):
             while not self.stopped:                            # Lines 2–11
                 counterexample = self.next_counterexample()    # Line 3
                 if counterexample is None:
@@ -372,7 +372,7 @@ class _LearningRun:
         eq_num = self.iteration + 1
         try:
             with step("EQ"):   # the EQ's own MQs: the check, PAC sampling
-                counterexample = self.oracle.EQ(self.H.axioms)
+                counterexample = self.oracle.EQ(self.H.axioms, repair=self.repairer.handler(eq_num))
         except HRepaired:
             # A proposal repaired H during the EQ.
             queued = self.repairer.pop_queued()

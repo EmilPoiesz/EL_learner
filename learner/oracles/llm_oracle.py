@@ -542,15 +542,14 @@ class LLMOracle(Oracle):
         self._outcome("follows from H")
         self._eq_log(f"attempt {attempt}: {proposal} already follows from H")
         self.record_followed_from_H(proposal)
-        if self.repair_now is not None:
-            changed = self.repair_now()
-            exit_ = self.repair_exit or ("H changed" if changed else "H unchanged")
-            if changed:
+        repair = self.repair_now()
+        if repair is not None:
+            if repair.changed:
                 self._outcome("repaired H")
-                self._eq_log(f"attempt {attempt}: repair exit: {exit_}; this EQ ends")
+                self._eq_log(f"attempt {attempt}: repair exit: {repair.exit}; this EQ ends")
                 self._clear_failed_eq()
                 raise HRepaired()
-            self._eq_log(f"attempt {attempt}: repair exit: {exit_}; the attempts go on")
+            self._eq_log(f"attempt {attempt}: repair exit: {repair.exit}; the attempts go on")
         return reason
 
     def _accept_counterexample(self, proposal: GCI, attempt: int, *, masked: bool) -> GCI:

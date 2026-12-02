@@ -12,10 +12,13 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections import Counter
 from contextlib import contextmanager
-from typing import Callable, Iterator, Optional
+from typing import TYPE_CHECKING, Callable, Iterator, Optional
 
 from learner.el_types import GCI, gci_implies
 from learner.hypothesis import HReasoner
+
+if TYPE_CHECKING:
+    from learner.repair import RepairResult
 
 # The step of the algorithm that is asking, for counting MQs by step
 # (Oracle.mq_by_step).  Set with ``step(name)``; the innermost step counts.
@@ -71,8 +74,8 @@ class OracleError(ValueError):
 
 
 class HRepaired(Exception):
-    """Raised by an EQ that ended because a proposal followed from H and the repair
-    step (through ``Oracle.repair_now``) changed H.
+    """Raised by a teacher's EQ after ``Oracle.repair_now()`` reported that the repair
+    step changed H: the EQ ends without a counterexample (one would be about the old H).
     The learner goes on with the next round, whose EQ shows the repaired H."""
 
 
@@ -86,7 +89,9 @@ class Oracle(ABC):
       2. MQ(gci)          – membership query: does O entail this GCI?
       3. EQ(H)            – equivalence query: given the current hypothesis
                             H, return a GCI entailed by O but not by H,
-                            or None if H ≡ O.
+                            or None if H ≡ O.  In a run with repair the
+                            learner also passes its repair handler
+                            (``repair_now``).
       4. h_reasoner       – the reasoner over H this oracle was set up with;
                             the learner's ``Hypothesis`` keeps it in step with H.
 
@@ -121,23 +126,13 @@ class Oracle(ABC):
         followed_from_H  counterexample proposals that already followed from H, waiting
                          for the repair step (``record_followed_from_H``)
         repair_log       one event per repair, for the report
-        repair_exit      how the last repair left
-        repair_now       set by the learner for a run with repair: a callable that repairs
-                         H from the proposals that followed from H so far and says whether
-                         H changed; an oracle that makes such proposals calls it at once
-                         and, on True, ends the EQ with ``HRepaired``
-        collect_followed_from_H
-                         set by the learner for a run with repair: an oracle records the
-                         proposals that follow from H only then, since only the repair
-                         step takes them (code review 2026-12-01, 31: without repair the
-                         list only grew)
+
+        The learner's repair handler is not kept here: it comes with each EQ (``EQ``).
         """
         self.refuted: list[GCI] = []
         self.followed_from_H: list[GCI] = []
         self.repair_log: list[dict] = []
-        self.repair_exit: Optional[str] = None
-        self.repair_now: Optional[Callable[[], bool]] = None
-        self.collect_followed_from_H: bool = False
+        self._repair_handler: Optional[Callable[[], RepairResult]] = None
 
     def start_run(self) -> None:
         """Called by ``learn_el_terminology`` before it learns: forget whatever a previous
@@ -195,10 +190,26 @@ class Oracle(ABC):
         with its proposals, so the learner counts it as progress, not as a failed EQ.  An
         oracle that tells its next EQ about failed ones (the LLM oracle) forgets this one."""
 
+    @property
+    def repairing(self) -> bool:
+        """Whether the EQ running now has the learner's repair handler (a run with repair)."""
+        return self._repair_handler is not None
+
     def record_followed_from_H(self, gci: GCI) -> None:
-        """Record a counterexample proposal that already followed from H."""
-        if self.collect_followed_from_H:
+        """Record a counterexample proposal that already followed from H, for the repair
+        step.  Recorded only during an EQ with the learner's repair handler: without
+        repair nothing takes them (code review 2026-12-01, 31: the list only grew)."""
+        if self.repairing:
             self.followed_from_H.append(gci)
+
+    def repair_now(self) -> Optional[RepairResult]:
+        """Repair H at once from the proposals recorded so far (``record_followed_from_H``),
+        with the handler the learner passed to this EQ.  Returns whether H changed and how
+        the repair left (``learner.repair``), or None when the EQ has no handler (repair is
+        off).  A teacher told that H changed ends its EQ by raising ``HRepaired``."""
+        if self._repair_handler is None:
+            return None
+        return self._repair_handler()
 
     def take_followed_from_H(self) -> list[GCI]:
         """The counterexample proposals since the last call that already followed from
@@ -207,16 +218,23 @@ class Oracle(ABC):
         self.followed_from_H = []
         return out
 
-    def EQ(self, hypothesis: set[GCI]) -> Optional[GCI]:
+    def EQ(self, hypothesis: set[GCI], repair: Optional[Callable[[], RepairResult]] = None) -> Optional[GCI]:
         """
         Equivalence query: given the current hypothesis H, return either:
           - A *positive* counterexample: a GCI entailed by O but not by H, or
           - None, meaning H ≡ O and learning is complete.
 
+        *repair* is the learner's repair handler in a run with repair: during this EQ,
+        ``repair_now()`` calls it.
+
         Increments ``eq_count`` and delegates to ``_EQ``.
         """
         self.eq_count += 1
-        return self._EQ(hypothesis)
+        self._repair_handler = repair
+        try:
+            return self._EQ(hypothesis)
+        finally:
+            self._repair_handler = None
 
     @abstractmethod
     def _MQ(self, gci: GCI) -> bool:
