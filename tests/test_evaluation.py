@@ -21,8 +21,8 @@ from math import comb
 
 import pytest
 
-from learner.el_types import ELConcept, GCI
-from utils.evaluation import all_statements, score_ontology
+from learner.el_types import ELConcept, GCI, all_statements
+from utils.evaluation import score_ontology
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ONTOLOGIES = os.path.join(_ROOT, "ontologies")

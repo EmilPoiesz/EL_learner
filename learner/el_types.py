@@ -9,7 +9,8 @@ coupling to oracles or the learning loop.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Iterable, Tuple
+from itertools import combinations
+from typing import Iterable, Iterator, Tuple
 
 
 @dataclass(frozen=True)
@@ -159,6 +160,32 @@ def role_names(gcis: Iterable[GCI]) -> set[str]:
         _walk(gci.lhs)
         _walk(gci.rhs)
     return roles
+
+
+def all_statements(classes: Iterable[str], roles: Iterable[str], top: bool = False) -> Iterator[GCI]:
+    """The four statement shapes over the given names (and ⊤ with ``top``), in a fixed order:
+    A ⊑ B, A ⊓ B ⊑ C, B ⊑ ∃r.A and ∃r.A ⊑ B.  The paper's evaluation scores H on them
+    (``utils.evaluation``); the ELK teacher also draws counterexamples from them.
+    """
+    # ⊤ is the empty conjunction: ⊤ ⊓ B is B, and ∃r.⊤ is an ordinary existential.
+    cs = [ELConcept({c}) for c in sorted(classes)] + ([ELConcept()] if top else [])
+    rs = sorted(roles)
+    for a in cs:
+        for b in cs:
+            if a != b:
+                yield GCI(a, b)
+    for a, b in combinations(cs, 2):
+        for c in cs:
+            if c not in (a, b):
+                yield GCI(ELConcept(a.atoms | b.atoms), c)
+    for b in cs:
+        for r in rs:
+            for a in cs:
+                yield GCI(b, ELConcept(existentials={(r, a)}))
+    for a in cs:
+        for r in rs:
+            for b in cs:
+                yield GCI(ELConcept(existentials={(r, a)}), b)
 
 
 def minimise_hypothesis(H: Iterable[GCI]) -> set[GCI]:

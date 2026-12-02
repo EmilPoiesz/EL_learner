@@ -27,37 +27,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
-from itertools import combinations
 import json
 import os
-from typing import Callable, Iterable, Iterator
+from typing import Callable, Iterable
 
-from learner.el_types import ELConcept, GCI, rhs_conjuncts
+from learner.el_types import GCI, all_statements, rhs_conjuncts
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def all_statements(classes: Iterable[str], roles: Iterable[str], top: bool = False) -> Iterator[GCI]:
-    """The four statement shapes over the given names (and ⊤ with ``top``), in a fixed order."""
-    # ⊤ is the empty conjunction: ⊤ ⊓ B is B, and ∃r.⊤ is an ordinary existential.
-    cs = [ELConcept({c}) for c in sorted(classes)] + ([ELConcept()] if top else [])
-    rs = sorted(roles)
-    for a in cs:
-        for b in cs:
-            if a != b:
-                yield GCI(a, b)
-    for a, b in combinations(cs, 2):
-        for c in cs:
-            if c not in (a, b):
-                yield GCI(ELConcept(a.atoms | b.atoms), c)
-    for b in cs:
-        for r in rs:
-            for a in cs:
-                yield GCI(b, ELConcept(existentials={(r, a)}))
-    for a in cs:
-        for r in rs:
-            for b in cs:
-                yield GCI(ELConcept(existentials={(r, a)}), b)
 
 
 @dataclass

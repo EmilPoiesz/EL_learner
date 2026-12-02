@@ -5,13 +5,12 @@ import os
 
 from py4j.java_gateway import JavaGateway, GatewayParameters
 
-from learner.el_types import ELConcept, GCI
+from learner.el_types import ELConcept, GCI, all_statements
 from learner.oracles.base import Oracle
 from typing import Optional
 
 from utils.java_utils import (OntologyInfo, build_classpath, encode, find_java,
                               load_ontology, start_gateway)
-from utils.evaluation import all_statements
 from utils.hypothesis_reasoner import HypothesisReasoner
 from utils.owl_parser import extract_ontology
 
@@ -271,7 +270,7 @@ class ReasonerOracle(Oracle):
         entailed by H.  When the file has axioms the parsed GCIs leave out
         (``skipped_axioms``, e.g. generations.owl's nominal definitions), O
         entails more than those GCIs, so once H entails all of them the scan
-        continues over the paper's statements (``utils.evaluation.all_statements``)
+        continues over the paper's statements (``learner.el_types.all_statements``)
         for one that O entails and H does not.  Then each enabled oracle skill is
         applied with its configured probability, potentially producing a
         structurally different GCI that is still valid (O-entailed, H-not-entailed).
