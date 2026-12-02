@@ -27,7 +27,8 @@ Extensibility
 ``learn_el_terminology(..., repair=...)`` accepts ``False``, ``True`` (the default
 ``HypothesisRepairer``) or a ``HypothesisRepairer`` instance.  Future experiments can:
 
-- Add options as constructor arguments of ``HypothesisRepairer``, without changing
+- Add options as constructor arguments of ``HypothesisRepairer`` (like
+  ``enforce_rounds``), without changing
   ``el_algorithm.py``, ``run_and_report``, or ``utils/reporting.py``.
 - Subclass ``HypothesisRepairer`` and override any single step (``is_denied``,
   ``select_culprits``, ``record_refutation``, ``weaken``, ``enforce``,
@@ -56,10 +57,6 @@ from learner.hypothesis import Hypothesis
 from learner.oracles.base import Oracle, step
 
 logger = logging.getLogger(__name__)
-
-# Rounds of dispute and weakening in one repair.  Each round refutes something new,
-# so it ends anyway; the cap guards against a bug.  cex50-55 needed at most 6.
-ENFORCE_ROUNDS = 20
 
 class RepairExit(StrEnum):
     """Which way a repair leaves (its event's "exit", ``RepairResult.exit``): the learning
@@ -98,11 +95,14 @@ class HypothesisRepairer:
     ``select_culprits``, ``record_refutation``, ``dispute``, ``weaken``,
     ``enforce``, ``resolve_proposal``, ``filter_counterexample``) to experiment
     with alternative repair policies without modifying the learning loop.
+
+    *enforce_rounds*: the most rounds of dispute and weakening in one repair.  Each
+    round refutes something new, so it ends anyway; the cap guards against a bug.
+    cex50-55 needed at most 6.
     """
 
-    max_enforce_rounds: Optional[int] = None
-
-    def __init__(self) -> None:
+    def __init__(self, enforce_rounds: int = 20) -> None:
+        self.enforce_rounds = enforce_rounds
         self.oracle: Optional[Oracle] = None
         self.H: Optional[Hypothesis] = None
         self.queue: list[GCI] = []
@@ -147,9 +147,6 @@ class HypothesisRepairer:
         if self.oracle is None or self.H is None:
             raise RuntimeError("HypothesisRepairer must be bound via attach() before use.")
         return self.oracle, self.H
-
-    def _enforce_cap(self) -> int:
-        return ENFORCE_ROUNDS if self.max_enforce_rounds is None else self.max_enforce_rounds
 
     def refuted_list(self) -> list[GCI]:
         oracle = self.oracle
@@ -239,7 +236,7 @@ class HypothesisRepairer:
     def enforce(self, event: dict) -> None:
         """Weaken H until it entails no refuted statement."""
         _, H = self._bound()
-        cap = self._enforce_cap()
+        cap = self.enforce_rounds
         self.weaken(event)
         for _ in range(cap):
             left = [n for n in self.refuted_list() if H.entails(n)]

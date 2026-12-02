@@ -63,8 +63,7 @@ from learner.el_types import (
     rhs_conjuncts,
 )
 from learner.oracles.base import HRepaired, Oracle, OracleError
-from learner import repair as repair_mod
-from learner.repair import RepairExit
+from learner.repair import HypothesisRepairer, RepairExit
 
 from el_helpers import (
     A,
@@ -562,20 +561,19 @@ def test_60_failed_eq_repaired_is_no_failed_eq():
     assert all(entails(H, ax) for ax in O) and not entails(H, GCI(_BIRD, _BACKBONE))
 
 
-def test_61_round_cap_reported(monkeypatch):
+def test_61_round_cap_reported():
     # H entails the refuted A ⊑ C through A ⊑ B and B ⊑ C, which weaken alone cannot see.
     # With no rounds left, the outcome must not read "repaired".
     A, B_, C_ = (ELConcept(frozenset({n})) for n in "ABC")
     oracle = _BeliefOracle({GCI(A, B_)}, set(), {"A", "B", "C"})
     oracle.refuted = [GCI(A, C_)]
     H = {GCI(A, B_), GCI(B_, C_)}
-    monkeypatch.setattr(repair_mod, "ENFORCE_ROUNDS", 0)
-    bound_repairer(oracle, H).check_refuted(1)
+    bound_repairer(oracle, H, repairer=HypothesisRepairer(enforce_rounds=0)).check_refuted(1)
     event = oracle.repair_log[-1]
     assert event["outcome"] == "H still entails a refuted statement"
     assert event["still_entailed"] == [str(GCI(A, C_))]
-    monkeypatch.setattr(repair_mod, "ENFORCE_ROUNDS", 20)    # with rounds: B ⊑ C is denied and dropped
-    bound_repairer(oracle, H).check_refuted(2)
+    # with rounds: B ⊑ C is denied and dropped
+    bound_repairer(oracle, H, repairer=HypothesisRepairer(enforce_rounds=20)).check_refuted(2)
     assert oracle.repair_log[-1]["outcome"] == "repaired" and not entails(H, GCI(A, C_))
 
 
