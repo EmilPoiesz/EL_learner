@@ -411,7 +411,7 @@ def test_54_link_added_with_alpha(caplog, reuse, expected_eqs):
 def test_74_learned_event_reports_only_what_was_added(monkeypatch):
     # An inconsistent oracle's round: α (Cat ⊑ Cat here) already follows from H, but
     # decomposition found the new link Cat ⊑ Carnivore.  Only the link enters H, so the
-    # "learned" event must say added: None and list the link (code review 2026-12-01, 28).
+    # "learned" event must say added: None and list the link.
     import learner.el_algorithm as el
     from utils.experiment.reporting import format_round_event
     real = el.compute_right_essential

@@ -13,9 +13,9 @@ Tests for utils/experiment/config_schema.py and ``run.py --config``.
    a seed; --no-eq-memory and --phase1 undo the config's memory and skipped Phase 1
 10 a list of MQ prompts: one run per prompt, so the CLI must be given one of them
 11 values that would crash a job after the model loads are config and command-line errors:
-   max_new_tokens 0, ε 0, δ 0 or 1 (code review 2026-11-26, finding 14)
-12 --repair needs an LLM's own EQs: with the reasoner or PAC sampling it is an error (finding 23)
-13 every bool a config can set, the command line can undo: --no-repair, --thinking (finding 22)
+   max_new_tokens 0, ε 0, δ 0 or 1
+12 --repair needs an LLM's own EQs: with the reasoner or PAC sampling it is an error
+13 every bool a config can set, the command line can undo: --no-repair, --thinking
 14 retired repair keys in historical configs are ignored cleanly (no error, no CLI flags)
 15 to_argv: a bool on by default and off in the config is passed as --no-<flag>
 """
@@ -88,7 +88,7 @@ def test_2_choices_are_the_codes():
     ({"seeds": []}, "seeds: expected a non-empty list"),
     ({"oracle": "signature"}, "oracle: expected an object"),
     ({"ontologies": None}, "ontologies: may not be null"),
-    # A string where a number belongs: a config error, not a TypeError (review 2026-12-01, 30).
+    # A string where a number belongs: a config error, not a TypeError.
     ({"oracle": {"kind": "signature", "temperature": "0.7"}}, "oracle.temperature: expected a number"),
 ])
 def test_3_load_errors_name_the_key(tmp_path, change, message):

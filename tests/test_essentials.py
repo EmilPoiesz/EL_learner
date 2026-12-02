@@ -376,7 +376,7 @@ def test_81_unsaturate_left_returns_what_the_last_mq_accepted():
     # same as its sibling, so the two become one; dropping B from that one is then
     # accepted.  An inconsistent teacher can answer this way (yes to ∃r.⊤ ⊑ E, no to the
     # more specific ∃r.⊤ ⊓ ∃r.B ⊑ E).  The result is ∃r.⊤, the concept the last
-    # accepted MQ was about (before finding 9B: ∃r.B ⊓ ∃r.⊤, which is ∃r.B).
+    # accepted MQ was about (an earlier version returned ∃r.B ⊓ ∃r.⊤, which is ∃r.B).
     top = ELConcept()
     r = lambda filler: ELConcept(existentials=frozenset({("r", filler)}))
     lhs = ELConcept(existentials=frozenset({("r", AB), ("r", B)}))

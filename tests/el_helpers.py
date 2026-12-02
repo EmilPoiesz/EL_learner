@@ -137,7 +137,7 @@ INCONSISTENT_CE = GCI(ELConcept(frozenset({"A", "B"})), R_C)
 
 
 # Decomposition links (tests 53–54; not in the paper).
-# Added 2026-11-16, from cex32 animals seed 2: Cat ⊑ Animal ⊓ ∃eats.Meat taught
+# Added 2026-11-16, from an LLM run on animals: Cat ⊑ Animal ⊓ ∃eats.Meat taught
 # a rule about Carnivore, but H (no Phase 1) never learned Cat ⊑ Carnivore, so
 # it could not give the counterexample back.
 CAT, CARNIVORE, MEAT = (ELConcept(frozenset({n})) for n in ("Cat", "Carnivore", "Meat"))

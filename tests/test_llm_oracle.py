@@ -19,11 +19,11 @@ is replaced by a stub that returns scripted responses.
 14 natural language: rendering and parsing round-trip; an EQ in natural language
 15 EQ: a counterexample H already entails is asked for again, saying so
 16 EQ: its own system message and a budget of at least EQ_MIN_NEW_TOKENS
-47 natural-language EQs: a relative clause read as the template's conjunction, hedges cut (cex23)
+47 natural-language EQs: a relative clause read as the template's conjunction, hedges cut
 48 ... but not a clause on a filler, not the left-hand side, not in Manchester syntax
 49 EQ: why an answer failed, explained in one sentence naming nothing of the signature
 50 EQ: the explain setting adds those sentences to the retry lines, and only it
-51 EQ: a repeated unusable answer gets one retry line, saying how often (streaks of 10 from 2026-11-16)
+51 EQ: a repeated unusable answer gets one retry line, saying how often (with 10 attempts per EQ, up to 10 times)
 52 EQ: every attempt lists the concept names sorted
 53 EQ: mask: after the first accepted counterexample, N EQs show an empty H with H's left-side concepts out of scope, without the judge
 54 thinking off: enable_thinking=False reaches the chat template, and keys the cache apart from thinking on
@@ -213,7 +213,7 @@ def test_10_names_out_of_scope_rejected(tmp_path):
     ("A SubClassOf has-part SOME ex:Leg",
      GCI(ELConcept({"A"}), ELConcept(existentials={("has-part", ELConcept({"ex:Leg"}))}))),
     ("owl:Thing SubClassOf B", GCI(ELConcept(), ELConcept({"B"}))),
-    # A bracketed conjunction (Qwen brackets the whole right-hand side, cex25-cex27).
+    # A bracketed conjunction (Qwen brackets the whole right-hand side).
     ("Bird SubClassOf (Animal and Vertebrate and (has_part some Wing))",
      GCI(ELConcept({"Bird"}), ELConcept({"Animal", "Vertebrate"},
                                         {("has_part", ELConcept({"Wing"}))}))),
@@ -445,7 +445,7 @@ def test_37_thinking_model_answer_after_think(tmp_path):
 
 def test_38_model_generation_defaults_off(tmp_path):
     # transformers 4.50-4.57 fill settings left at the library default from the model's own
-    # generation config (Olmo: sampling at T 0.6, cex20); use_model_defaults=False stops that.
+    # generation config (Olmo: sampling at T 0.6); use_model_defaults=False stops that.
     # A generate() without the parameter (transformers 5) gets nothing.
 
     class Old:
@@ -777,7 +777,7 @@ def test_55_check_domain_names(tmp_path):
 def test_56_sampled_mq_replayed_from_cache(tmp_path):
     # Sampled: the second ask is replayed from the cache, so the answers behave like one
     # ontology within a run (oracle.resample, which sampled each repeat afresh, was
-    # removed on 2026-11-26 after cex47).
+    # removed on 2026-11-26).
     (tmp_path / "sampled").mkdir()
     oracle = _oracle(tmp_path / "sampled", ["True", "False"])
     oracle._sampling = sampling_params(0.6, 0)
@@ -1223,7 +1223,7 @@ def test_75_template_keeps_system(system, kept):
 
 
 def test_76_system_prompt_folded_into_user_when_template_drops_it(tmp_path):
-    # cex67-69: Phi-4-reasoning's template dropped "Answer with only True or False",
+    # Phi-4-reasoning's template dropped "Answer with only True or False",
     # every check MQ came back as prose and read as False.
     oracle = _oracle(tmp_path, ["True", "True"])
     assert oracle.MQ(_GCI) is True
