@@ -285,17 +285,10 @@ class HypothesisRepairer:
             # implies alpha: still check alpha with direct_MQ, queue if confirmed, and log it.
             event = _new_event(eq, str(alpha))
             with step("repair"):
-                if alpha in self.queue:
-                    exit_ = RepairExit.CONFIRMED
-                    event["outcome"] = "H already weakened; already queued"
-                elif oracle.direct_MQ(alpha):
-                    self.queue.append(alpha)
-                    event["queued"] = True
-                    exit_ = RepairExit.CONFIRMED
-                    event["outcome"] = "H already weakened; confirmed and queued"
-                else:
-                    exit_ = RepairExit.DENIED
-                    event["outcome"] = "H already weakened; denied"
+                exit_ = self.resolve_proposal(alpha, event)
+            event["outcome"] = ("H already weakened; denied" if exit_ == RepairExit.DENIED
+                                else "H already weakened; confirmed and queued" if event.get("queued")
+                                else "H already weakened; already queued")
             event["exit"] = self._last_exit = exit_
             oracle.repair_log.append(event)
             return False
