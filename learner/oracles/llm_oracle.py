@@ -1,7 +1,7 @@
 """
 LLMOracle: an Oracle whose membership and equivalence queries are answered by
 a local language model (vLLM or HuggingFace via ``utils/llm_backend.py``), with
-H-entailment delegated to ``HypothesisReasoner`` (ELK).
+H-entailment delegated to ``ELKReasoner`` (ELK).
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from learner.prompts import llm_prompts as prompts
 from learner.prompts.llm_prompts import CHECK_DOMAINS, EQ_SYSTEM_PROMPT
 from utils.cache.cache import LLMCache
 from utils.el_syntax import gci_names, gci_to_manchester, parse_counterexample
-from utils.hypothesis_reasoner import HypothesisReasoner
+from utils.elk_reasoner import ELKReasoner
 from utils.llm_backend import (
     BACKENDS, LLMBackend, create_backend, sampling_params,
 )
@@ -215,7 +215,7 @@ class LLMOracle(Oracle):
         self,
         model_name_or_path: str,
         signature: set[str],
-        h_reasoner: HypothesisReasoner,
+        h_reasoner: ELKReasoner,
         *,
         roles: set[str] | None = None,
         settings: QuerySettings = QuerySettings(),
@@ -281,7 +281,7 @@ class LLMOracle(Oracle):
         return self._sig
 
     @property
-    def h_reasoner(self) -> HypothesisReasoner:
+    def h_reasoner(self) -> ELKReasoner:
         return self._h_reasoner
 
     def start_run(self) -> None:

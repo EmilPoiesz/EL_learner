@@ -273,7 +273,7 @@ def run_llm(
     """Run the EL learner backed by a local language model (``LLMOracle``) over an ontology
     file's signature, scored against the file."""
     from learner.oracles.llm_oracle import LLMOracle
-    from utils.hypothesis_reasoner import HypothesisReasoner
+    from utils.elk_reasoner import ELKReasoner
     from utils.java_utils import build_classpath
     from utils.owl_parser import extract_ontology
 
@@ -313,7 +313,7 @@ def run_llm(
 
     classpath = build_classpath(java_dir)
     print("\n  Starting ELK H-reasoner …")
-    h_reasoner = HypothesisReasoner(classpath)
+    h_reasoner = ELKReasoner(classpath)
     print("  H-reasoner ready.")
 
     skipped_axioms: list[str] = []
@@ -323,7 +323,7 @@ def run_llm(
     try:
         # The judge reasons over the ontology file as the OWL API reads it, which is
         # also where the signature and roles come from.
-        with HypothesisReasoner(classpath) as judge:
+        with ELKReasoner(classpath) as judge:
             info = judge.load_ontology(ontology_path)
             with LLMOracle(
                 model_name_or_path=args.model,

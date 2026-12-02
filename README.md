@@ -70,7 +70,7 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 │       └── llm_prompts.py           # Natural-language MQ prompts, EQ counterexample prompts, and retry feedback
 ├── utils/
 │   ├── java_utils.py                # Java and jar discovery, gateway lifecycle, load_ontology (OWL API read)
-│   ├── hypothesis_reasoner.py       # HypothesisReasoner — general-purpose ELK entailment wrapper over OWLGateway
+│   ├── elk_reasoner.py              # ELKReasoner — ELK entailment over GCIs or a file, in an OWLGateway process
 │   ├── llm_backend.py               # Local LLM inference backends (vLLM / HuggingFace) and template/sampling helpers
 │   ├── owl_parser.py                # OWL/Turtle ontology parser and writer (rdflib-based)
 │   ├── el_syntax.py                 # EL as text: Manchester syntax written and parsed
@@ -136,12 +136,12 @@ This produces `OWLGateway.class` (Java 11 bytecode, also when compiled with a ne
 
 The learning algorithm interacts with the outside world exclusively through the `Oracle` ABC defined in `learner/oracles/base.py`. Its docstring lists the whole interface, grouped by who uses it: what a teacher implements, what the learner calls, what the repair step uses, and what a teacher may call during its EQ.
 
-A new oracle implements `signature` (Σ_O, the atomic concept names in O), `h_reasoner` (the reasoner over H it was set up with; both shipped oracles use a `HypothesisReasoner`), `_MQ` and `_EQ`. The learner calls the concrete wrappers `MQ` and `EQ`, which count calls (`mq_count`, `eq_count`) and delegate to `_MQ` / `_EQ`; overriding `MQ`/`EQ` directly would bypass the counters and the repair step's refuted statements.
+A new oracle implements `signature` (Σ_O, the atomic concept names in O), `h_reasoner` (the reasoner over H it was set up with; both shipped oracles use an `ELKReasoner`), `_MQ` and `_EQ`. The learner calls the concrete wrappers `MQ` and `EQ`, which count calls (`mq_count`, `eq_count`) and delegate to `_MQ` / `_EQ`; overriding `MQ`/`EQ` directly would bypass the counters and the repair step's refuted statements.
 
 Two oracle implementations are provided:
 
-- **`ReasonerOracle`** (`reasoner_oracle.py`) — answers MQ and EQ using the ELK DL reasoner. The O-axioms are loaded once at construction; H-entailment is delegated to a `HypothesisReasoner`.
-- **`LLMOracle`** (`llm_oracle.py`) — answers MQ and EQ by prompting a local HuggingFace language model using Manchester syntax. H-entailment is delegated to a `HypothesisReasoner`.
+- **`ReasonerOracle`** (`reasoner_oracle.py`) — answers MQ and EQ using the ELK DL reasoner. The O-axioms are loaded once at construction; H-entailment is delegated to an `ELKReasoner`.
+- **`LLMOracle`** (`llm_oracle.py`) — answers MQ and EQ by prompting a local HuggingFace language model using Manchester syntax. H-entailment is delegated to an `ELKReasoner`.
 
 ### Algorithm internals
 
@@ -159,23 +159,23 @@ The core of the learner is `learn_el_terminology` in `el_algorithm.py`.  When a 
 2. **LHS decomposition** (`decompose_left`) — prune existentials and descend into sub-concepts whose conjunction alone forces D.
 3. **Left desaturation** (`unsaturate_left`) — iterate over every node in the LHS tree and remove each atomic concept name whose removal still leaves the GCI entailed by O.  This minimises the left-hand side so the learner does not commit to an unnecessarily strong precondition.
 
-### HypothesisReasoner
+### ELKReasoner
 
-`HypothesisReasoner` (`hypothesis_reasoner.py`) is a standalone component shared by both oracle types. It maintains a running Java OWLGateway process whose ontology the learner's `Hypothesis` keeps in step with H (`add()`, `reset()`), and answers H-entailment queries via `entails()`. It is passed into `LLMOracle` as a constructor parameter, so the H-entailment side does not need to be reimplemented when swapping the O-oracle.
+`ELKReasoner` (`elk_reasoner.py`) runs ELK in its own Java OWLGateway process and answers entailment queries via `entails()`. It reasons over the GCIs given to it (`add()`, `reset()`) or over an ontology file (`load_ontology()`). Both oracle types use one as their H-reasoner, which the learner's `Hypothesis` keeps in step with H; it is passed into `LLMOracle` as a constructor parameter, so the H-entailment side does not need to be reimplemented when swapping the O-oracle. The same class is the ELK teacher's O-reasoner and the judge over O when scoring.
 
-### Java gateway (ReasonerOracle only)
+### Java gateway
 
-`ReasonerOracle` relies on the ELK Java reasoner which has no Python bindings. Communication happens via **py4j**, which runs a small Java process (`OWLGateway`) that listens on a local TCP port and exposes these methods to Python:
+`ELKReasoner` relies on the ELK Java reasoner which has no Python bindings. Communication happens via **py4j**, which runs a small Java process (`OWLGateway`) that listens on a local TCP port and exposes these methods to Python:
 
 - `load_file(path)` — load an ontology file through the OWL API, replacing the ontology; `class_names()`, `role_names()`, `mentions_thing()` and `ontology_size()` then describe it
 - `add_gci(lhs, rhs)` — load an axiom into the reasoner
 - `entails(lhs, rhs)` — subsumption query
 - `clear()` — reset the ontology
 
-`ReasonerOracle` starts two separate gateway processes:
+`ReasonerOracle` starts two `ELKReasoner`s, each its own gateway process:
 
-- **O-reasoner** — holds the target ontology file as the OWL API reads it, used to answer MQ
-- **H-reasoner** (`HypothesisReasoner`) — holds the current hypothesis H, answers every H-entailment check (`H_MQ`) made by the learner (counterexample normalisation, decomposition, left saturation) and by the oracle's EQ
+- **O-reasoner** — holds the target ontology file as the OWL API reads it (`load_ontology()`), used to answer MQ
+- **H-reasoner** — holds the current hypothesis H, answers every H-entailment check (`H_MQ`) made by the learner (counterexample normalisation, decomposition, left saturation) and by the oracle's EQ
 
 Concepts are serialised as strings when passed over the py4j bridge (see [Concept encoding](#concept-encoding-python--java) below).
 
@@ -228,7 +228,7 @@ LLM_CACHE_ENABLED=0 python run.py --oracle signature --model <hf-path>
 
 ## Reasoner (ELK)
 
-`ReasonerOracle` and `HypothesisReasoner` use **ELK 0.4.2**, a fast OWL 2 EL reasoner that is sound and complete for the EL profile (see Prerequisites for the ELK jar).
+`ELKReasoner` uses **ELK 0.4.2**, a fast OWL 2 EL reasoner that is sound and complete for the EL profile (see Prerequisites for the ELK jar).
 
 ### ELK jar lookup order
 
@@ -263,15 +263,15 @@ for gci in sorted(H, key=str):
 
 ### LLMOracle
 
-The `LLMOracle` uses a local language model (via `vLLM` by default on GPU, or HuggingFace `transformers.pipeline` via `backend="hf"`) as a signature-only O-oracle. H-entailment is handled by `HypothesisReasoner` (Java/ELK).
+The `LLMOracle` uses a local language model (via `vLLM` by default on GPU, or HuggingFace `transformers.pipeline` via `backend="hf"`) as a signature-only O-oracle. H-entailment is handled by `ELKReasoner` (Java/ELK).
 
 ```python
 from utils.java_utils import build_classpath
-from utils.hypothesis_reasoner import HypothesisReasoner
+from utils.elk_reasoner import ELKReasoner
 from learner.oracles.llm_oracle import LLMOracle, QuerySettings
 from learner.el_algorithm import learn_el_terminology
 
-h_reasoner = HypothesisReasoner(build_classpath("java"))
+h_reasoner = ELKReasoner(build_classpath("java"))
 
 with LLMOracle(
         model_name_or_path="HuggingFaceTB/SmolLM2-1.7B-Instruct",

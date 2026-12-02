@@ -9,14 +9,17 @@ from utils.java_utils import OntologyInfo, encode, find_java, load_ontology, sta
 logger = logging.getLogger(__name__)
 
 
-class HypothesisReasoner:
+class ELKReasoner:
     """
-    A reasoner dedicated to the current hypothesis H.
+    An ELK reasoner in its own Java process (OWLGateway, reached over py4j).
 
-    Maintains a running Java OWLGateway process whose ontology is kept in step
-    with H.  An oracle hands it to the learner (``Oracle.h_reasoner``), whose
-    ``Hypothesis`` keeps it in step (``add``, ``reset``) and asks it.  The
-    oracle may ask it too (the LLM oracle's MQs skip what H already implies).
+    It reasons over the GCIs given to it (``add``, ``reset``) or over an ontology
+    file (``load_ontology``), and answers ``entails(gci)``.  It serves as:
+      - the H-reasoner: an oracle hands one to the learner (``Oracle.h_reasoner``),
+        whose ``Hypothesis`` keeps it in step with H and asks it.  The oracle may
+        ask it too (the LLM oracle's MQs skip what H already implies);
+      - the ELK teacher's O-reasoner over the target file (``ReasonerOracle``);
+      - the judge over O and the references when scoring (``run.py``, ``utils.evaluation``).
     """
 
     def __init__(self, classpath: str):
@@ -81,7 +84,7 @@ class HypothesisReasoner:
         except Exception:
             logger.debug("Error terminating Java process", exc_info=True)
 
-    def __enter__(self) -> "HypothesisReasoner":
+    def __enter__(self) -> "ELKReasoner":
         return self
 
     def __exit__(self, *args) -> None:

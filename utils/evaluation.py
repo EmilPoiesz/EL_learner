@@ -135,7 +135,7 @@ def score_against_reference(
     """Score *H* against a secondary reference ontology (e.g. a human-reviewed reference),
     optionally excluding consequences that depend on debatable axioms absent from *firm_path*,
     and listing extra conjuncts not yet in *reviewed_statements_path*."""
-    from utils.hypothesis_reasoner import HypothesisReasoner
+    from utils.elk_reasoner import ELKReasoner
     from utils.java_utils import build_classpath
 
     ref_abs = _resolve(reference_path, project_root)
@@ -152,10 +152,10 @@ def score_against_reference(
 
     cp = build_classpath(os.path.join(project_root, "java"))
     excluded: set[GCI] = set()
-    with HypothesisReasoner(cp) as R:
+    with ELKReasoner(cp) as R:
         ref_info = R.load_ontology(ref_abs)
         if firm_abs:
-            with HypothesisReasoner(cp) as F:
+            with ELKReasoner(cp) as F:
                 F.load_ontology(firm_abs)
                 excluded = {
                     g for g in all_statements(ref_info.classes, ref_info.roles, ref_info.top)

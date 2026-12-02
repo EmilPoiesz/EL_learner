@@ -69,11 +69,11 @@ def test_3_upstream_counts(name, statements, entailed):
 
 
 def test_4_top_lhs_entailment():
-    from utils.hypothesis_reasoner import HypothesisReasoner
+    from utils.elk_reasoner import ELKReasoner
     from utils.java_utils import build_classpath
     top, person = ELConcept(), ELConcept({"Person"})
     has_head = ELConcept(existentials={("has", ELConcept({"Head"}))})
-    h = HypothesisReasoner(build_classpath(os.path.join(_ROOT, "java")))
+    h = ELKReasoner(build_classpath(os.path.join(_ROOT, "java")))
     try:
         h.add(GCI(top, person))
         h.add(GCI(person, has_head))

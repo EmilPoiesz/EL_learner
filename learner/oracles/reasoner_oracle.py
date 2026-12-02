@@ -7,7 +7,7 @@ from learner.oracles.base import Oracle
 from typing import Optional
 
 from utils.java_utils import OntologyInfo, build_classpath
-from utils.hypothesis_reasoner import HypothesisReasoner
+from utils.elk_reasoner import ELKReasoner
 from utils.owl_parser import extract_ontology
 
 logger = logging.getLogger(__name__)
@@ -21,9 +21,9 @@ class ReasonerOracle(Oracle):
     """
     An Oracle backed by the OWL API and the ELK DL reasoner.
 
-    It runs two ELK reasoners (``HypothesisReasoner``: each a small Java process,
-    OWLGateway.java, reached over py4j): the O-reasoner over the target ontology
-    file, and the H-reasoner, which the learner keeps in step with H.
+    It runs two ``ELKReasoner``s, each a small Java process (OWLGateway.java)
+    reached over py4j: the O-reasoner over the target ontology file, and the
+    H-reasoner, which the learner keeps in step with H.
 
     MQs are answered on the file as the OWL API reads it, so they also use the
     axioms our EL parser skips (e.g. the nominals of generations.owl); the
@@ -72,10 +72,10 @@ class ReasonerOracle(Oracle):
         # If anything here fails, stop the reasoner already started.
         try:
             # The O-reasoner reasons over the file itself; Σ is the OWL API's class signature.
-            self._o_reasoner = HypothesisReasoner(classpath)
+            self._o_reasoner = ELKReasoner(classpath)
             self.info: OntologyInfo = self._o_reasoner.load_ontology(path)
             self._sig = set(self.info.classes)
-            self._h_reasoner = HypothesisReasoner(classpath)
+            self._h_reasoner = ELKReasoner(classpath)
         except BaseException:
             self.close()
             raise
@@ -116,7 +116,7 @@ class ReasonerOracle(Oracle):
         return set(self.info.roles)
 
     @property
-    def h_reasoner(self) -> HypothesisReasoner:
+    def h_reasoner(self) -> ELKReasoner:
         """The H-reasoner (the second ELK reasoner); the learner keeps it in step with H."""
         return self._h_reasoner
 
