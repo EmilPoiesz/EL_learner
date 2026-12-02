@@ -149,15 +149,12 @@ class HypothesisRepairer:
         return self.oracle, self.H
 
     def refuted_list(self) -> list[GCI]:
-        oracle = self.oracle
-        if oracle is None:
-            raise RuntimeError("HypothesisRepairer is not bound to an oracle.")
+        oracle, _ = self._bound()
         return oracle.refuted
 
     def is_denied(self, q: GCI, event: dict) -> bool:
         """Whether the teacher denies *q* when asked on its own."""
-        oracle = self.oracle
-        assert oracle is not None
+        oracle, _ = self._bound()
         return not oracle.direct_MQ(q)
 
     def record_refutation(self, q: GCI, event: dict) -> bool:
@@ -345,8 +342,7 @@ class HypothesisRepairer:
     def filter_counterexample(self, gci: GCI, eq: int) -> Optional[GCI]:
         """*gci* without right-hand conjuncts that imply a refuted statement, as
         ``weaken`` treats an axiom of H; None when nothing is left."""
-        oracle = self.oracle
-        assert oracle is not None
+        oracle, _ = self._bound()
         refuted = self.refuted_list()
         parts = rhs_conjuncts(gci.rhs)
         keep = [c for c in parts if not any(gci_implies(GCI(gci.lhs, c), n) for n in refuted)]
