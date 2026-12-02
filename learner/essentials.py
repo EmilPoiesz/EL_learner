@@ -482,7 +482,7 @@ def decompose_rhs(lhs, concept, MQ, H_MQ):
 # Lines 7–8: left O-essential (Lemma 6)
 # ---------------------------------------------------------------------------
 
-def compute_left_essential(lhs: ELConcept, rhs: ELConcept, hypothesis: set[GCI], MQ: Callable[[GCI], bool], signature: set[str], H_MQ: Callable[[GCI], bool]) -> GCI:
+def compute_left_essential(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], bool], signature: set[str], H_MQ: Callable[[GCI], bool]) -> GCI:
     """
     Compute a *left O-essential* α from the GCI  lhs ⊑ rhs
     (used in line 8 of Algorithm 1, when rhs ∈ Σ_O ∩ N_C but lhs is not atomic).
@@ -494,7 +494,7 @@ def compute_left_essential(lhs: ELConcept, rhs: ELConcept, hypothesis: set[GCI],
     """
 
     # Step 1: H-saturate the LHS before starting decomposition.
-    current_lhs = saturate_left(lhs, hypothesis, signature, H_MQ)
+    current_lhs = saturate_left(lhs, signature, H_MQ)
     current_rhs = rhs
 
     # Step 2: Exhaustive decomposition — applied per Lemma 6 of the paper.
@@ -511,7 +511,7 @@ def compute_left_essential(lhs: ELConcept, rhs: ELConcept, hypothesis: set[GCI],
         logger.info(f"decomposed left: {candidate}")
         current_lhs = candidate.lhs
         current_rhs = candidate.rhs
-        current_lhs = saturate_left(current_lhs, hypothesis, signature, H_MQ)
+        current_lhs = saturate_left(current_lhs, signature, H_MQ)
         logger.info(f"re-saturated left: {current_lhs} ⊑ {current_rhs}")
 
     # Step 3: Desaturate — remove atoms from the LHS that are redundant under O.
@@ -519,7 +519,7 @@ def compute_left_essential(lhs: ELConcept, rhs: ELConcept, hypothesis: set[GCI],
     return GCI(lhs=lhs_essential, rhs=current_rhs)
 
 
-def saturate_left(lhs: ELConcept, hypothesis: set[GCI], signature: set[str], H_MQ: Callable[[GCI], bool]) -> ELConcept:
+def saturate_left(lhs: ELConcept, signature: set[str], H_MQ: Callable[[GCI], bool]) -> ELConcept:
     """
     If H |= concept ⊑ A', then add A' to the atoms of the concept.
     This must be done recursively for all nested concepts in existentials.
@@ -527,7 +527,7 @@ def saturate_left(lhs: ELConcept, hypothesis: set[GCI], signature: set[str], H_M
     # 1. Saturate the nested concepts first (bottom-up)
     new_exs = []
     for role, nested_concept in sorted(lhs.existentials, key=existential_key):
-        new_exs.append((role, saturate_left(nested_concept, hypothesis, signature, H_MQ)))
+        new_exs.append((role, saturate_left(nested_concept, signature, H_MQ)))
 
     # Create a temporary concept with saturated children to check the current node
     intermediate_C = ELConcept(lhs.atoms, frozenset(new_exs))

@@ -498,7 +498,6 @@ class _LearningRun:
             alpha = compute_left_essential(
                 lhs=C_prime,
                 rhs=D_prime,
-                hypothesis=self.H,
                 MQ=self.oracle.MQ,
                 signature=self.oracle.signature,
                 H_MQ=self.H_MQ,

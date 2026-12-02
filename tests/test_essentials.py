@@ -273,16 +273,15 @@ def test_11_decompose_rhs_no_mixed_node(mq):
 def test_12_saturate_left_adds_implied_atom():
     # H contains A ⊑ B; saturating {A} via H should add B.
     H = {GCI(A, B)}
-    result = saturate_left(A, H, SIG, lambda gci: gci in H)
+    result = saturate_left(A, SIG, lambda gci: gci in H)
     assert result.atoms == frozenset({"A", "B"})
 
 
 def test_13_saturate_left_transitivity():
     # H: A ⊑ B, B ⊑ C.  A complete H_MQ (as a real reasoner provides) exposes
     # the transitive closure, so saturate_left must add both B and C to {A}.
-    H = {GCI(A, B), GCI(B, C)}
     h_mq_transitive = lambda gci: gci in {GCI(A, B), GCI(B, C), GCI(A, C)}
-    result = saturate_left(A, H, SIG, h_mq_transitive)
+    result = saturate_left(A, SIG, h_mq_transitive)
     assert frozenset({"A", "B", "C"}) <= result.atoms
 
 
@@ -420,14 +419,14 @@ def test_24_right_essential_decompose_case_a(mq):
 def test_25_left_essential_conjunctive_lhs(mq):
     # GCI 4: A ⊓ B ⊑ E.  O contains A ⊑ B (GCI 1), so A alone already forces E.
     # The desaturation step removes B, leaving just A as the minimal precondition.
-    result = compute_left_essential(AB, E, set(), mq, SIG, lambda _: False)
+    result = compute_left_essential(AB, E, mq, SIG, lambda _: False)
     assert result.lhs.atoms == frozenset({"A"})
     assert result.rhs == E
 
 
 def test_26_left_essential_existential_lhs(mq):
     # GCI 5: ∃r.C ⊑ F; existential-only LHS returned unchanged.
-    result = compute_left_essential(rC, F, set(), mq, SIG, lambda _: False)
+    result = compute_left_essential(rC, F, mq, SIG, lambda _: False)
     assert result == GCI(rC, F)
 
 
@@ -445,7 +444,7 @@ def test_27_left_essential_h_saturation_enables_decompose():
     def mock_mq(gci):
         return gci.lhs == CB and gci.rhs == E
 
-    result = compute_left_essential(rC_concept, E, H, mock_mq, SIG, lambda gci: gci in H)
+    result = compute_left_essential(rC_concept, E, mock_mq, SIG, lambda gci: gci in H)
     # decompose_left zooms into C⊓B → GCI(C⊓B, E).
     # unsaturate_left cannot drop either atom (neither alone satisfies mock_mq).
     assert result == GCI(CB, E)
