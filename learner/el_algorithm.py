@@ -89,11 +89,8 @@ def learn_el_terminology(
     Parameters
     ----------
     oracle : Oracle
-        The teacher.  Must implement:
-          - oracle.signature     → set[str]              (Σ_O, the atomic concept names)
-          - oracle.MQ(gci)       → bool                  (membership query against O)
-          - oracle.EQ(H)         → GCI | None            (equivalence query)
-          - oracle.h_reasoner    → the reasoner over H     (kept in step with H by the learner)
+        The teacher, asked MQs and EQs.  ``Oracle``'s docstring
+        (``learner/oracles/base.py``) lists its whole interface, by who uses it.
 
     max_iterations : int
         Safety cap to prevent infinite loops during development/debugging.

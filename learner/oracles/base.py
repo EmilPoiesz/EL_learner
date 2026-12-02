@@ -3,9 +3,9 @@ Oracle abstract base class, oracle exceptions, and MQ step tracking (which step 
 the algorithm asked an MQ: only for the log and the report).
 
 Defines the teacher interface (``Oracle``) used by ``learner/el_algorithm.py``
-and ``learner/repair.py``, along with the context manager (``step``) that tags
-membership queries by algorithm phase for ``Oracle.mq_by_step`` and
-``LLMOracle.query_stats``.
+and ``learner/repair.py``, along with the steps of the algorithm (``Step``) and the
+context manager (``step``) that tags membership queries with the step asking them,
+for ``Oracle.mq_by_step`` and ``LLMOracle.query_stats``.
 """
 
 from __future__ import annotations
@@ -93,29 +93,52 @@ class HRepaired(Exception):
 
 class Oracle(ABC):
     """
-    Abstract base class defining the interface that any oracle must implement.
-    In the learning framework, the oracle represents the "teacher" that knows
-    the target terminology O.  Its core interface for the learner:
+    The teacher: it knows the target terminology O and answers the learner's queries.
+    The whole interface, grouped by who uses it:
 
-      1. signature        – Σ_O, the set of atomic concept names in O.
-      2. MQ(gci)          – membership query: does O entail this GCI?
-      3. EQ(H)            – equivalence query: given the current hypothesis
-                            H, return a GCI entailed by O but not by H,
-                            or None if H ≡ O.  In a run with repair the
-                            learner also passes its repair handler
-                            (``repair_now``).
-      4. h_reasoner       – the reasoner over H this oracle was set up with;
-                            the learner's ``Hypothesis`` keeps it in step with H.
+    A teacher implements
+      signature            Σ_O, the atomic concept names in O (the learner gets them
+                           upfront).
+      h_reasoner           the reasoner over H the teacher was set up with; the
+                           learner's ``Hypothesis`` keeps it in step with H.
+      _MQ(gci)             does O entail *gci*?  (behind ``MQ``)
+      _EQ(H)               a GCI entailed by O but not by H, or None if H ≡ O
+                           (behind ``EQ``).
+      and may extend       ``start_run`` (more per-run state), ``direct_MQ`` (when its
+                           MQs consult H), ``failed_eq_repaired`` (when its EQs remember
+                           failed ones).
 
-    Subclasses implement ``signature`` and ``h_reasoner`` directly, and MQ/EQ
-    through ``_MQ`` / ``_EQ``; the public ``MQ`` / ``EQ`` wrappers count the
-    calls and delegate.
+    The learner (``learn_el_terminology``) calls
+      start_run()          before learning: zero the counts, forget the previous run.
+      MQ(gci)              membership query: counts it, answers no to what implies a
+                           refuted statement, else asks ``_MQ``.
+      EQ(H, repair)        equivalence query: counts it and asks ``_EQ``.  In a run
+                           with repair, *repair* is the learner's repair handler for
+                           this EQ (``repair_now``).
+      failed_eq_repaired() an EQ gave no usable counterexample, but the repair step
+                           changed H.
+      mq_count, eq_count   the counts, for the events and the report; ``mq_by_step``
+                           counts the MQs by the step of the algorithm asking (``Step``).
 
-    Call counts are tracked automatically.  After learning, inspect
-    ``oracle.mq_count`` and ``oracle.eq_count``, and ``mq_by_step`` for the MQs
-    by the step of the algorithm that asked them (``STEPS``).  Each run starts
-    from scratch: ``learn_el_terminology`` calls ``start_run()`` first, which
-    zeroes them and forgets the previous run's state.
+    The repair step (``learner/repair.py``) uses
+      direct_MQ(gci)       the teacher's answer to *gci* on its own, without H.
+      refuted              the statements it refuted; every later MQ answers no to a
+                           GCI that implies one.
+      take_followed_from_H()  the proposals that already followed from H, since the
+                           last call.
+      repair_log           one event per repair, for the report.
+
+    A teacher may call, during its EQ or in an MQ it asks without ``MQ``
+      record_followed_from_H(gci)  a proposal that already followed from H.
+      repair_now()         repair H at once; a teacher told that H changed ends its EQ
+                           by raising ``HRepaired``.
+      repairing            whether this EQ has the learner's repair handler.
+      is_refuted(gci)      whether *gci* implies a refuted statement.
+      count_mq()           count an MQ asked without ``MQ``.
+
+    Overriding ``MQ`` or ``EQ`` itself would bypass the counts and the refuted
+    statements.  Each run starts from scratch (``start_run``); what it leaves stays
+    readable afterwards, for the report.
     """
 
     def __init__(self) -> None:

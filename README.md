@@ -134,16 +134,9 @@ This produces `OWLGateway.class` (Java 11 bytecode, also when compiled with a ne
 
 ### Oracle abstraction
 
-The learning algorithm interacts with the outside world exclusively through the `Oracle` ABC defined in `learner/oracles/base.py`. The learner uses these members:
+The learning algorithm interacts with the outside world exclusively through the `Oracle` ABC defined in `learner/oracles/base.py`. Its docstring lists the whole interface, grouped by who uses it: what a teacher implements, what the learner calls, what the repair step uses, and what a teacher may call during its EQ.
 
-| Method | Description |
-|---|---|
-| `MQ(gci)` | Membership query — does O entail this GCI? |
-| `EQ(H)` | Equivalence query — return a counterexample GCI, or `None` if H ≡ O |
-| `signature` | Σ_O — the set of atomic concept names in O |
-| `h_reasoner` | The reasoner over H the oracle was set up with (both shipped oracles: a `HypothesisReasoner`). The learner's `Hypothesis` (`learner/hypothesis.py`) keeps it in step with H and asks it whether H ⊨ α |
-
-`MQ` and `EQ` are concrete wrappers that count calls (`mq_count`, `eq_count`) and delegate to `_MQ` / `_EQ`. A new oracle implements `signature`, `h_reasoner`, `_MQ` and `_EQ`; overriding `MQ`/`EQ` directly would bypass the counters.
+A new oracle implements `signature` (Σ_O, the atomic concept names in O), `h_reasoner` (the reasoner over H it was set up with; both shipped oracles use a `HypothesisReasoner`), `_MQ` and `_EQ`. The learner calls the concrete wrappers `MQ` and `EQ`, which count calls (`mq_count`, `eq_count`) and delegate to `_MQ` / `_EQ`; overriding `MQ`/`EQ` directly would bypass the counters and the repair step's refuted statements.
 
 Two oracle implementations are provided:
 
