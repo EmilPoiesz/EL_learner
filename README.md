@@ -59,6 +59,7 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 ├── learner/
 │   ├── el_types.py                  # ELConcept, GCI, and pure structural EL helpers
 │   ├── el_algorithm.py              # Core EL exact learning algorithm (Algorithm 1) and RoundEvent
+│   ├── essentials.py                # Lines 4–9 of Algorithm 1: normalisation and right/left O-essentials
 │   ├── repair.py                    # Pluggable hypothesis repair for unreliable teachers (RepairConfig, HypothesisRepairer)
 │   ├── oracles/
 │   │   ├── base.py                  # Oracle ABC, OracleError, HRepaired, and MQ step tracking
@@ -149,7 +150,7 @@ Two oracle implementations are provided:
 
 ### Algorithm internals
 
-The core of the learner is `learn_el_terminology` in `el_algorithm.py`.  When a counterexample `C ⊑ D` is received from the oracle it is processed by one of two pipelines depending on which side is atomic.
+The core of the learner is `learn_el_terminology` in `el_algorithm.py`.  When a counterexample `C ⊑ D` is received from the oracle it is processed by one of two pipelines depending on which side is atomic; both, and the normalisation before them, are in `essentials.py`.
 
 **Right O-essential** (C is atomic):
 

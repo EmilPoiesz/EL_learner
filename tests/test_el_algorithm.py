@@ -1,7 +1,7 @@
 """
 test_el_algorithm.py
 ====================
-Pytest test suite for the EL learning algorithm (el_algorithm.py).
+Pytest test suite for the EL learning algorithm (el_algorithm.py, essentials.py).
 
 Each test targets a specific function or branch of Algorithm 1, using the
 minimal ontology in ontologies/test_minimal.ttl (and hand-coded oracles where
@@ -94,12 +94,12 @@ from __future__ import annotations
 
 import pytest
 
-from learner.el_algorithm import (
+from learner.el_algorithm import learn_el_terminology
+from learner.essentials import (
     compute_left_essential,
     compute_right_essential,
     decompose_left,
     decompose_rhs,
-    learn_el_terminology,
     normalise_counterexample,
     saturate_concept_rhs,
     saturate_left,
