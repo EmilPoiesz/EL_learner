@@ -27,7 +27,7 @@ from typing import Callable, Optional, Sequence, Tuple
 from learner.el_types import ELConcept, GCI, minimise_hypothesis as _minimise
 from learner.essentials import compute_left_essential, compute_right_essential, normalise_counterexample
 from learner.hypothesis import Hypothesis
-from learner.oracles.base import HRepaired, Oracle, OracleError, _in_step, step
+from learner.oracles.base import HRepaired, Oracle, OracleError, in_step, step
 from learner.repair import RepairSpec, Repairer, build_repairer
 
 logger = logging.getLogger(__name__)
@@ -446,7 +446,7 @@ class _LearningRun:
         normalised = normalise_counterexample(
             counterexample=counterexample,
             signature=self.oracle.signature,
-            MQ=_in_step("normalisation", self.oracle.MQ),
+            MQ=in_step("normalisation", self.oracle.MQ),
             H_MQ=self.H.entails,
         )
         # A consistent oracle always allows normalisation (Lemma 4).  None means the

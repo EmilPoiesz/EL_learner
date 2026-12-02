@@ -29,7 +29,7 @@ from learner.el_types import (
     remove_subtree,
     subsumed_without_axioms,
 )
-from learner.oracles.base import _in_step
+from learner.oracles.base import in_step
 
 logger = logging.getLogger(__name__)
 
@@ -157,8 +157,8 @@ def compute_right_essential(lhs: ELConcept, rhs: ELConcept, hypothesis: set[GCI]
     rhs_refined = conjoin([rhs, *rhs_parts_from_H])
 
     # 1) Concept Saturation
-    saturate, merge = _in_step("saturation", MQ), _in_step("sibling merge", MQ)
-    decompose = _in_step("decomposition", MQ)
+    saturate, merge = in_step("saturation", MQ), in_step("sibling merge", MQ)
+    decompose = in_step("decomposition", MQ)
     # saturation "hierarchy" (not in the paper): saturation also uses H (saturate_concept_rhs).
     by_H = {"H_MQ": H_MQ} if saturation == "hierarchy" else {}
     rhs_saturated = saturate_concept_rhs(rhs_refined, signature, saturate, lhs=lhs, **by_H)
@@ -504,7 +504,7 @@ def compute_left_essential(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], b
     # further decomposition (see paper example: ∃hasChild.∃hasParent.> ⊑ Human
     # can only be decomposed after H-saturation adds Human to ∃hasParent.>).
     while True:
-        candidate = decompose_left(current_lhs, current_rhs, _in_step("left decomposition", MQ),
+        candidate = decompose_left(current_lhs, current_rhs, in_step("left decomposition", MQ),
                                    H_MQ, signature)
         if candidate is None:
             break
@@ -515,7 +515,7 @@ def compute_left_essential(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], b
         logger.info(f"re-saturated left: {current_lhs} ⊑ {current_rhs}")
 
     # Step 3: Desaturate — remove atoms from the LHS that are redundant under O.
-    lhs_essential = unsaturate_left(current_lhs, current_rhs, _in_step("left desaturation", MQ))
+    lhs_essential = unsaturate_left(current_lhs, current_rhs, in_step("left desaturation", MQ))
     return GCI(lhs=lhs_essential, rhs=current_rhs)
 
 

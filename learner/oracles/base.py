@@ -1,5 +1,6 @@
 """
-Oracle abstract base class, oracle exceptions, and MQ step-tracking telemetry.
+Oracle abstract base class, oracle exceptions, and MQ step tracking (which step of
+the algorithm asked an MQ: only for the log and the report).
 
 Defines the teacher interface (``Oracle``) used by ``learner/el_algorithm.py``
 and ``learner/repair.py``, along with the context manager (``step``) that tags
@@ -20,8 +21,14 @@ from learner.hypothesis import HReasoner
 if TYPE_CHECKING:
     from learner.repair import RepairResult
 
-# The step of the algorithm that is asking, for counting MQs by step
-# (Oracle.mq_by_step).  Set with ``step(name)``; the innermost step counts.
+# ---------------------------------------------------------------------------
+# MQ step tracking: only for the log and the report
+# ---------------------------------------------------------------------------
+# Which step of the algorithm is asking, so that the oracle can count its MQs by step
+# (``Oracle.mq_by_step``, and the LLM oracle's query statistics) for the report's
+# "MQs by step" line and result.json.  Nothing in learning depends on it.  The learner
+# marks a step with ``step(name)`` around a block, or ``in_step(name, MQ)`` around an
+# MQ callable; the innermost step counts.
 STEPS = (
     "Phase 1",
     "EQ",
@@ -52,7 +59,7 @@ def current_step() -> str:
     return _step
 
 
-def _in_step(name: str, MQ: Callable[[GCI], bool]) -> Callable[[GCI], bool]:
+def in_step(name: str, MQ: Callable[[GCI], bool]) -> Callable[[GCI], bool]:
     """*MQ*, counted towards step *name*."""
     def asked(gci: GCI) -> bool:
         with step(name):
