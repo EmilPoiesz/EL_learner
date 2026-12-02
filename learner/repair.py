@@ -126,7 +126,7 @@ class HypothesisRepairer:
         self.queue: list[GCI] = []
 
     # ------------------------------------------------------------------
-    # Lifecycle hooks called by el_algorithm._learn
+    # Lifecycle hooks called by el_algorithm._LearningRun
     # ------------------------------------------------------------------
 
     def attach(
@@ -403,7 +403,7 @@ class HypothesisRepairer:
 
 
 class Repairer(Protocol):
-    """Interface consumed by ``el_algorithm._learn`` (implemented by
+    """Interface consumed by ``el_algorithm._LearningRun`` (implemented by
     ``HypothesisRepairer`` and ``NoOpRepairer``)."""
 
     @contextmanager
