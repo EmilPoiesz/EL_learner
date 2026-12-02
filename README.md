@@ -17,6 +17,14 @@ The oracle answering these queries is pluggable. Two implementations are provide
 The algorithm is described in:
 > Duarte et al., *ExactLearner: a Tool for Exact Learning of EL Ontologies*.
 
+## Branches
+
+| Branch | Role |
+|---|---|
+| **`master`** *(this branch)* | Stable, refactored EL learner with direct LLM equivalence queries (`LLMOracle`) and ELK (`ReasonerOracle`). |
+| **`feature/repair`** | Active experimental branch adding pluggable hypothesis repair (`learner/repair.py`) on top of `master`. |
+| **`paper-reproduction`** *(frozen, tagged `v0.1-paper-reproduction`)* | Standalone reproduction of the original [ExactLearner-LLM](https://github.com/MatteoMagnini/ExactLearner-LLM) setup (paper MQ prompts + PAC-sampling EQs). |
+
 ---
 
 ## Prerequisites
