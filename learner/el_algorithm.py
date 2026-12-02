@@ -1,3 +1,21 @@
+"""
+Algorithm 1 of ExactLearner (Duarte et al., see the README): learning an EL
+terminology from a teacher.
+
+``learn_el_terminology`` is the entry point.  It runs Phase 1 (Line 1: every
+atomic subsumption A ⊑ B that O entails goes into H) and then the main loop
+(Lines 2–11): ask the teacher for a counterexample, turn it into an O-essential
+α, add α to H.  It returns H (Line 12).
+
+Reading order: ``learn_el_terminology``, then ``_learn`` (Phase 1 and the loop),
+then ``_obtain_counterexample`` and ``_ask_eq`` (Line 3, with what is not in the
+paper: the EQ budget, failed EQs, reused counterexamples, the repair step).
+
+The steps that turn a counterexample into α (Lines 4–9: normalisation and the
+right and left O-essentials) are in ``learner/essentials.py``; the repair step
+for unreliable teachers is in ``learner/repair.py``.
+"""
+
 from __future__ import annotations
 
 import logging
@@ -13,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Round events and counterexample acquisition helpers
+# Algorithm 1: Phase 1 (Line 1) and the main loop (Lines 2–12)
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -29,162 +47,6 @@ class RoundEvent:
     links: Tuple[GCI, ...] = ()
     reason: Optional[str] = None
 
-
-@dataclass
-class _LoopState:
-    """Mutable admin state tracked across rounds of ``_learn``."""
-    iteration: int = 0
-    failed_eqs: int = 0
-    pending: Optional[GCI] = None
-    unproductive_counterexample: Optional[GCI] = None
-
-
-@dataclass(frozen=True)
-class _EQResult:
-    """Outcome of one EQ attempt (including any mid-EQ or post-EQ hypothesis repair)."""
-    status: str                           # "counterexample" | "repaired" | "complete" | "failed_eq"
-    counterexample: Optional[GCI] = None
-    h_changed: bool = False
-    error: Optional[OracleError] = None
-
-
-def _ask_eq(
-    oracle: Oracle,
-    H: set[GCI],
-    eq_num: int,
-    repairer: Repairer,
-) -> _EQResult:
-    """Ask the oracle for EQ #*eq_num* and dispatch any triggered hypothesis repair."""
-    try:
-        with step("EQ"):   # the EQ's own MQs: the check, PAC sampling
-            counterexample = oracle.EQ(H)
-    except HRepaired:
-        # A proposal repaired H during the EQ.
-        queued = repairer.pop_queued()
-        if queued is None:
-            return _EQResult("repaired", h_changed=True)
-        logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
-                    eq_num, queued)
-        return _EQResult("counterexample", counterexample=queued, h_changed=True)
-    except OracleError as exc:
-        if repairer.repair_followed(eq_num):
-            # No usable answer, but its proposals repaired H: not a failed EQ, for
-            # the oracle either (it would tell the next EQ that this one failed).
-            oracle.failed_eq_repaired()
-            return _EQResult("repaired", h_changed=True)
-        return _EQResult("failed_eq", error=exc)
-
-    repaired = repairer.repair_followed(eq_num)
-    if counterexample is None:
-        if repaired:
-            # "H is complete" was about the H before the repair: go on.
-            return _EQResult("repaired", h_changed=True)
-        return _EQResult("complete")
-    logger.info("Iteration %d | Counterexample: %s", eq_num, counterexample)
-    return _EQResult("counterexample", counterexample=counterexample, h_changed=repaired)
-
-
-def _obtain_counterexample(
-    oracle: Oracle,
-    H: set[GCI],
-    H_MQ: Callable[[GCI], bool],
-    repairer: Repairer,
-    state: _LoopState,
-    max_iterations: int,
-    max_failed_eqs: int,
-    emit: Callable[..., None],
-) -> Optional[GCI]:
-    """Obtain the next positive counterexample C ⊑ D not entailed by H, or None to stop.
-
-    Encapsulates round-level operational admin outside Algorithm 1 proper:
-    start-of-round refutation checks, queued/reused counterexamples, the
-    ``max_iterations`` / ``max_failed_eqs`` guards, mid/post-EQ hypothesis
-    repair, and filtering refuted conjuncts.
-    """
-    while True:
-        if repairer.check_refuted(state.iteration):
-            state.unproductive_counterexample = None
-        if state.pending is None:
-            state.pending = repairer.pop_queued()
-
-        # A queued or reused statement may already follow from H when its turn comes
-        # (the round before covered it): it is skipped, not a reason to stop.
-        skip_if_entailed = state.pending is not None
-        if state.pending is not None:
-            counterexample, state.pending = state.pending, None
-            logger.info("Iteration %d, reused | Counterexample: %s (H still misses it)",
-                        state.iteration, counterexample)
-        else:
-            if state.iteration >= max_iterations:
-                logger.warning(
-                    "Reached max_iterations=%d without convergence. "
-                    "H may not yet be equivalent to O.",
-                    max_iterations,
-                )
-                emit("max_iterations")
-                return None
-            res = _ask_eq(oracle, H, state.iteration + 1, repairer)
-            if res.status == "complete":
-                logger.info("Oracle confirmed H ≡ O after %d iteration(s).", state.iteration)
-                emit("complete")
-                return None
-            state.iteration += 1
-            if res.status == "failed_eq":
-                state.failed_eqs += 1
-                if state.failed_eqs > max_failed_eqs:
-                    assert res.error is not None
-                    raise res.error
-                logger.warning("EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a "
-                               "row, asking again.", state.iteration, res.error, state.failed_eqs, max_failed_eqs)
-                emit("failed_eq", reason=str(res.error))
-                continue
-            state.failed_eqs = 0
-            if res.h_changed:
-                state.unproductive_counterexample = None
-            if res.status == "repaired":
-                emit("repaired")
-                continue
-            assert res.counterexample is not None
-            counterexample = res.counterexample
-
-        # Drop any right-hand conjuncts that imply a statement refuted during repair.
-        weaker = repairer.filter_counterexample(counterexample, state.iteration)
-        if weaker is None:
-            continue
-        if weaker != counterexample:
-            counterexample, skip_if_entailed = weaker, True
-
-        if skip_if_entailed and H_MQ(counterexample):
-            logger.info("Counterexample %s already follows from H; skipped.", counterexample)
-            continue
-
-        # A positive counterexample must not follow from H.  If an oracle returns
-        # one directly (without intercepting it mid-EQ), give the repairer a chance
-        # to weaken H from it; only stop when H cannot be repaired (or repair is off).
-        if H_MQ(counterexample):
-            if repairer.repair_one(counterexample, state.iteration):
-                state.unproductive_counterexample = None
-                queued = repairer.pop_queued()
-                if queued is None:
-                    emit("repaired")
-                    continue
-                counterexample = queued
-                logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
-                            state.iteration, counterexample)
-            else:
-                logger.warning(
-                    "Counterexample %s is already entailed by H; it cannot refine H. "
-                    "Stopping after %d iteration(s); H may not be equivalent to O.",
-                    counterexample, state.iteration - 1,
-                )
-                return None
-
-        return counterexample
-
-
-# ---------------------------------------------------------------------------
-# Algorithm 1 – main learning procedure
-# ---------------------------------------------------------------------------
 
 def learn_el_terminology(
     oracle: Oracle,
@@ -512,3 +374,159 @@ def _learn(
             # counterexample, so the next round takes it again instead of an EQ.
             if reuse_counterexamples and not H_MQ(counterexample):
                 state.pending = counterexample
+
+
+# ---------------------------------------------------------------------------
+# Line 3: the next counterexample, and what is not in the paper around it
+# ---------------------------------------------------------------------------
+
+def _obtain_counterexample(
+    oracle: Oracle,
+    H: set[GCI],
+    H_MQ: Callable[[GCI], bool],
+    repairer: Repairer,
+    state: _LoopState,
+    max_iterations: int,
+    max_failed_eqs: int,
+    emit: Callable[..., None],
+) -> Optional[GCI]:
+    """Obtain the next positive counterexample C ⊑ D not entailed by H, or None to stop.
+
+    Encapsulates round-level operational admin outside Algorithm 1 proper:
+    start-of-round refutation checks, queued/reused counterexamples, the
+    ``max_iterations`` / ``max_failed_eqs`` guards, mid/post-EQ hypothesis
+    repair, and filtering refuted conjuncts.
+    """
+    while True:
+        if repairer.check_refuted(state.iteration):
+            state.unproductive_counterexample = None
+        if state.pending is None:
+            state.pending = repairer.pop_queued()
+
+        # A queued or reused statement may already follow from H when its turn comes
+        # (the round before covered it): it is skipped, not a reason to stop.
+        skip_if_entailed = state.pending is not None
+        if state.pending is not None:
+            counterexample, state.pending = state.pending, None
+            logger.info("Iteration %d, reused | Counterexample: %s (H still misses it)",
+                        state.iteration, counterexample)
+        else:
+            if state.iteration >= max_iterations:
+                logger.warning(
+                    "Reached max_iterations=%d without convergence. "
+                    "H may not yet be equivalent to O.",
+                    max_iterations,
+                )
+                emit("max_iterations")
+                return None
+            res = _ask_eq(oracle, H, state.iteration + 1, repairer)
+            if res.status == "complete":
+                logger.info("Oracle confirmed H ≡ O after %d iteration(s).", state.iteration)
+                emit("complete")
+                return None
+            state.iteration += 1
+            if res.status == "failed_eq":
+                state.failed_eqs += 1
+                if state.failed_eqs > max_failed_eqs:
+                    assert res.error is not None
+                    raise res.error
+                logger.warning("EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a "
+                               "row, asking again.", state.iteration, res.error, state.failed_eqs, max_failed_eqs)
+                emit("failed_eq", reason=str(res.error))
+                continue
+            state.failed_eqs = 0
+            if res.h_changed:
+                state.unproductive_counterexample = None
+            if res.status == "repaired":
+                emit("repaired")
+                continue
+            assert res.counterexample is not None
+            counterexample = res.counterexample
+
+        # Drop any right-hand conjuncts that imply a statement refuted during repair.
+        weaker = repairer.filter_counterexample(counterexample, state.iteration)
+        if weaker is None:
+            continue
+        if weaker != counterexample:
+            counterexample, skip_if_entailed = weaker, True
+
+        if skip_if_entailed and H_MQ(counterexample):
+            logger.info("Counterexample %s already follows from H; skipped.", counterexample)
+            continue
+
+        # A positive counterexample must not follow from H.  If an oracle returns
+        # one directly (without intercepting it mid-EQ), give the repairer a chance
+        # to weaken H from it; only stop when H cannot be repaired (or repair is off).
+        if H_MQ(counterexample):
+            if repairer.repair_one(counterexample, state.iteration):
+                state.unproductive_counterexample = None
+                queued = repairer.pop_queued()
+                if queued is None:
+                    emit("repaired")
+                    continue
+                counterexample = queued
+                logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
+                            state.iteration, counterexample)
+            else:
+                logger.warning(
+                    "Counterexample %s is already entailed by H; it cannot refine H. "
+                    "Stopping after %d iteration(s); H may not be equivalent to O.",
+                    counterexample, state.iteration - 1,
+                )
+                return None
+
+        return counterexample
+
+
+def _ask_eq(
+    oracle: Oracle,
+    H: set[GCI],
+    eq_num: int,
+    repairer: Repairer,
+) -> _EQResult:
+    """Ask the oracle for EQ #*eq_num* and dispatch any triggered hypothesis repair."""
+    try:
+        with step("EQ"):   # the EQ's own MQs: the check, PAC sampling
+            counterexample = oracle.EQ(H)
+    except HRepaired:
+        # A proposal repaired H during the EQ.
+        queued = repairer.pop_queued()
+        if queued is None:
+            return _EQResult("repaired", h_changed=True)
+        logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
+                    eq_num, queued)
+        return _EQResult("counterexample", counterexample=queued, h_changed=True)
+    except OracleError as exc:
+        if repairer.repair_followed(eq_num):
+            # No usable answer, but its proposals repaired H: not a failed EQ, for
+            # the oracle either (it would tell the next EQ that this one failed).
+            oracle.failed_eq_repaired()
+            return _EQResult("repaired", h_changed=True)
+        return _EQResult("failed_eq", error=exc)
+
+    repaired = repairer.repair_followed(eq_num)
+    if counterexample is None:
+        if repaired:
+            # "H is complete" was about the H before the repair: go on.
+            return _EQResult("repaired", h_changed=True)
+        return _EQResult("complete")
+    logger.info("Iteration %d | Counterexample: %s", eq_num, counterexample)
+    return _EQResult("counterexample", counterexample=counterexample, h_changed=repaired)
+
+
+@dataclass
+class _LoopState:
+    """Mutable admin state tracked across rounds of ``_learn``."""
+    iteration: int = 0
+    failed_eqs: int = 0
+    pending: Optional[GCI] = None
+    unproductive_counterexample: Optional[GCI] = None
+
+
+@dataclass(frozen=True)
+class _EQResult:
+    """Outcome of one EQ attempt (including any mid-EQ or post-EQ hypothesis repair)."""
+    status: str                           # "counterexample" | "repaired" | "complete" | "failed_eq"
+    counterexample: Optional[GCI] = None
+    h_changed: bool = False
+    error: Optional[OracleError] = None
