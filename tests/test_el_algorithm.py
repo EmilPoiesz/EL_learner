@@ -65,10 +65,7 @@ from learner.el_types import (
 from learner.oracles.base import HRepaired, Oracle, OracleError
 from learner import repair as repair_mod
 from learner.repair import (
-    EXIT_CONFIRMED,
-    EXIT_DENIED,
-    EXIT_STILL_IMPLIED,
-    EXIT_UNCHANGED,
+    RepairExit,
     check_refuted,
     repair_followed,
 )
@@ -694,7 +691,7 @@ def test_66_repair_during_eq():
     assert GCI(_BIRD, _BACKBONE) in oracle.refuted
     assert oracle.ended_early == 1
     assert set(oracle.hook_seen) == {True}
-    assert [ev["exit"] for ev in oracle.repair_log] == [EXIT_STILL_IMPLIED]
+    assert [ev["exit"] for ev in oracle.repair_log] == [RepairExit.STILL_IMPLIED]
     assert not oracle.repairing                         # the handler comes with each EQ only
 
 
@@ -728,7 +725,7 @@ def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
     assert "(the proposal the repair confirmed)" in caplog.text
     assert "reused" not in caplog.text                                  # never through the queue
     assert [ev.get("queued") for ev in oracle.repair_log] == [True]
-    assert [ev["exit"] for ev in oracle.repair_log] == [EXIT_CONFIRMED]
+    assert [ev["exit"] for ev in oracle.repair_log] == [RepairExit.CONFIRMED]
 
 
 def test_69_repair_exits():
@@ -747,13 +744,13 @@ def test_69_repair_exits():
     oracle.followed_from_H = [alpha]
     queue = []
     assert repair_followed(oracle, H, 1, queue)
-    assert queue == [] and oracle.repair_log[-1]["exit"] == EXIT_DENIED
+    assert queue == [] and oracle.repair_log[-1]["exit"] == RepairExit.DENIED
     # Every part confirmed: nothing refuted, H unchanged.
     oracle = _BeliefOracle({alpha}, set(), {"Animal", "Bird", "Egg"})
     H = {alpha}
     oracle.followed_from_H = [alpha]
     assert not repair_followed(oracle, H, 1, [])
-    assert oracle.repair_log[-1]["exit"] == EXIT_UNCHANGED
+    assert oracle.repair_log[-1]["exit"] == RepairExit.UNCHANGED
 
 
 def test_72_repair_keeps_later_proposals_after_h_weakened():
@@ -770,7 +767,7 @@ def test_72_repair_keeps_later_proposals_after_h_weakened():
     assert repair_followed(o, H, 1, queue)
     assert queue == [a1, a2]
     assert [e["proposal"] for e in o.repair_log] == [str(a1), str(a2)]
-    assert o.repair_log[1]["queued"] is True and o.repair_log[1]["exit"] == EXIT_CONFIRMED
+    assert o.repair_log[1]["queued"] is True and o.repair_log[1]["exit"] == RepairExit.CONFIRMED
 
 
 def test_73_second_run_on_the_same_oracle_starts_from_scratch():
