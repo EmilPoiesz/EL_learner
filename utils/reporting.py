@@ -168,38 +168,6 @@ def query_report(oracle: Oracle, seconds: float) -> list[str]:
     return lines + ["QUERIES " + json.dumps(record, ensure_ascii=False)]
 
 
-def refuted_statements(oracle: Oracle, repairs: list[dict] | None) -> list[str]:
-    if not repairs:
-        return []
-    active = [str(n) for n in getattr(oracle, "refuted", ())]
-    if active:
-        return active
-    return list(dict.fromkeys(r for ev in repairs for r in ev.get("refuted", ())))
-
-
-def print_repairs(oracle: Oracle) -> None:
-    repairs = getattr(oracle, "repair_log", None)
-    if not repairs:
-        return
-    section("Repairs")
-    for ev in repairs:
-        print(f"\n  EQ {ev['eq']}: {ev['proposal']}  ({ev['outcome']})")
-        for c in ev["culprits"]:
-            print(f"      follows from {c}")
-        for r in ev["refuted"]:
-            print(f"      refuted      {r}")
-        for w in ev["weakened"]:
-            print(f"      weakened     {w}")
-        for n in ev.get("still_entailed", []):
-            print(f"      still entailed {n}")
-        for label, text in ev.get("notes", ()):
-            print(f"      {label:<12} {text}")
-        if ev.get("exit"):
-            print(f"      exit         {ev['exit']}")
-    refuted = refuted_statements(oracle, repairs)
-    print(f"\n  REPAIRS {json.dumps({'repairs': len(repairs), 'refuted': refuted}, ensure_ascii=False)}")
-
-
 def print_result_report(
     oracle: Oracle,
     H: set[GCI],
@@ -315,8 +283,6 @@ def build_result_payload(
         if line.startswith("QUERIES "):
             queries_record = json.loads(line[len("QUERIES "):])
             break
-    repairs = getattr(oracle, "repair_log", None)
-    refuted_list = refuted_statements(oracle, repairs)
     outcomes = getattr(oracle, "eq_outcomes", None)
     proposals = getattr(getattr(oracle, "inner", oracle), "eq_proposals", None)
     sorted_H = sorted(H, key=str)
@@ -356,11 +322,6 @@ def build_result_payload(
         **({"score_reviewed": ref_score} if ref_score is not None else {}),
         "eq_outcomes": dict(outcomes) if outcomes else {},
         **({"eq_proposals": list(proposals)} if proposals is not None else {}),
-        "repairs": {
-            "count": len(repairs) if repairs else 0,
-            "refuted": refuted_list,
-            "events": list(repairs) if repairs else [],
-        },
         "queries": queries_record,
     }
 

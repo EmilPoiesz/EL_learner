@@ -1,10 +1,9 @@
 """
 Oracle abstract base class, oracle exceptions, and MQ step-tracking telemetry.
 
-Defines the teacher interface (``Oracle``) used by ``learner/el_algorithm.py``
-and ``learner/repair.py``, along with the context manager (``step``) that tags
-membership queries by algorithm phase for ``Oracle.mq_by_step`` and
-``LLMOracle.query_stats``.
+Defines the teacher interface (``Oracle``) used by ``learner/el_algorithm.py``,
+along with the context manager (``step``) that tags membership queries by
+algorithm phase for ``Oracle.mq_by_step`` and ``LLMOracle.query_stats``.
 """
 
 from __future__ import annotations
@@ -14,7 +13,7 @@ from collections import Counter
 from contextlib import contextmanager
 from typing import Callable, Iterator, Optional
 
-from learner.el_types import GCI, gci_implies
+from learner.el_types import GCI
 
 # The step of the algorithm that is asking, for counting MQs by step
 # (Oracle.mq_by_step).  Set with ``step(name)``; the innermost step counts.
@@ -27,7 +26,6 @@ STEPS = (
     "decomposition",
     "left decomposition",
     "left desaturation",
-    "repair",
 )
 _step = "other"
 
@@ -69,12 +67,6 @@ class OracleError(ValueError):
     """
 
 
-class HRepaired(Exception):
-    """Raised by an EQ that ended because a proposal followed from H and the repair
-    step (through ``Oracle.repair_now``) changed H.
-    The learner goes on with the next round, whose EQ shows the repaired H."""
-
-
 class Oracle(ABC):
     """
     Abstract base class defining the interface that any oracle must implement.
@@ -113,27 +105,13 @@ class Oracle(ABC):
         self.eq_count = 0
         self.mq_by_step = Counter()
 
-    # The repair step's per-run state, kept on the oracle (see learner/repair.py).
-    _RUN_STATE = (
-        "refuted",
-        "followed_from_H",
-        "repair_log",
-        "repair_exit",
-        "repair_now",
-        "collect_followed_from_H",
-    )
-
     def start_run(self) -> None:
         """Called by ``learn_el_terminology`` before it learns: forget whatever a previous
         run on this oracle left behind, so that a second run on the same oracle object
-        goes as on a fresh one.  Zeroes the call counts and drops the repair step's
-        state (refuted statements, proposals that followed from H, the repair log).
-        An oracle with more per-run state (an H-reasoner holding H, prompt feedback,
-        the masked phase) extends this.  Kept: what holds across runs, such as cached
-        answers.  The state stays readable after the run, for the report."""
+        goes as on a fresh one.  Zeroes the call counts.  An oracle with more per-run
+        state (an H-reasoner holding H, prompt feedback, the masked phase) extends this.
+        Kept: what holds across runs, such as cached answers."""
         self.reset_counts()
-        for key in self._RUN_STATE:
-            self.__dict__.pop(key, None)
 
     def count_mq(self) -> None:
         """Count one MQ, towards the current step."""
@@ -153,58 +131,10 @@ class Oracle(ABC):
         """
         Membership query: return True iff O entails the given GCI.
 
-        Increments ``mq_count`` and delegates to ``_MQ``.  A GCI that implies a
-        statement the repair step refuted (``refuted``, ``learner.repair``) is
-        answered no without asking.
+        Increments ``mq_count`` and delegates to ``_MQ``.
         """
         self.count_mq()
-        if any(gci_implies(gci, n) for n in self.__dict__.get("refuted", ())):
-            return False
         return self._MQ(gci)
-
-    # --- For the repair step (learn_el_terminology(repair=True), not in the paper) ---
-
-    def direct_MQ(self, gci: GCI) -> bool:
-        """The teacher's answer to *gci* asked on its own, without anything it knows
-        about H.  An oracle whose MQs consult H (the LLM oracle's H layer) overrides
-        this; for the others it is the MQ."""
-        return self.MQ(gci)
-
-    def on_H_replace(self, H: set[GCI]) -> None:
-        """Called when the repair step changed H other than by adding (weakened or
-        removed GCIs): bring an external H-reasoner in line with *H*."""
-        raise NotImplementedError(f"{type(self).__name__} does not support the repair step")
-
-    def H_entails_in(self, axioms: set[GCI], gci: GCI, H: set[GCI]) -> bool:
-        """Whether *axioms* (a subset of H) entail *gci*; afterwards the H-reasoner is
-        H again.  The repair step finds justifications with it."""
-        self.on_H_replace(axioms)
-        try:
-            return bool(self.make_H_MQ(axioms)(gci))
-        finally:
-            self.on_H_replace(H)
-
-    # With repair enabled, the learner sets this to a callable that repairs H from the
-    # proposals that followed from H so far and says whether H changed; an oracle that
-    # makes such proposals calls it at once and, on True, ends the EQ with HRepaired.
-    repair_now: Optional[Callable[[], bool]] = None
-
-    def failed_eq_repaired(self) -> None:
-        """Called when an EQ gave no usable counterexample but the repair step changed H
-        with its proposals, so the learner counts it as progress, not as a failed EQ.  An
-        oracle that tells its next EQ about failed ones (the LLM oracle) forgets this one."""
-
-    # Set by the learner for a run with repair: an oracle that makes proposals records
-    # the ones that follow from H (``followed_from_H``) only then, since only the repair
-    # step takes them (code review 2026-12-01, 31: without repair the list only grew).
-    collect_followed_from_H: bool = False
-
-    def take_followed_from_H(self) -> list[GCI]:
-        """The counterexample proposals since the last call that already followed from
-        H (an oracle that can make them records them in ``followed_from_H``)."""
-        out = list(self.__dict__.get("followed_from_H", ()))
-        self.__dict__["followed_from_H"] = []
-        return out
 
     def EQ(self, hypothesis: set[GCI]) -> Optional[GCI]:
         """

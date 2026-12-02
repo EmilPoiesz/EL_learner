@@ -34,7 +34,7 @@ def test_1_learned_h_tags(monkeypatch, capsys):
         run,
         "learn_el_terminology",
         lambda oracle, max_iterations, precomputation, max_failed_eqs, reuse_counterexamples,
-               saturation="paper", repair=False: H,
+               saturation="paper": H,
     )
     oracle = SimpleNamespace(
         mq_count=0, eq_count=0, axioms={axiom}, signature={"A", "B", "C"},
@@ -261,8 +261,8 @@ def test_8_cli_main_dispatch_and_exit_codes(monkeypatch):
         seen["reasoner"] = (args, output, run_meta)
         return True
 
-    def fake_llm(args, eq_settings, max_new_tokens, output, run_meta):
-        seen["llm"] = (args, eq_settings, max_new_tokens, output, run_meta)
+    def fake_llm(args, max_new_tokens, output, run_meta):
+        seen["llm"] = (args, max_new_tokens, output, run_meta)
         return False
 
     monkeypatch.setattr(run, "run_reasoner", fake_reasoner)
@@ -272,15 +272,15 @@ def test_8_cli_main_dispatch_and_exit_codes(monkeypatch):
     assert rc == 0
     args, output, meta = seen["reasoner"]
     assert args.ontology == "ontologies/medical.ttl" and args.seed == 3 and not args.verbose
-    assert args.no_precompute and args.eq == "oracle"
+    assert args.no_precompute and args.eq == "pac"
     assert output.endswith(os.path.join("ontologies", "learned", "out.ttl"))
     assert meta["oracle"] == "reasoner" and meta["backend"] is None
 
-    rc_llm = run.main(["--oracle", "signature", "--model", "/models/Qwen3-14B/", "--no-thinking", "--repair"])
+    rc_llm = run.main(["--oracle", "signature", "--model", "/models/Qwen3-14B/", "--no-thinking"])
     assert rc_llm == 1
-    args, eq_settings, max_new_tokens, output, meta = seen["llm"]
+    args, max_new_tokens, output, meta = seen["llm"]
     assert args.oracle == "signature" and args.no_thinking and max_new_tokens == 2
-    assert args.repair and meta["model"] == "Qwen3-14B" and meta["backend"] == "vllm"
+    assert meta["model"] == "Qwen3-14B" and meta["backend"] == "vllm"
 
     with pytest.raises(SystemExit):
         run.main(["--oracle", "signature"])  # missing --model

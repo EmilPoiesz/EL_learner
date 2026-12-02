@@ -30,7 +30,7 @@ from utils.cache.cache import LLMCache
 from utils.llm_backend import HFBackend
 from learner.el_types import ELConcept, GCI, role_names
 from learner.oracles.llm_oracle import LLMOracle, desaturate
-from learner.prompts.paper_prompts import (PAPER_SYSTEM_PROMPTS, paper_is_true, upstream_gci_text,
+from learner.prompts.paper_prompts import (paper_is_true, upstream_gci_text,
                                            upstream_natural_language)
 from learner.oracles.pac_oracle import PACOracle, PACSampler
 
@@ -156,20 +156,18 @@ class _StubPipe:
 
 def _paper_oracle(tmp_path, responses, h_entailed: set[GCI] = frozenset(), style="paper-advanced",
                   h_reasoner=None) -> LLMOracle:
-    oracle = LLMOracle.__new__(LLMOracle)
-    oracle.mq_count = oracle.eq_count = 0
-    oracle._pipe = _StubPipe(responses)
-    oracle._engine = HFBackend.from_pipeline(oracle._pipe)
-    oracle._model_name = "stub"
-    oracle._max_new_tokens = 2
-    oracle._sampling = None
-    oracle._verbose = False
-    oracle._prompt_style = style
-    oracle._system_msg = PAPER_SYSTEM_PROMPTS[style]
-    oracle._sig = set(CLASSES)
-    oracle._roles = set(ROLES)
-    oracle._h_reasoner = h_reasoner or (lambda gci: gci in h_entailed)
-    oracle._cache = LLMCache(enabled=True, db_path=str(tmp_path / "cache.db"))
+    pipe = _StubPipe(responses)
+    oracle = LLMOracle(
+        "stub",
+        set(CLASSES),
+        h_reasoner or (lambda gci: gci in h_entailed),
+        roles=set(ROLES),
+        prompt_style=style,
+        max_new_tokens=2,
+        engine=HFBackend.from_pipeline(pipe),
+        cache=LLMCache(enabled=True, db_path=str(tmp_path / "cache.db")),
+    )
+    oracle._pipe = pipe
     return oracle
 
 

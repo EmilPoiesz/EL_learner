@@ -1,14 +1,12 @@
 """
 What the original ExactLearner-LLM does, reproduced: how it writes an MQ (the OWL
-API's Manchester rendering, its natural-language rewrite), its system prompts, how
-it reads an answer, and the sampling its runs were answered with.  This project's
-own prompts are in learner/prompts/llm_prompts.py.
+API's Manchester rendering, its natural-language rewrite), its system prompts, and
+how it reads an answer.
 """
 
 from __future__ import annotations
 
-from learner.el_types import ELConcept, GCI, existential_key, rhs_conjuncts
-from utils.llm_backend import OLLAMA_SAMPLING
+from learner.el_types import ELConcept, GCI
 
 
 # ---------------------------------------------------------------------------

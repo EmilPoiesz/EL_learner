@@ -51,14 +51,12 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 ├── learner/
 │   ├── el_types.py                  # ELConcept, GCI, and pure structural EL helpers
 │   ├── el_algorithm.py              # Core EL exact learning algorithm (Algorithm 1) and RoundEvent
-│   ├── repair.py                    # Pluggable hypothesis repair for unreliable teachers (RepairConfig, HypothesisRepairer)
 │   ├── oracles/
-│   │   ├── base.py                  # Oracle ABC, OracleError, HRepaired, and MQ step tracking
+│   │   ├── base.py                  # Oracle ABC, OracleError, and MQ step tracking
 │   │   ├── reasoner_oracle.py       # ReasonerOracle — O-oracle backed by OWL API + ELK
-│   │   ├── llm_oracle.py            # LLMOracle — O-oracle backed by a local LLM (vLLM/HF); EQSettings
+│   │   ├── llm_oracle.py            # LLMOracle — paper-style MQ oracle backed by a local LLM (vLLM/HF)
 │   │   └── pac_oracle.py            # PACOracle — PAC-sampling equivalence queries, as the original paper
 │   └── prompts/
-│       ├── llm_prompts.py           # This project's prompts: EQ, judge, and counterexample-check prompts
 │       └── paper_prompts.py         # The original ExactLearner-LLM: system prompts, rendering, answer parsing
 ├── utils/
 │   ├── java_utils.py                # Java and jar discovery, gateway lifecycle, load_ontology (OWL API read)
@@ -427,76 +425,31 @@ Concepts are encoded as strings when passed to the Java gateway:
 
 ---
 
-## Reproducing the original ExactLearner-LLM setup
+## Reproducing the original ExactLearner-LLM setup (this branch)
 
-This project runs two experiments with an LLM as the oracle:
+This branch (`paper-reproduction`) focuses solely on reproducing the original [ExactLearner-LLM](https://github.com/MatteoMagnini/ExactLearner-LLM) paper setup on the refactored codebase (with vLLM/HuggingFace backends and ELK):
 
-1. **Reproducing the paper.** The original [ExactLearner-LLM](https://github.com/MatteoMagnini/ExactLearner-LLM) setup: the model answers MQs with the paper's prompts (Manchester or natural language), and equivalence queries are PAC sampling, which draws random statements and returns the first that H misses and the model accepts as a counterexample (`--oracle signature --prompt paper-* --eq pac`).
-2. **Asking for counterexamples.** The model itself is the equivalence oracle: asked whether H is complete, it writes a counterexample (`--prompt paper-advanced --eq oracle`, the MQs still the paper's).
+- **MQs**: original paper prompts (`--prompt paper-simple|paper-advanced|paper-nl-simple|paper-nl-advanced`) with H-entailment short-circuiting and desaturation (`learner/prompts/paper_prompts.py`).
+- **EQs**: PAC-sampling equivalence queries (`learner/oracles/pac_oracle.py`, `PACOracle`, `--eq pac`, `--epsilon`, `--delta`, `--seed`).
+- **Modes**: `--oracle signature` (parametric, signature only — as in the paper) or `--oracle axioms` (grounded with target axioms in the system prompt).
 
-The original setup differs from this project's default LLM oracle in two ways. Each one is available here as an option. The MQ prompt is the paper's in both (`--prompt`, default `paper-advanced`); this project's own yes/no prompt (`ours`) was removed on 2026-11-26, unused since the reproduction:
-
-| | Default here | Original (option) |
-|---|---|---|
-| What the model is given | `--oracle axioms`: the ontology's axioms in the system prompt | `--oracle signature`: only the signature; the model answers from what it knows. The ontology file is still the reference the result is scored against |
-| Equivalence query | `--eq oracle`: ELK for `ReasonerOracle`; for an LLM, a yes/no judge and a model-written counterexample | `--eq pac`: PAC sampling (`learner/oracles/pac_oracle.py`, `PACOracle`) |
-
-The MQ prompt (`--prompt paper-simple` / `paper-advanced` in Manchester syntax, or `paper-nl-simple` / `paper-nl-advanced`, upstream's natural-language rewrite): upstream's system prompts (verbatim); the axiom alone as the user message; an answer counts as True only if it reads exactly "true" (`paper_is_true`); 2 new tokens unless `--max-new-tokens` says otherwise. As upstream's `AxiomSimplifier`, an MQ that H already entails is answered True without the model; otherwise the conjuncts on the right that H entails are dropped, both sides are desaturated (each concept name that H makes redundant in a node is removed, `desaturate`), and the remaining conjuncts are asked one at a time.
-
-The two LLM oracles over an ontology file are `--oracle axioms` (the axioms in the prompt) and `--oracle signature` (only the concept and role names). Before 2026-11-11 they were called `taught` and `parametric`; the old names still work.
+For direct LLM equivalence queries see `master`, and for hypothesis repair experiments see `feature/repair`.
 
 ```bash
+# Reproduce ExactLearner-LLM (signature only, paper prompts, PAC sampling)
 python run.py --oracle signature --ontology ontologies/animals.owl \
               --prompt paper-advanced --eq pac --model <hf-path> --device cuda
-python run.py --eq pac                              # PAC sampling with ELK as the oracle
+
+# PAC sampling with ELK as the oracle
+python run.py --eq pac --ontology ontologies/animals.owl
+
+# Exact ELK baseline (no PAC)
+python run.py --eq oracle --ontology ontologies/animals.owl
 ```
 
-**Sampling.** Upstream's Ollama requests set only the token budget, so its answers were sampled at Ollama's defaults. `--temperature T` samples at T with Ollama's other defaults (top-k 40, top-p 0.9, repeat penalty 1.1; `OLLAMA_SAMPLING` in `learner/prompts/paper_prompts.py`), seeded by `--seed`. The sampling settings and the seed are part of the LLM cache key, so each seed draws its own answers. The default, 0, decodes greedily.
+**Sampling.** `--temperature T` samples at T with Ollama's other defaults (top-k 40, top-p 0.9, repeat penalty 1.1; `OLLAMA_SAMPLING` in `utils/llm_backend.py`), seeded by `--seed`. The default, 0, decodes greedily.
 
-**Reading the ontology.** As upstream, the ontology file is read through the OWL API (`utils.java_utils.load_ontology`, which returns an `OntologyInfo`). The signature, the roles and the ontology size come from that read, and the O-reasoner and the soundness judge reason over the whole file. ELK uses what it supports of it, including the single-individual nominals of `generations.owl` (`Female ≡ ∃hasSex.{FemaleSex}`), which plain EL cannot express. Our EL parser leaves such axioms out of the parsed GCIs (`oracle.axioms`), with a warning, and lists them in `oracle.skipped_axioms`: for `generations.owl`, the 13 nominal definitions and 4 role axioms (a range, an inverse, a functional and a symmetric role). Where the parsed GCIs are used, this is accounted for:
-- `ReasonerOracle`'s own equivalence query (`--eq oracle`) does not stop when H entails every parsed GCI: if the file has skipped axioms, it then looks for a statement of the paper's four shapes that O entails and H does not, and returns that as the counterexample. With ELK on `generations.owl`, H then entails all 1159 statements, not 88% of them.
-- The runner's completeness check also requires H to entail every such statement, and notes how many axioms were left out.
-- **Limitation:** the axioms prompt (`--oracle axioms`) lists only the parsed GCIs, so the model is not shown the skipped axioms.
-
-Names are identified by their local name (the part after `#`, or after the last `/`). A file in which two IRIs share a local name is refused, by the parser and by the gateway, rather than merging them. When the file mentions `owl:Thing`, upstream counts it among the classes; so do the PAC sampler and the score here (football, generations).
-
-**PAC sampling.** An equivalence query draws random statements of the shapes `A ⊓ B ⊑ C`, `B ⊑ ∃r.A` and `∃r.A ⊑ B` over the signature and roles. It returns the first statement that H does not entail and the oracle's MQ does. If no such statement turns up within the budget `round((h·ln|X| − ln δ)/ε)` (|X| = cn²(cn−1) + 2·cn²·rn; h = upstream's ontology size, its SubClassOf, EquivalentClasses and a few other axioms with an equivalence counted once; defaults ε = 0.2, δ = 0.1, seed 0, as upstream), H is accepted. The budget is shared by all equivalence queries of a run. Sample *i* is drawn from `random.Random(seed + i)`, so the sequence is reproducible, though not the same statements as upstream's Java generator draws. The run report adds `PAC samples: used of budget | MQs while sampling`; these MQs are not counted in `MQ calls`.
-
-PAC learning guarantees only that H agrees with O on most randomly drawn statements, not that H ≡ O. Even with ELK as the oracle, axioms that are rarely drawn are usually missed. On `animals.owl` (|X| = 6936, h = 12, budget 542) the learner finds 1 counterexample and misses 9 of the 15 axioms.
-
-### The model as the equivalence oracle
-
-With `--eq oracle` and an LLM oracle (`axioms` or `signature`), the model answers the EQs itself: it judges whether H is complete, then names a counterexample. A counterexample is used only when it parses, uses names in scope, does not already follow from H, and the model's own check accepts it. An unusable answer is asked for again, with the reasons the earlier ones failed added to the prompt. With a `paper-nl-*` prompt style the EQs are asked in natural language, otherwise in Manchester syntax. The settings are the fields of `EQSettings` (`learner/oracles/llm_oracle.py`); the prompt texts are in `learner/prompts/llm_prompts.py`.
-
-| Flag | Effect |
-|---|---|
-| `--eq-mode judge` | A yes/no question whether H is complete, then one for a counterexample (`combined`, one prompt for either, was removed on 2026-11-26) |
-| `--eq-language style\|manchester\|nl` | The language of the EQ prompts and answers: as the MQ prompt style (default), Manchester syntax, or the paper's "C is a subcategory of D" |
-| `--eq-generation g2b` | How the counterexample is asked for: examples about cars, without brackets (the only prompt; the variants of cex13–cex17, placeholder examples, rules, triples, were removed on 2026-11-26) |
-| `--eq-check nl` | A counterexample is checked by the paper's MQ in natural language |
-| `--eq-check-system s1` | The check's system prompt, the paper's simple one (`CHECK_SYSTEM_PROMPTS`; the variants tried before it were removed on 2026-11-26) |
-| `--eq-check-question paper` | The check's question, the paper's MQ |
-| `--eq-memory` | List the counterexamples the check rejected at earlier EQs in later EQs' prompts |
-| `--eq-temperature T` | Sample only the counterexample prompts at T; the MQs, the check and the judge keep `--temperature` |
-| `--eq-attempts N` | Attempts at a usable counterexample per EQ (default 3) |
-| `--eq-max-new-tokens N` | The generation budget of the counterexample prompts only (default: `--max-new-tokens`, at least 128); the MQs, the judge and the check keep `--max-new-tokens` |
-| `--max-eqs N` | Stop after N EQs (default 50, or the PAC budget) |
-| `--max-failed-eqs N` | Tolerate N EQs in a row without a usable answer (default 0); the next EQ asks again, with the earlier failures in its prompt |
-| `--no-precompute` | Skip Phase 1 (an MQ for every ordered pair of concept names), so that H grows only from counterexamples and the score measures the EQs |
-
-**Run configurations.** Instead of these flags, a run can be described by a JSON file and given with `--config FILE`. The file nests like the setup: `learner` (`phase1`, `max_eqs`, `max_failed_eqs`), `oracle` (`kind`, `temperature`, `max_new_tokens`, `mq.prompt`) and `oracle.eq` (`kind`, `mode`, `counterexample.{prompt, temperature, memory, attempts}`, `check.{asked_as, system, question}`), plus the job's `cluster`, `model`, `ontologies` and `seeds`. Its settings become the flags above, and flags on the command line override them. An unknown key, a wrong type or a choice that does not exist is an error that names the key. `utils/config_schema.py` lists every option with its flag, default and allowed values (`OPTIONS`); `python -m utils.config_schema FILE check` prints what a file sets.
-
-```bash
-python run.py --config run.json --ontology ontologies/animals.owl --seed 0 --model <hf-path> --device cuda
-```
-
-A reasoning model whose chat template opens `<think>` is read after `</think>`; a response without it (the budget ran out while reasoning) counts as no answer, and the run reports how many were cut off. Give such models room with `--max-new-tokens`.
-
-```bash
-python run.py --oracle signature --ontology ontologies/animals.owl --prompt paper-advanced \
-              --eq oracle --eq-generation g2b --eq-check-system s1 --eq-memory --eq-temperature 1.0 \
-              --no-precompute --max-eqs 50 --max-failed-eqs 5 --model <hf-path> --device cuda
-```
+**PAC sampling.** An equivalence query draws random statements of the shapes `A ⊓ B ⊑ C`, `B ⊑ ∃r.A` and `∃r.A ⊑ B` over the signature and roles, returning the first statement that H does not entail and the oracle's MQ accepts. The global budget is `round((h·ln|X| − ln δ)/ε)` (defaults ε = 0.2, δ = 0.1, seed 0).
 
 ---
 

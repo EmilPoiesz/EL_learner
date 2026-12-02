@@ -5,6 +5,7 @@ on:
       - main
       - master
       - develop
+      - paper-reproduction
       - 'updates/**'
       - 'feature/**'
       - 'features/**'
