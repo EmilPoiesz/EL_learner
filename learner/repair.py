@@ -98,7 +98,6 @@ class HypothesisRepairer:
 
     *enforce_rounds*: the most rounds of dispute and weakening in one repair.  Each
     round refutes something new, so it ends anyway; the cap guards against a bug.
-    cex50-55 needed at most 6.
     """
 
     def __init__(self, enforce_rounds: int = 20) -> None:

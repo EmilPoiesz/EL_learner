@@ -277,7 +277,7 @@ def saturate_concept_rhs(
     * at the root node (where conjunction is order-independent), the names are tried
       general first: ordered by how many other names H puts above them, so that a no
       to a general name rules out its subclasses before they are asked.  Inside ∃r
-      filler nodes, alphabetical order is kept (code review #4: filler saturation can
+      filler nodes, alphabetical order is kept (filler saturation can
       depend on name order when a role has multiple incomparable fillers), so
       ``"hierarchy"`` always learns the same GCI as ``"paper"`` whenever H is sound.
     """

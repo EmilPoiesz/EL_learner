@@ -233,7 +233,7 @@ class Oracle(ABC):
     def record_followed_from_H(self, gci: GCI) -> None:
         """Record a counterexample proposal that already followed from H, for the repair
         step.  Recorded only during an EQ with the learner's repair handler: without
-        repair nothing takes them (code review 2026-12-01, 31: the list only grew)."""
+        repair nothing takes them (otherwise the list would only grow)."""
         if self.repairing:
             self.followed_from_H.append(gci)
 

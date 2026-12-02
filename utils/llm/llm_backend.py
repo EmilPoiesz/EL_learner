@@ -71,7 +71,7 @@ def _vllm_max_model_len(
     """Compute a safe ``max_model_len`` cap for vLLM so 64k-128k models do not OOM
     pre-allocating KV cache on a single GPU, while never exceeding a smaller model's
     native context length (e.g. 4k/8k).  When the native length cannot be read, the
-    default cap is applied anyway (code review 2026-12-01, 29): for a model shorter
+    default cap is applied anyway: for a model shorter
     than that, vLLM stops at once with a clear max_model_len error, which
     VLLM_MAX_MODEL_LEN fixes, instead of running out of memory."""
     native_max = _model_native_max_len(model_name_or_path)
@@ -112,7 +112,7 @@ def model_defaults_off(model) -> dict:
     out of every query.  transformers 4.50-4.57 replace each setting a GenerationConfig
     leaves at the library default with the model's default (``use_model_defaults=None``):
     Olmo-3.1-32B-Think's do_sample=True and temperature 0.6 turned greedy queries into
-    sampled ones, and a counterexample temperature of 1.0 into 0.6 (cex20).  With
+    sampled ones, and a counterexample temperature of 1.0 into 0.6.  With
     ``use_model_defaults=False`` only the special tokens (eos, bos, pad) come from the
     model.  Versions whose generate() has no such parameter get nothing."""
     try:
