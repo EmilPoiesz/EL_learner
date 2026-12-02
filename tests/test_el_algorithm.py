@@ -19,7 +19,7 @@ Test catalogue
 35  learn_el_terminology    — completeness: every GCI in O is entailed by H
 36  learn_el_terminology    — soundness: every GCI in H is entailed by O
 37  learn_el_terminology    — equivalence: EQ returns None after learning
-38  learn_el_terminology    — Phase 1 calls on_H_add for each atomic subsumption
+38  learn_el_terminology    — Phase 1 adds each atomic subsumption to the H-reasoner
 39  learn_el_terminology    — progress guard: stops on a counterexample H already entails
 40  learn_el_terminology    — progress guard: skips an H-entailed essential; stops only on a repeat
 42  learn_el_terminology    — a counterexample that cannot be normalised is skipped; stops only on a repeat
@@ -82,7 +82,9 @@ from el_helpers import (
     CAT_O,
     CAT_SIG,
     INCONSISTENT_CE,
+    MembershipReasoner,
     R_C,
+    StructuralReasoner,
     TARGET_O,
     entails,
     some,
@@ -128,10 +130,9 @@ def test_37_equivalence(learned_h, integration_oracle):
     assert remaining_ce is None, f"Oracle found counterexample: {remaining_ce}"
 
 
-def test_38_phase1_calls_on_h_add():
-    # Regression: on_H_add was previously only called inside the main loop,
-    # leaving the H-reasoner uninformed about Phase 1 atomic subsumptions.
-    on_h_add_calls: list[GCI] = []
+def test_38_phase1_adds_to_the_h_reasoner():
+    # Regression: Phase 1 once added its atomic subsumptions to H without telling the
+    # H-reasoner, which then did not know them.
 
     class MockOracle:
         signature = {"A", "B"}
@@ -146,15 +147,12 @@ def test_38_phase1_calls_on_h_add():
             self.eq_count += 1
             return None  # converge immediately; we only care about Phase 1 behaviour
 
-        def make_H_MQ(self, H):
-            return lambda gci: gci in H
+        h_reasoner = MembershipReasoner()
 
-        def on_H_add(self, gci):
-            on_h_add_calls.append(gci)
-
-    learn_el_terminology(MockOracle(), max_iterations=1)
-    assert GCI(A, B) in on_h_add_calls, (
-        "on_H_add was not called for the Phase 1 atomic subsumption A ⊑ B"
+    oracle = MockOracle()
+    learn_el_terminology(oracle, max_iterations=1)
+    assert GCI(A, B) in oracle.h_reasoner.added, (
+        "Phase 1 did not add the atomic subsumption A ⊑ B to the H-reasoner"
     )
 
 
@@ -174,11 +172,7 @@ def test_39_progress_guard_stops_on_h_entailed_counterexample(caplog):
             self.eq_count += 1
             return GCI(A, B)  # entailed by H after Phase 1
 
-        def make_H_MQ(self, H):
-            return lambda gci: gci in H
-
-        def on_H_add(self, gci):
-            pass
+        h_reasoner = MembershipReasoner()
 
     oracle = MockOracle()
     with caplog.at_level("WARNING", logger="learner.el_algorithm"):
@@ -213,11 +207,7 @@ def test_40_progress_guard_skips_unproductive_essential(monkeypatch, caplog, rep
                 return ces[0]
             return ces[self.eq_count - 1] if self.eq_count <= len(ces) else None
 
-        def make_H_MQ(self, H):
-            return lambda gci: gci in H
-
-        def on_H_add(self, gci):
-            pass
+        h_reasoner = MembershipReasoner()
 
     # Every counterexample yields an essential H already contains.
     monkeypatch.setattr(el, "compute_right_essential", lambda **kw: GCI(A, B))
@@ -253,11 +243,7 @@ def test_42_unnormalisable_counterexample_skipped(caplog, repeat, expected_eqs):
                 return INCONSISTENT_CE
             return [INCONSISTENT_CE, other_ce, None][self.eq_count - 1]
 
-        def make_H_MQ(self, H):
-            return lambda gci: gci in H
-
-        def on_H_add(self, gci):
-            pass
+        h_reasoner = MembershipReasoner()
 
     oracle = MockOracle()
     with caplog.at_level("WARNING", logger="learner.el_algorithm"):
@@ -289,11 +275,7 @@ def test_43_oracle_error_returns_h_so_far(caplog, where):
             self.eq_count += 1
             raise OracleError("no usable counterexample in 3 attempts")
 
-        def make_H_MQ(self, H):
-            return lambda gci: gci in H
-
-        def on_H_add(self, gci):
-            pass
+        h_reasoner = MembershipReasoner()
 
     with caplog.at_level("WARNING", logger="learner.el_algorithm"):
         H = learn_el_terminology(MockOracle(), max_iterations=1000)
@@ -318,11 +300,7 @@ def test_46_precomputation_off_skips_phase1(precomputation, expected_mqs):
             self.hypotheses.append(set(H))
             return None
 
-        def make_H_MQ(self, H):
-            return lambda gci: gci in H
-
-        def on_H_add(self, gci):
-            pass
+        h_reasoner = MembershipReasoner()
 
     oracle = MockOracle()
     learn_el_terminology(oracle, max_iterations=10, precomputation=precomputation)
@@ -350,11 +328,7 @@ def test_47_failed_eqs_tolerated(caplog, max_failed_eqs, expected_eqs, expected_
                 raise OracleError("no usable counterexample")
             return None if H else GCI(A, B)
 
-        def make_H_MQ(self, H):
-            return lambda gci: gci in H
-
-        def on_H_add(self, gci):
-            pass
+        h_reasoner = MembershipReasoner()
 
     oracle = MockOracle()
     with caplog.at_level("WARNING", logger="learner.el_algorithm"):
@@ -392,6 +366,7 @@ class _FamilyOracle:
         self.O = _FAMILY_O if O is None else O
         self.ce = _FAMILY_CE if ce is None else ce
         self.signature = signature or {"Grandparent", "Human", "Parent"}
+        self.h_reasoner = StructuralReasoner()
         self.mq_count = 0
         self.eq_count = 0
 
@@ -405,12 +380,6 @@ class _FamilyOracle:
             if not entails(H, gci):
                 return gci
         return None
-
-    def make_H_MQ(self, H):
-        return lambda gci: entails(H, gci)
-
-    def on_H_add(self, gci):
-        pass
 
 
 @pytest.mark.parametrize("reuse, expected_eqs", [(False, 3), (True, 2)])
@@ -485,6 +454,7 @@ class _BeliefOracle(Oracle):
         super().__init__()
         self.O, self.wrong, self._signature = set(O), set(wrong), set(signature)
         self.proposed = set()
+        self._h = StructuralReasoner()
 
     @property
     def signature(self):
@@ -511,14 +481,9 @@ class _BeliefOracle(Oracle):
                 return gci
         return None
 
-    def make_H_MQ(self, H):
-        return lambda gci: entails(H, gci)
-
-    def on_H_add(self, gci):
-        pass
-
-    def on_H_replace(self, H):
-        pass
+    @property
+    def h_reasoner(self):
+        return self._h
 
 
 _BIRD, _ANIMAL, _BACKBONE, _EGG = (ELConcept(frozenset({n})) for n in ("Bird", "Animal", "Backbone", "Egg"))
@@ -530,7 +495,7 @@ def test_56_repair_refutes_the_denied_part_and_weakens_H():
     H = {GCI(_BIRD, ELConcept(frozenset({"Animal", "Backbone"})))}
     oracle.followed_from_H = [GCI(_BIRD, _ANIMAL)]
     queue = []
-    assert repair_followed(oracle, H, lambda g: entails(H, g), 1, queue)
+    assert repair_followed(oracle, H, 1, queue)
     assert oracle.refuted == [GCI(_BIRD, _BACKBONE)]
     assert H == {GCI(_BIRD, _ANIMAL)}
     # The wrong belief still holds for the teacher's MQs, but the refutation comes first.
@@ -546,7 +511,7 @@ def test_57_repair_refutes_a_filler_part_by_part():
     H = {GCI(_BIRD, lays(ELConcept(frozenset({"Animal", "Egg"}))))}
     oracle.followed_from_H = [GCI(_BIRD, lays(_EGG))]
     queue = []
-    repair_followed(oracle, H, lambda g: entails(H, g), 1, queue)
+    repair_followed(oracle, H, 1, queue)
     # Only the part denied on its own is refuted: it blocks every filler holding Animal.
     assert oracle.refuted == [GCI(_BIRD, lays(_ANIMAL))]
     assert H == set()
@@ -573,7 +538,7 @@ def test_59_repair_skips_a_proposal_true_of_anything():
     H = {GCI(_BIRD, _ANIMAL)}
     oracle.followed_from_H = [GCI(_BIRD, ELConcept())]   # Bird ⊑ ⊤
     asked = oracle.mq_count
-    assert not repair_followed(oracle, H, lambda g: entails(H, g), 1, [])
+    assert not repair_followed(oracle, H, 1, [])
     assert oracle.mq_count == asked and H == {GCI(_BIRD, _ANIMAL)}
     assert oracle.repair_log[0]["outcome"] == "follows from the empty H, skipped"
 
@@ -611,12 +576,12 @@ def test_61_round_cap_reported(monkeypatch):
     oracle.refuted = [GCI(A, C_)]
     H = {GCI(A, B_), GCI(B_, C_)}
     monkeypatch.setattr(repair_mod, "ENFORCE_ROUNDS", 0)
-    check_refuted(oracle, H, lambda g: entails(H, g), 1)
+    check_refuted(oracle, H, 1)
     event = oracle.repair_log[-1]
     assert event["outcome"] == "H still entails a refuted statement"
     assert event["still_entailed"] == [str(GCI(A, C_))]
     monkeypatch.setattr(repair_mod, "ENFORCE_ROUNDS", 20)    # with rounds: B ⊑ C is denied and dropped
-    check_refuted(oracle, H, lambda g: entails(H, g), 2)
+    check_refuted(oracle, H, 2)
     assert oracle.repair_log[-1]["outcome"] == "repaired" and not entails(H, GCI(A, C_))
 
 
@@ -686,22 +651,16 @@ def test_63_progress_guard_forgets_after_a_repair(monkeypatch):
 def test_64_refuted_part_of_counterexample_never_enters_h():
     # EQ 1: the proposal Bird ⊑ ∃lays.Egg makes the repair refute Bird ⊑ ∃lays.Animal; the
     # same EQ's counterexample, checked before that, holds ∃lays.(Animal ⊓ Egg).
-    added = []
-
-    class Watched(_ProposesOnce):
-        def on_H_add(self, gci):
-            added.append(gci)
-
     flies_bad = ELConcept(frozenset({"Flies"}), frozenset({("lays", ELConcept(frozenset({"Animal", "Egg"})))}))
     O = {GCI(_BIRD, ELConcept(frozenset({"Flies"}), frozenset({("lays", _EGG)})))}
-    oracle = Watched(GCI(_BIRD, flies_bad), O, {GCI(_BIRD, _lays("Animal", "Egg"))},
+    oracle = _ProposesOnce(GCI(_BIRD, flies_bad), O, {GCI(_BIRD, _lays("Animal", "Egg"))},
                      {"Animal", "Bird", "Egg", "Flies"})
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
     from learner.el_algorithm import _learn
     _learn(oracle, H, 20, precomputation=False, repair=True)
     refuted = GCI(_BIRD, _lays("Animal"))
     assert refuted in oracle.refuted
-    assert not any(gci_implies(g, refuted) for g in added)          # never added, not even for a round
+    assert not any(gci_implies(g, refuted) for g in oracle.h_reasoner.added)   # never added, not even for a round
     assert any(ev["outcome"] == "counterexample weakened" for ev in oracle.repair_log)
     assert all(entails(H, ax) for ax in O)
 
@@ -785,13 +744,13 @@ def test_69_repair_exits():
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
     oracle.followed_from_H = [alpha]
     queue = []
-    assert repair_followed(oracle, H, lambda g: entails(H, g), 1, queue)
+    assert repair_followed(oracle, H, 1, queue)
     assert queue == [] and oracle.repair_log[-1]["exit"] == EXIT_DENIED == oracle.repair_exit
     # Every part confirmed: nothing refuted, H unchanged.
     oracle = _BeliefOracle({alpha}, set(), {"Animal", "Bird", "Egg"})
     H = {alpha}
     oracle.followed_from_H = [alpha]
-    assert not repair_followed(oracle, H, lambda g: entails(H, g), 1, [])
+    assert not repair_followed(oracle, H, 1, [])
     assert oracle.repair_log[-1]["exit"] == EXIT_UNCHANGED == oracle.repair_exit
 
 
@@ -806,7 +765,7 @@ def test_72_repair_keeps_later_proposals_after_h_weakened():
     a1, a2 = GCI(_BIRD, _lays("Egg")), GCI(_BIRD, _lays("Shell"))
     o.followed_from_H = [a1, a2]
     queue = []
-    assert repair_followed(o, H, lambda g: entails(H, g), 1, queue)
+    assert repair_followed(o, H, 1, queue)
     assert queue == [a1, a2]
     assert [e["proposal"] for e in o.repair_log] == [str(a1), str(a2)]
     assert o.repair_log[1]["queued"] is True and o.repair_log[1]["exit"] == EXIT_CONFIRMED

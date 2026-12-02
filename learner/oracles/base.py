@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from typing import Callable, Iterator, Optional
 
 from learner.el_types import GCI, gci_implies
+from learner.hypothesis import HReasoner
 
 # The step of the algorithm that is asking, for counting MQs by step
 # (Oracle.mq_by_step).  Set with ``step(name)``; the innermost step counts.
@@ -79,21 +80,19 @@ class Oracle(ABC):
     """
     Abstract base class defining the interface that any oracle must implement.
     In the learning framework, the oracle represents the "teacher" that knows
-    the target terminology O.  The learner interacts with it through five
-    members:
+    the target terminology O.  Its core interface for the learner:
 
       1. signature        – Σ_O, the set of atomic concept names in O.
       2. MQ(gci)          – membership query: does O entail this GCI?
       3. EQ(H)            – equivalence query: given the current hypothesis
                             H, return a GCI entailed by O but not by H,
                             or None if H ≡ O.
-      4. make_H_MQ(H)     – return a callable that answers H-entailment queries.
-      5. on_H_add(gci)    – called after each GCI is added to H; use this to
-                            keep any external H-reasoner in sync with H.
+      4. h_reasoner       – the reasoner over H this oracle was set up with;
+                            the learner's ``Hypothesis`` keeps it in step with H.
 
-    Subclasses implement ``signature``, ``make_H_MQ`` and ``on_H_add`` directly,
-    and MQ/EQ through ``_MQ`` / ``_EQ``; the public ``MQ`` / ``EQ`` wrappers
-    count the calls and delegate.
+    Subclasses implement ``signature`` and ``h_reasoner`` directly, and MQ/EQ
+    through ``_MQ`` / ``_EQ``; the public ``MQ`` / ``EQ`` wrappers count the
+    calls and delegate.
 
     Call counts are tracked automatically.  After learning, inspect
     ``oracle.mq_count`` and ``oracle.eq_count``, and ``mq_by_step`` for the MQs
@@ -132,9 +131,10 @@ class Oracle(ABC):
         run on this oracle left behind, so that a second run on the same oracle object
         goes as on a fresh one.  Zeroes the call counts and drops the repair step's
         state (refuted statements, proposals that followed from H, the repair log).
-        An oracle with more per-run state (an H-reasoner holding H, prompt feedback,
-        the masked phase) extends this.  Kept: what holds across runs, such as cached
-        answers.  The state stays readable after the run, for the report."""
+        An oracle with more per-run state (prompt feedback, the masked phase) extends
+        this; H and its reasoner start afresh with the learner's ``Hypothesis``.  Kept:
+        what holds across runs, such as cached answers.  The state stays readable after
+        the run, for the report."""
         self.reset_counts()
         for key in self._RUN_STATE:
             self.__dict__.pop(key, None)
@@ -177,11 +177,6 @@ class Oracle(ABC):
         about H.  An oracle whose MQs consult H (the LLM oracle's H layer) overrides
         this; for the others it is the MQ."""
         return self.MQ(gci)
-
-    def on_H_replace(self, H: set[GCI]) -> None:
-        """Called when the repair step changed H other than by adding (weakened or
-        removed GCIs): bring an external H-reasoner in line with *H*."""
-        raise NotImplementedError(f"{type(self).__name__} does not support the repair step")
 
     # With repair enabled, the learner sets this to a callable that repairs H from the
     # proposals that followed from H so far and says whether H changed; an oracle that
@@ -229,25 +224,16 @@ class Oracle(ABC):
     def _EQ(self, hypothesis: set[GCI]) -> Optional[GCI]:
         """Oracle-specific equivalence query implementation."""
 
+    @property
     @abstractmethod
-    def make_H_MQ(self, H: set[GCI]) -> Callable[[GCI], bool]:
+    def h_reasoner(self) -> HReasoner:
         """
-        Return a callable  H_MQ(gci) -> bool  that answers whether the current
-        hypothesis H entails gci.
+        The reasoner over H that this oracle was set up with: ``add``, ``reset``,
+        and a call answering H ⊨ α (ELK, ``utils.hypothesis_reasoner.HypothesisReasoner``;
+        the EL closure is not computable by structural inspection alone).
 
-        A complete H-entailment check requires a DL reasoner (e.g. ELK via
-        HypothesisReasoner); the EL closure is not computable by structural
-        inspection alone.
-
-        H is passed by reference; keep the returned callable in sync with H
-        by implementing on_H_add to push each new GCI to the underlying reasoner.
-        """
-
-    @abstractmethod
-    def on_H_add(self, gci: GCI) -> None:
-        """
-        Called by learn_el_terminology immediately after a GCI is added to H.
-
-        Keep any external H-reasoner in sync so that make_H_MQ stays correct
-        as H grows.  If no external state needs updating, implement as a no-op.
+        The learner wraps it in a ``Hypothesis``, the only thing that changes it: a
+        run starts it on H, adds each GCI added to H, and resets it when the repair
+        step weakens H.  The oracle may ask it (the LLM oracle's MQs skip what H
+        already implies) but does not change it.
         """

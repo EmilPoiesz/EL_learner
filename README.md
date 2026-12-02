@@ -88,7 +88,7 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 │   └── java_env.bash                # Helper script to recompile OWLGateway.java
 ├── tests/
 │   ├── conftest.py                  # Pytest fixtures for the ELK reasoner oracles
-│   ├── el_helpers.py                # Concepts, the test ontology and a small reasoner shared by the two below
+│   ├── el_helpers.py                # Concepts, the test ontology and small H-reasoners shared by the tests
 │   ├── test_essentials.py           # Normalisation and right/left O-essentials, function by function
 │   ├── test_el_algorithm.py         # The learning loop (Phase 1, progress guards, reuse) and repair
 │   ├── test_cache.py                # Unit tests for the LLMCache layer
@@ -141,10 +141,9 @@ The learning algorithm interacts with the outside world exclusively through the 
 | `MQ(gci)` | Membership query — does O entail this GCI? |
 | `EQ(H)` | Equivalence query — return a counterexample GCI, or `None` if H ≡ O |
 | `signature` | Σ_O — the set of atomic concept names in O |
-| `make_H_MQ(H)` | Return a callable answering H ⊨ α. Both shipped oracles return their `HypothesisReasoner` |
-| `on_H_add(gci)` | Called after each GCI is added to H; keeps the H-reasoner in sync |
+| `h_reasoner` | The reasoner over H the oracle was set up with (both shipped oracles: a `HypothesisReasoner`). The learner's `Hypothesis` (`learner/hypothesis.py`) keeps it in step with H and asks it whether H ⊨ α |
 
-`MQ` and `EQ` are concrete wrappers that count calls (`mq_count`, `eq_count`) and delegate to `_MQ` / `_EQ`. A new oracle implements `signature`, `_MQ`, `_EQ`, `make_H_MQ` and `on_H_add`; overriding `MQ`/`EQ` directly would bypass the counters.
+`MQ` and `EQ` are concrete wrappers that count calls (`mq_count`, `eq_count`) and delegate to `_MQ` / `_EQ`. A new oracle implements `signature`, `h_reasoner`, `_MQ` and `_EQ`; overriding `MQ`/`EQ` directly would bypass the counters.
 
 Two oracle implementations are provided:
 
@@ -169,7 +168,7 @@ The core of the learner is `learn_el_terminology` in `el_algorithm.py`.  When a 
 
 ### HypothesisReasoner
 
-`HypothesisReasoner` (`hypothesis_reasoner.py`) is a standalone component shared by both oracle types. It maintains a running Java OWLGateway process whose ontology is kept in sync with H via `add()` calls, and answers H-entailment queries via `entails()`. It is passed into `LLMOracle` as a constructor parameter, so the H-entailment side does not need to be reimplemented when swapping the O-oracle.
+`HypothesisReasoner` (`hypothesis_reasoner.py`) is a standalone component shared by both oracle types. It maintains a running Java OWLGateway process whose ontology the learner's `Hypothesis` keeps in step with H (`add()`, `reset()`), and answers H-entailment queries via `entails()`. It is passed into `LLMOracle` as a constructor parameter, so the H-entailment side does not need to be reimplemented when swapping the O-oracle.
 
 ### Java gateway (ReasonerOracle only)
 

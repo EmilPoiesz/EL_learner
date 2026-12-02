@@ -1,6 +1,6 @@
 """
-Concepts, the test ontology, and a small structural reasoner shared by
-test_essentials.py and test_el_algorithm.py.
+Concepts, the test ontology, a small structural reasoner, and H-reasoners for
+fake teachers, shared by the tests.
 """
 
 from __future__ import annotations
@@ -74,6 +74,42 @@ def entails(tbox, gci: GCI) -> bool:
         raise AssertionError("no fixpoint")
 
     return subsumed_without_axioms(grow(gci.lhs), gci.rhs)
+
+
+class MembershipReasoner:
+    """An H-reasoner for fake teachers: H ⊨ α iff α ∈ H.  Lists every GCI added (``added``)."""
+
+    def __init__(self):
+        self.axioms: set[GCI] = set()
+        self.added: list[GCI] = []
+
+    def add(self, gci: GCI) -> None:
+        self.axioms.add(gci)
+        self.added.append(gci)
+
+    def reset(self, axioms) -> None:
+        self.axioms = set(axioms)
+
+    def __call__(self, gci: GCI) -> bool:
+        return gci in self.axioms
+
+
+class StructuralReasoner(MembershipReasoner):
+    """An H-reasoner for small acyclic TBoxes: H ⊨ α by ``entails``."""
+
+    def __call__(self, gci: GCI) -> bool:
+        return entails(self.axioms, gci)
+
+
+class FunctionReasoner(MembershipReasoner):
+    """An H-reasoner that answers with ``answer(H, α)``."""
+
+    def __init__(self, answer):
+        super().__init__()
+        self._answer = answer
+
+    def __call__(self, gci: GCI) -> bool:
+        return self._answer(self.axioms, gci)
 
 
 # An oracle that accepts  A ⊓ B ⊑ ∃r.C  but rejects every GCI that it implies, as an

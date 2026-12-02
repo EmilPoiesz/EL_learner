@@ -25,7 +25,7 @@ from typing import Callable, Optional, Sequence, Tuple
 
 from learner.el_types import ELConcept, GCI, minimise_hypothesis as _minimise
 from learner.essentials import compute_left_essential, compute_right_essential, normalise_counterexample
-from learner.hypothesis import Hypothesis, OracleHooks
+from learner.hypothesis import Hypothesis
 from learner.oracles.base import HRepaired, Oracle, OracleError, _in_step, step
 from learner.repair import RepairSpec, Repairer, build_repairer
 
@@ -70,8 +70,7 @@ def learn_el_terminology(
           - oracle.signature     → set[str]              (Σ_O, the atomic concept names)
           - oracle.MQ(gci)       → bool                  (membership query against O)
           - oracle.EQ(H)         → GCI | None            (equivalence query)
-          - oracle.make_H_MQ(H)  → Callable[[GCI], bool] (membership query against H)
-          - oracle.on_H_add(gci) → None                  (called after each GCI is added to H)
+          - oracle.h_reasoner    → the reasoner over H     (kept in step with H by the learner)
 
     max_iterations : int
         Safety cap to prevent infinite loops during development/debugging.
@@ -213,7 +212,7 @@ class _LearningRun:
         on_round: Optional[Callable[[RoundEvent], None]],
     ) -> None:
         self.oracle = oracle
-        self.H = Hypothesis(H, OracleHooks(oracle, H))
+        self.H = Hypothesis(H, oracle.h_reasoner)
         self.max_iterations = max_iterations
         self.precomputation = precomputation
         self.max_failed_eqs = max_failed_eqs

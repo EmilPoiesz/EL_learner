@@ -124,7 +124,7 @@ def run_and_report(
     truncated = getattr(oracle, "truncated", 0)
 
     target_O = target_axioms if target_axioms is not None else oracle.axioms
-    H_MQ = oracle.make_H_MQ(H)
+    H_MQ = oracle.h_reasoner                         # holds the learned H
     O_MQ = judge or oracle.MQ
     extra = [g for g in H if not O_MQ(g)]            # soundness:    O ⊨ H
     missing = [g for g in target_O if not H_MQ(g)]   # completeness: H ⊨ O

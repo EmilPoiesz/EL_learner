@@ -13,9 +13,10 @@ class HypothesisReasoner:
     """
     A reasoner dedicated to the current hypothesis H.
 
-    Maintains a running Java OWLGateway process whose ontology is kept in
-    sync with H via add() calls.  Used by oracles to provide a complete
-    H-entailment check (make_H_MQ / on_H_add).
+    Maintains a running Java OWLGateway process whose ontology is kept in step
+    with H.  An oracle hands it to the learner (``Oracle.h_reasoner``), whose
+    ``Hypothesis`` keeps it in step (``add``, ``reset``) and asks it.  The
+    oracle may ask it too (the LLM oracle's MQs skip what H already implies).
     """
 
     def __init__(self, classpath: str):
@@ -45,7 +46,8 @@ class HypothesisReasoner:
 
     def reset(self, axioms) -> None:
         """Replace the reasoner's ontology with *axioms* (no new JVM).  For the learner's
-        repair step (``learner.repair``), which weakens H and checks subsets of it."""
+        ``Hypothesis``: at the start of a run, and for the repair step, which weakens H
+        and checks subsets of it."""
         self._owl.clear()
         self._entailed_cache.clear()
         for g in axioms:

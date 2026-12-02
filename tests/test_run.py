@@ -24,6 +24,8 @@ from utils import reporting
 from learner.el_types import ELConcept, GCI
 from learner.oracles.base import Oracle
 
+from el_helpers import FunctionReasoner
+
 A, B, C = (ELConcept(frozenset({n})) for n in "ABC")
 
 
@@ -38,7 +40,7 @@ def test_1_learned_h_tags(monkeypatch, capsys):
     )
     oracle = SimpleNamespace(
         mq_count=0, eq_count=0, axioms={axiom}, signature={"A", "B", "C"},
-        make_H_MQ=lambda H: lambda gci: gci in H,
+        h_reasoner=lambda gci: gci in H,
     )
     entailed = {axiom, derivable}
     run.run_and_report(oracle, verbose=False, judge=lambda gci: gci in entailed)
@@ -88,7 +90,7 @@ def test_4_cut_off_count_reported(monkeypatch, capsys):
     monkeypatch.setattr(run, "learn_el_terminology", lambda oracle, **kwargs: set())
     llm = SimpleNamespace(
         mq_count=0, eq_count=0, axioms=set(), signature={"A"},
-        make_H_MQ=lambda H: lambda gci: False, truncated=3,
+        h_reasoner=lambda gci: False, truncated=3,
     )
     run.run_and_report(llm, verbose=False, judge=lambda gci: True)
     assert "cut off while reasoning: 3" in capsys.readouterr().out
@@ -101,7 +103,7 @@ def test_5_result_json_and_events_jsonl(tmp_path):
         def __init__(self):
             super().__init__()
             self.axioms = {axiom}
-            self._H: set[GCI] = set()
+            self._h = FunctionReasoner(lambda H, gci: gci in H or gci.lhs == gci.rhs)
 
         @property
         def signature(self):
@@ -113,11 +115,9 @@ def test_5_result_json_and_events_jsonl(tmp_path):
         def _EQ(self, H):
             return None if axiom in H else axiom
 
-        def make_H_MQ(self, H):
-            return lambda gci: gci in H or gci.lhs == gci.rhs
-
-        def on_H_add(self, gci):
-            self._H.add(gci)
+        @property
+        def h_reasoner(self):
+            return self._h
 
     res_path = tmp_path / "out" / "run.result.json"
     ev_path = tmp_path / "out" / "run.events.jsonl"
@@ -162,6 +162,8 @@ def test_6_in_run_reference_scoring_and_proposals(tmp_path):
         def __init__(self):
             super().__init__()
             self.axioms = {ab}
+            self._h = FunctionReasoner(
+                lambda H, gci: gci.lhs == gci.rhs or (ab in H and gci.rhs == B and "A" in gci.lhs.atoms))
             self.eq_proposals = [{"eq": 1, "attempt": 1, "gci": str(ab), "decision": "accepted", "true": True}]
 
         @property
@@ -174,11 +176,9 @@ def test_6_in_run_reference_scoring_and_proposals(tmp_path):
         def _EQ(self, H):
             return None if ab in H else ab
 
-        def make_H_MQ(self, H):
-            return lambda gci: gci.lhs == gci.rhs or (ab in H and gci.rhs == B and "A" in gci.lhs.atoms)
-
-        def on_H_add(self, gci):
-            pass
+        @property
+        def h_reasoner(self):
+            return self._h
 
     res_path = tmp_path / "run.result.json"
     run.run_and_report(
@@ -213,6 +213,8 @@ def test_7_reference_scoring_error_keeps_completed_run(tmp_path, capsys):
         def __init__(self):
             super().__init__()
             self.axioms = {ab}
+            self._h = FunctionReasoner(
+                lambda H, gci: gci.lhs == gci.rhs or (ab in H and gci.rhs == B and "A" in gci.lhs.atoms))
 
         @property
         def signature(self):
@@ -224,11 +226,9 @@ def test_7_reference_scoring_error_keeps_completed_run(tmp_path, capsys):
         def _EQ(self, H):
             return None if ab in H else ab
 
-        def make_H_MQ(self, H):
-            return lambda gci: gci.lhs == gci.rhs or (ab in H and gci.rhs == B and "A" in gci.lhs.atoms)
-
-        def on_H_add(self, gci):
-            pass
+        @property
+        def h_reasoner(self):
+            return self._h
 
     res_path = tmp_path / "run.result.json"
     out_path = tmp_path / "h.owl"

@@ -90,7 +90,7 @@ def test_5_eq_covers_axioms_outside_el():
         assert O.skipped_axioms
         H = learn_el_terminology(O, max_iterations=200)
         info = O.info
-        h = O.make_H_MQ(H)
+        h = O.h_reasoner
         score = score_ontology(O._MQ, h, info.classes, info.roles, info.top)
     assert (score.fn, score.fp) == (0, 0)
 

@@ -51,7 +51,7 @@ from learner.el_types import (
     gci_implies,
     rhs_conjuncts,
 )
-from learner.hypothesis import Hypothesis, OracleHooks
+from learner.hypothesis import Hypothesis
 from learner.oracles.base import Oracle, step
 
 logger = logging.getLogger(__name__)
@@ -474,12 +474,11 @@ def build_repairer(repair: RepairSpec) -> Repairer:
 def _bound_repairer(
     oracle: Oracle,
     H: set[GCI],
-    H_MQ: Callable[[GCI], bool],
     queue: Optional[list[GCI]] = None,
 ) -> HypothesisRepairer:
     r = HypothesisRepairer()
     r.oracle = oracle
-    r.H = Hypothesis(H, OracleHooks(oracle, H, H_MQ))
+    r.H = Hypothesis(H, oracle.h_reasoner)
     if queue is not None:
         r.queue = queue
     return r
@@ -487,7 +486,7 @@ def _bound_repairer(
 
 def justification(oracle: Oracle, H: set[GCI], gci: GCI) -> list[GCI]:
     """One H axiom that implies *gci* without other axioms, else a minimal subset of H."""
-    return _bound_repairer(oracle, H, lambda _: False).select_culprits(gci)
+    return _bound_repairer(oracle, H).select_culprits(gci)
 
 
 def dispute(oracle: Oracle, J: list[GCI], event: dict) -> bool:
@@ -499,40 +498,38 @@ def dispute(oracle: Oracle, J: list[GCI], event: dict) -> bool:
 
 def weaken(oracle: Oracle, H: set[GCI], event: dict) -> None:
     """Drop from H every conjunct that implies a refuted statement."""
-    _bound_repairer(oracle, H, lambda _: False).weaken(event)
+    _bound_repairer(oracle, H).weaken(event)
 
 
-def enforce(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], event: dict) -> None:
+def enforce(oracle: Oracle, H: set[GCI], event: dict) -> None:
     """Weaken H until it entails no refuted statement."""
-    _bound_repairer(oracle, H, H_MQ).enforce(event)
+    _bound_repairer(oracle, H).enforce(event)
 
 
 def repair_one(
     oracle: Oracle,
     H: set[GCI],
-    H_MQ: Callable[[GCI], bool],
     eq: int,
     queue: list[GCI],
     alpha: GCI,
 ) -> bool:
     """Repair H from one proposal *alpha*."""
-    return _bound_repairer(oracle, H, H_MQ, queue).repair_one(alpha, eq)
+    return _bound_repairer(oracle, H, queue).repair_one(alpha, eq)
 
 
 def repair_followed(
     oracle: Oracle,
     H: set[GCI],
-    H_MQ: Callable[[GCI], bool],
     eq: int,
     queue: list[GCI],
 ) -> bool:
     """Repair H from the proposals of the last EQ that already followed from it."""
-    return _bound_repairer(oracle, H, H_MQ, queue).repair_followed(eq)
+    return _bound_repairer(oracle, H, queue).repair_followed(eq)
 
 
-def check_refuted(oracle: Oracle, H: set[GCI], H_MQ: Callable[[GCI], bool], eq: int) -> bool:
+def check_refuted(oracle: Oracle, H: set[GCI], eq: int) -> bool:
     """Check H against refuted statements at the start of an EQ round."""
-    return _bound_repairer(oracle, H, H_MQ).check_refuted(eq)
+    return _bound_repairer(oracle, H).check_refuted(eq)
 
 
 def without_refuted(oracle: Oracle, gci: GCI, eq: int) -> Optional[GCI]:

@@ -150,23 +150,10 @@ class ReasonerOracle(Oracle):
         """The file's object property names (OWL API)."""
         return set(self.info.roles)
 
-    def make_H_MQ(self, H):
-        """Return the H-reasoner as the H-entailment callable."""
+    @property
+    def h_reasoner(self) -> HypothesisReasoner:
+        """The H-reasoner (a second ELK gateway); the learner keeps it in step with H."""
         return self._h_reasoner
-
-    def on_H_add(self, gci: GCI) -> None:
-        """Keep the H-reasoner in sync when a GCI is added to H."""
-        self._h_reasoner.add(gci)
-
-    def on_H_replace(self, H: set[GCI]) -> None:
-        """The repair step changed H (learner.repair): the H-reasoner holds *H* again."""
-        self._h_reasoner.reset(H)
-
-    def start_run(self) -> None:
-        """A new run starts with H empty: so does the H-reasoner (Oracle.start_run).
-        The MQ cache is kept (O does not change)."""
-        super().start_run()
-        self._h_reasoner.reset(set())
 
     def _MQ(self, gci: GCI) -> bool:
         """Membership query via the configured reasoner: O |= lhs ⊑ rhs?"""

@@ -40,7 +40,7 @@ is replaced by a stub that returns scripted responses.
 66 a failed EQ the repair turned into progress: the next EQ does not say an EQ failed, nor repeat its reasons
 67 judge off: no judge prompt, straight to the counterexample prompt; only "none" ends the EQ; needs none
 68 repair_at_once: a proposal that follows from H calls the repair at once; if H changed, the EQ ends
-72 start_run: a new run forgets the previous one: H-reasoner, feedback, masked phase, records, refutations
+72 start_run: a new run forgets the previous one: feedback, masked phase, records, refutations (H's reasoner: the learner's Hypothesis)
 73 vLLM max_model_len for a hub id: read through AutoConfig; the default cap when unknown
 74 a proposal that follows from H is recorded for the repair only in a run with repair
 """
@@ -1148,6 +1148,10 @@ def test_72_start_run_forgets_the_previous_run(tmp_path):
     assert oracle._masked(H) is None                 # run 1 used the masked phase up
 
     oracle.start_run()
+    # H's reasoner is the learner's to reset: a new run's Hypothesis starts it on the new H.
+    assert oracle._h_reasoner.axioms == {_gci("A SubClassOf B")}
+    from learner.hypothesis import Hypothesis
+    Hypothesis(set(), oracle.h_reasoner)
     assert oracle._h_reasoner.axioms == set()
     assert (oracle.mq_count, oracle.eq_count) == (0, 0)
     assert (oracle._rejected, oracle._failed, oracle._failed_eqs) == ((), (), 0)

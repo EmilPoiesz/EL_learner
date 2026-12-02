@@ -280,19 +280,14 @@ class LLMOracle(Oracle):
     def signature(self) -> set[str]:
         return self._sig
 
-    def make_H_MQ(self, H: set[GCI]):
+    @property
+    def h_reasoner(self) -> HypothesisReasoner:
         return self._h_reasoner
 
-    def on_H_add(self, gci: GCI) -> None:
-        self._h_reasoner.add(gci)
-
-    def on_H_replace(self, H: set[GCI]) -> None:
-        self._h_reasoner.reset(H)
-
     def start_run(self) -> None:
-        """Reset per-run state while keeping the loaded model, RNG state, and answer cache."""
+        """Reset per-run state while keeping the loaded model, RNG state, and answer cache
+        (H and its reasoner start afresh with the learner's ``Hypothesis``)."""
         super().start_run()
-        self._h_reasoner.reset(set())
         self._rejected = ()
         self._clear_failed_eq()
         self._accepted = self._mask_accepted = 0
