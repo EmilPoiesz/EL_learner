@@ -56,7 +56,7 @@ from utils.llm_backend import (
     HFBackend, OLLAMA_SAMPLING, model_defaults_off, sampling_params, template_keeps_system,
 )
 from learner.el_types import ELConcept, GCI
-from learner.oracles.base import OracleError, step
+from learner.oracles.base import OracleError, Step, step
 from learner.repair import RepairResult
 from learner.prompts import llm_prompts as prompts
 from utils.el_syntax import parse_manchester_gci
@@ -567,9 +567,9 @@ def test_44_counterexample_budget(tmp_path):
 def test_45_query_stats(tmp_path):
     other = GCI(ELConcept({"B"}), ELConcept({"A"}))
     oracle = _oracle(tmp_path, ["A SubClassOf B", "True", "True"])
-    with step("EQ"):
+    with step(Step.EQ):
         assert oracle.EQ(set()) == _GCI                 # counterexample, check (an MQ)
-    with step("saturation"):
+    with step(Step.SATURATION):
         assert oracle.MQ(other) is True                 # fresh MQ
         assert oracle.MQ(other) is True                 # asked again: from the cache
     stats = oracle.query_stats
@@ -841,7 +841,7 @@ def test_59_eq_none_answer(tmp_path):
 def test_60_attempts_after_a_rejection_keep_their_label(tmp_path):
     oracle = _oracle(tmp_path, ["B SubClassOf A", "no", "A SubClassOf B", "True"])
     oracle._truth = lambda gci: gci == _GCI
-    with step("EQ"):
+    with step(Step.EQ):
         assert oracle.EQ(set()) == _GCI
     kinds = {kind for _, kind in oracle.query_stats}
     assert kinds == {"EQ (counterexample)", "MQ (check)"}

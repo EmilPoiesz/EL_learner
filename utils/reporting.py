@@ -141,13 +141,13 @@ def query_report(oracle: Oracle, seconds: float) -> list[str]:
     time; then one line "QUERIES {json}" with all of it, for scripts."""
     base = oracle
     by_step = dict(getattr(base, "mq_by_step", {}))
-    order = [s for s in (*STEPS, "other") if by_step.get(s)]
+    order = [s for s in STEPS if by_step.get(s)]
     lines = [
         f"Learning took {seconds:.0f} s.  MQs by step: "
         + (" · ".join(f"{s} {by_step[s]}" for s in order) or "none")
     ]
     stats = getattr(base, "query_stats", None) or {}
-    rank = {s: i for i, s in enumerate((*STEPS, "other"))}
+    rank = {s: i for i, s in enumerate(STEPS)}
     rows = sorted(stats.items(), key=lambda kv: (rank.get(kv[0][0], len(rank)), kv[0][1]))
     if rows:
         total = {k: sum(v[k] for _, v in rows) for k in rows[0][1]}

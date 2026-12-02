@@ -54,7 +54,7 @@ from learner.el_types import (
     rhs_conjuncts,
 )
 from learner.hypothesis import Hypothesis
-from learner.oracles.base import Oracle, step
+from learner.oracles.base import Oracle, Step, step
 
 logger = logging.getLogger(__name__)
 
@@ -281,7 +281,7 @@ class HypothesisRepairer:
             # An earlier proposal's repair in this call already weakened H so it no longer
             # implies alpha: still check alpha with direct_MQ, queue if confirmed, and log it.
             event = _new_event(eq, str(alpha))
-            with step("repair"):
+            with step(Step.REPAIR):
                 exit_ = self.resolve_proposal(alpha, event)
             event["outcome"] = ("H already weakened; denied" if exit_ == RepairExit.DENIED
                                 else "H already weakened; confirmed and queued" if event.get("queued")
@@ -300,7 +300,7 @@ class HypothesisRepairer:
         J = self.select_culprits(alpha)
         event["culprits"] = [str(h) for h in J]
         exit_ = RepairExit.UNCHANGED
-        with step("repair"):
+        with step(Step.REPAIR):
             if self.dispute(J, event):
                 self.enforce(event)
                 changed = bool(event["weakened"])
@@ -332,7 +332,7 @@ class HypothesisRepairer:
         if not any(H.entails(n) for n in self.refuted_list()):
             return False
         event = _new_event(eq, "(check at the EQ)")
-        with step("repair"):
+        with step(Step.REPAIR):
             self.enforce(event)
         event["outcome"] = "H still entails a refuted statement" if event.get("still_entailed") else "repaired"
         logger.info("Repair check at EQ %d: refuted %s; weakened %s", eq, event["refuted"], event["weakened"])

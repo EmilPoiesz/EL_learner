@@ -13,6 +13,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections import Counter
 from contextlib import contextmanager
+from enum import StrEnum
 from typing import TYPE_CHECKING, Callable, Iterator, Optional
 
 from learner.el_types import GCI, gci_implies
@@ -27,24 +28,28 @@ if TYPE_CHECKING:
 # Which step of the algorithm is asking, so that the oracle can count its MQs by step
 # (``Oracle.mq_by_step``, and the LLM oracle's query statistics) for the report's
 # "MQs by step" line and result.json.  Nothing in learning depends on it.  The learner
-# marks a step with ``step(name)`` around a block, or ``in_step(name, MQ)`` around an
-# MQ callable; the innermost step counts.
-STEPS = (
-    "Phase 1",
-    "EQ",
-    "normalisation",
-    "saturation",
-    "sibling merge",
-    "decomposition",
-    "left decomposition",
-    "left desaturation",
-    "repair",
-)
-_step = "other"
+# marks a step with ``step(Step.X)`` around a block, or ``in_step(Step.X, MQ)`` around
+# an MQ callable; the innermost step counts.
+class Step(StrEnum):
+    """A step of the algorithm, as the log and the report name it."""
+    PHASE_1 = "Phase 1"
+    EQ = "EQ"
+    NORMALISATION = "normalisation"
+    SATURATION = "saturation"
+    SIBLING_MERGE = "sibling merge"
+    DECOMPOSITION = "decomposition"
+    LEFT_DECOMPOSITION = "left decomposition"
+    LEFT_DESATURATION = "left desaturation"
+    REPAIR = "repair"
+    OTHER = "other"                     # outside the algorithm's steps
+
+
+STEPS = tuple(Step)                     # the order the report lists them in
+_step = Step.OTHER
 
 
 @contextmanager
-def step(name: str) -> Iterator[None]:
+def step(name: Step) -> Iterator[None]:
     """MQs asked inside this block count towards step *name*."""
     global _step
     outer, _step = _step, name
@@ -54,12 +59,12 @@ def step(name: str) -> Iterator[None]:
         _step = outer
 
 
-def current_step() -> str:
-    """The step asking now (``step``), "other" outside the algorithm."""
+def current_step() -> Step:
+    """The step asking now (``step``), ``Step.OTHER`` outside the algorithm."""
     return _step
 
 
-def in_step(name: str, MQ: Callable[[GCI], bool]) -> Callable[[GCI], bool]:
+def in_step(name: Step, MQ: Callable[[GCI], bool]) -> Callable[[GCI], bool]:
     """*MQ*, counted towards step *name*."""
     def asked(gci: GCI) -> bool:
         with step(name):

@@ -27,7 +27,7 @@ from typing import Callable, Optional, Sequence, Tuple
 from learner.el_types import ELConcept, GCI, minimise_hypothesis as _minimise
 from learner.essentials import compute_left_essential, compute_right_essential, normalise_counterexample
 from learner.hypothesis import Hypothesis
-from learner.oracles.base import HRepaired, Oracle, OracleError, in_step, step
+from learner.oracles.base import HRepaired, Oracle, OracleError, Step, in_step, step
 from learner.repair import RepairSpec, Repairer, build_repairer
 
 logger = logging.getLogger(__name__)
@@ -293,7 +293,7 @@ class _LearningRun:
                         lhs=ELConcept(atoms=frozenset({a_name})),
                         rhs=ELConcept(atoms=frozenset({b_name})),
                     )
-                    with step("Phase 1"):
+                    with step(Step.PHASE_1):
                         entailed = self.oracle.MQ(gci)
                     if entailed:
                         logger.debug("  Adding atomic subsumption: %s", gci)
@@ -399,7 +399,7 @@ class _LearningRun:
         triggered hypothesis repair."""
         eq_num = self.iteration + 1
         try:
-            with step("EQ"):   # the EQ's own MQs: the check, PAC sampling
+            with step(Step.EQ):   # the EQ's own MQs: the check, PAC sampling
                 counterexample = self.oracle.EQ(self.H.axioms, repair=self.repairer.handler(eq_num))
         except HRepaired:
             # A proposal repaired H during the EQ.
@@ -446,7 +446,7 @@ class _LearningRun:
         normalised = normalise_counterexample(
             counterexample=counterexample,
             signature=self.oracle.signature,
-            MQ=in_step("normalisation", self.oracle.MQ),
+            MQ=in_step(Step.NORMALISATION, self.oracle.MQ),
             H_MQ=self.H.entails,
         )
         # A consistent oracle always allows normalisation (Lemma 4).  None means the
