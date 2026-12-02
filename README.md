@@ -56,7 +56,7 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 
 ```
 .
-├── learner/
+├── learner/                         # Reading order and glossary: learner/__init__.py
 │   ├── el_types.py                  # ELConcept, GCI, and pure structural EL helpers
 │   ├── el_algorithm.py              # Core EL exact learning algorithm (Algorithm 1) and RoundEvent
 │   ├── essentials.py                # Lines 4–9 of Algorithm 1: normalisation and right/left O-essentials
@@ -94,7 +94,8 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 │   ├── conftest.py                  # Pytest fixtures for the ELK reasoner oracles
 │   ├── el_helpers.py                # Concepts, the test ontology and small H-reasoners shared by the tests
 │   ├── test_essentials.py           # Normalisation and right/left O-essentials, function by function
-│   ├── test_el_algorithm.py         # The learning loop (Phase 1, progress guards, reuse) and repair
+│   ├── test_el_algorithm.py         # The learning loop (Phase 1, progress guards, reuse)
+│   ├── test_repair.py               # The repair step for unreliable teachers
 │   ├── test_cache.py                # Unit tests for the LLMCache layer
 │   ├── test_llm_oracle.py           # LLMOracle prompts, answer parsing and caching, without a model
 │   ├── test_evaluation.py           # 4-shape score, OWL API read, reference scoring
