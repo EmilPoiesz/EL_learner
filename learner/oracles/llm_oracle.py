@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional, TypeVar
 
 from learner.el_types import (
-    ELConcept, GCI, conjoin, existential_key, rhs_conjuncts,
+    ELConcept, GCI, InTree, conjoin, existential_key, in_tree_below, rhs_conjuncts,
     subsumed_without_axioms,
 )
 from learner.oracles.base import HRepaired, Oracle, OracleError, current_step
@@ -46,20 +46,20 @@ def _trivial(gci: GCI) -> bool:
 def desaturate(
     concept: ELConcept,
     holds: Callable[[ELConcept], bool],
-    rebuild: Callable[[ELConcept], ELConcept] = lambda c: c,
+    _in_tree: InTree = lambda c: c,
 ) -> ELConcept:
     """Drop redundant concept names from *concept* (in sorted order, root first)
-    whenever ``holds(rebuild(without_name))`` remains true (H-equivalence simplification)."""
+    whenever ``holds(_in_tree(without_name))`` remains true (H-equivalence simplification);
+    ``_in_tree`` is for the recursion (``learner.el_types.in_tree_below``)."""
     atoms, existentials = set(concept.atoms), set(concept.existentials)
     node = lambda: ELConcept(atoms, existentials)
     for name in sorted(concept.atoms):
         atoms.discard(name)
-        if not holds(rebuild(node())):
+        if not holds(_in_tree(node())):
             atoms.add(name)
     for role, filler in sorted(concept.existentials, key=existential_key):
-        def child_rebuild(f, role=role, filler=filler):
-            return rebuild(ELConcept(atoms, (existentials - {(role, filler)}) | {(role, f)}))
-        simplified = desaturate(filler, holds, child_rebuild)
+        below = in_tree_below(_in_tree, node(), role, filler)
+        simplified = desaturate(filler, holds, below)
         existentials = (existentials - {(role, filler)}) | {(role, simplified)}
     return node()
 

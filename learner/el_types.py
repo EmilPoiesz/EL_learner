@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from itertools import combinations
-from typing import Iterable, Iterator, Tuple
+from typing import Callable, Iterable, Iterator, Tuple
 
 
 @dataclass(frozen=True)
@@ -113,6 +113,26 @@ def remove_subtree(root: ELConcept, path: TreePath, role: str, sub_to_remove: EL
         root.atoms,
         (root.existentials - {head}) | {(r, remove_subtree(child, rest, role, sub_to_remove))},
     )
+
+
+def replace_successor(d: ELConcept, role: str, old: ELConcept, new: ELConcept) -> ELConcept:
+    """Node *d* with the subtree of its *role*-successor changed from *old* to *new*: the
+    conjunct ∃role.old of *d* becomes ∃role.new (one conjunct, if *d* already has ∃role.new)."""
+    return ELConcept(d.atoms, (d.existentials - {(role, old)}) | {(role, new)})
+
+
+# The rules change one node d of a concept's tree and ask the MQ about the whole concept
+# C′ that results.  The Java ExactLearner edits its tree in place and converts the whole
+# tree for the MQ; our concepts are immutable, so a walk down the tree carries a function
+# ``in_tree``: ``in_tree(d′)`` is C′, the whole concept with the current node replaced
+# by d′ (its nodes up to the root built anew).  At the root it is the identity.
+InTree = Callable[[ELConcept], ELConcept]
+
+
+def in_tree_below(in_tree: InTree, d: ELConcept, role: str, successor: ELConcept) -> InTree:
+    """``in_tree`` for the *role*-successor of node *d* whose subtree is *successor*, from
+    ``in_tree`` for *d*: a new subtree there gives the whole concept."""
+    return lambda new: in_tree(replace_successor(d, role, successor, new))
 
 
 def subsumed_without_axioms(c: ELConcept, d: ELConcept) -> bool:

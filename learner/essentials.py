@@ -23,10 +23,13 @@ from typing import Callable, Optional
 from learner.el_types import (
     ELConcept,
     GCI,
+    InTree,
     TreePath,
     conjoin,
     existential_key,
+    in_tree_below,
     remove_subtree,
+    replace_successor,
     subsumed_without_axioms,
 )
 from learner.oracles.base import Step, in_step
@@ -228,7 +231,7 @@ def saturate_concept_rhs(
     signature: set[str],
     MQ: Callable[[GCI], bool],
     lhs: ELConcept,
-    _rebuild: Callable[[ELConcept], ELConcept] = lambda x: x,
+    _in_tree: InTree = lambda x: x,
     _rejected: Optional[list[ELConcept]] = None,
     H_MQ: Optional[Callable[[GCI], bool]] = None,
     _order: Optional[list[str]] = None,
@@ -241,8 +244,8 @@ def saturate_concept_rhs(
         add A′ to that node.
 
     The check is always anchored to ``lhs`` (the atomic A of the full GCI).
-    ``_rebuild`` is an internal continuation used during recursion to reconstruct
-    the full RHS from a modified subtree, so the MQ is always  lhs ⊑ full_rhs.
+    ``_in_tree`` is internal, for the recursion (``learner.el_types.in_tree_below``): it
+    gives the whole RHS for a changed node, so the MQ is always  lhs ⊑ the whole RHS.
     External callers only pass the first four arguments.
 
     Rejected candidates are not asked again (not in the paper)
@@ -313,20 +316,17 @@ def saturate_concept_rhs(
             # New RHS concept with atom_prime added at this node; the rest of the tree is unchanged.
             candidate = ELConcept(frozenset(new_atoms | {atom_prime}), frozenset(existentials))
             # Check if O entails lhs ⊑ candidate (where candidate is the full RHS with atom_prime added at this node).
-            if holds(_rebuild(candidate)):
+            if holds(_in_tree(candidate)):
                 new_atoms.add(atom_prime)
                 changed = True
         atoms = new_atoms
 
         new_existentials = set()
         for role, filler in sorted(existentials, key=existential_key):
-            # Create a rebuild function for this specific existential so that recursive saturation of the filler can reconstruct the full RHS correctly.
-            filler_rebuild = _make_filler_rebuild(
-                role, filler, frozenset(atoms), frozenset(existentials), _rebuild
-            )
-            # Recursively saturate the filler concept; the rebuild function ensures that the MQ check is always against the full RHS with the updated filler.
-            saturated_filler = saturate_concept_rhs(filler, signature, MQ, lhs, filler_rebuild,
-                                                    rejected, H_MQ)
+            # Saturate the subtree of this r-successor; its MQs ask about the whole RHS.
+            below = in_tree_below(_in_tree, ELConcept(frozenset(atoms), frozenset(existentials)),
+                                  role, filler)
+            saturated_filler = saturate_concept_rhs(filler, signature, MQ, lhs, below, rejected, H_MQ)
             new_existentials.add((role, saturated_filler))
 
             if saturated_filler != filler:
@@ -334,25 +334,6 @@ def saturate_concept_rhs(
         existentials = new_existentials
 
     return ELConcept(frozenset(atoms), frozenset(existentials))
-
-
-def _make_filler_rebuild(
-    role: str,
-    old_filler: ELConcept,
-    current_atoms: frozenset,
-    current_existentials: frozenset,
-    outer_rebuild: Callable[[ELConcept], ELConcept],
-) -> Callable[[ELConcept], ELConcept]:
-    """
-    Create a function to rebuild the full RHS concept with an updated filler for a specific existential.
-    """
-    def rebuild(new_filler: ELConcept) -> ELConcept:
-        # Rebuild the full RHS concept with the updated filler for this existential.
-        new_exs = frozenset(
-            {(r, s) for r, s in current_existentials if not (r == role and s == old_filler)} | {(role, new_filler)}
-        )
-        return outer_rebuild(ELConcept(current_atoms, new_exs))
-    return rebuild
 
 
 def sibling_merge(concept: ELConcept, lhs: ELConcept, MQ: Callable) -> ELConcept:
@@ -373,18 +354,18 @@ def sibling_merge(concept: ELConcept, lhs: ELConcept, MQ: Callable) -> ELConcept
     return current
 
 
-def _try_merge_in_concept(lhs: ELConcept, MQ: Callable, node: ELConcept, rebuild: Callable[[ELConcept], ELConcept]) -> tuple[ELConcept, bool]:
+def _try_merge_in_concept(lhs: ELConcept, MQ: Callable, node: ELConcept, in_tree: InTree) -> tuple[ELConcept, bool]:
     """
     Attempt ONE valid sibling merge anywhere in the `node` subtree.
 
-    ``rebuild`` is a continuation: given a replacement for ``node``, it
-    reconstructs the *full* RHS concept so the T-entailment check is always
-    performed against  lhs ⊑ full_rhs,  mirroring the original ExactLearner's
+    ``in_tree`` gives the whole RHS for a replacement of ``node``
+    (``learner.el_types.in_tree_below``), so the T-entailment check is always
+    performed against  lhs ⊑ the whole RHS,  mirroring the original ExactLearner's
     ``merging()`` which validates every candidate with
     ``myEngineForT.entailed(cl ⊑ tmp.transformToClassExpression())``.
 
     Returns (new_full_rhs, True) when a valid merge is found, or
-    (rebuild(node), False) when none exists.
+    (in_tree(node), False) when none exists.
     """
     # --- try merging exactly two same-role siblings at this node ---
     role_map: dict = {}
@@ -404,24 +385,18 @@ def _try_merge_in_concept(lhs: ELConcept, MQ: Callable, node: ELConcept, rebuild
                     | {(role, merged_sub)}
                 )
                 candidate_node = ELConcept(node.atoms, new_node_exs)
-                candidate_root = rebuild(candidate_node)
+                candidate_root = in_tree(candidate_node)
                 if MQ(GCI(lhs=lhs, rhs=candidate_root)):
                     return candidate_root, True
 
     # --- recurse into children ---
     for target_role, target_sub in sorted(node.existentials, key=existential_key):
-        def child_rebuild(new_sub, *, r=target_role, s=target_sub):
-            new_exs = frozenset(
-                {(r2, s2) for r2, s2 in node.existentials if not (r2 == r and s2 == s)}
-                | {(r, new_sub)}
-            )
-            return rebuild(ELConcept(node.atoms, new_exs))
-
-        result, found = _try_merge_in_concept(lhs, MQ, target_sub, child_rebuild)
+        below = in_tree_below(in_tree, node, target_role, target_sub)
+        result, found = _try_merge_in_concept(lhs, MQ, target_sub, below)
         if found:
             return result, found
 
-    return rebuild(node), False
+    return in_tree(node), False
 
 
 def decompose_rhs(lhs, concept, MQ, H_MQ):
@@ -600,22 +575,22 @@ def unsaturate_left(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], bool]) -
 
     This is applied after decompose_left to minimise the left-hand side.
     """
-    return _unsaturate_node(lhs, rhs, MQ, rebuild=lambda x: x)
+    return _unsaturate_node(lhs, rhs, MQ, in_tree=lambda x: x)
 
 
 def _unsaturate_node(
     node: ELConcept,
     rhs: ELConcept,
     MQ: Callable[[GCI], bool],
-    rebuild: Callable[[ELConcept], ELConcept],
+    in_tree: InTree,
 ) -> ELConcept:
     """
     Recursively try to remove atoms from `node` and all descendant nodes.
 
-    `rebuild(new_node)` reconstructs the full LHS concept given a replacement
-    for `node`, so O-entailment is always checked against the complete GCI.
-    Changes are committed immediately; each child's rebuild closure captures the
-    most up-to-date parent state so subsequent siblings see prior removals.
+    ``in_tree(new_node)`` is the whole LHS with ``node`` replaced
+    (``learner.el_types.in_tree_below``), so O-entailment is always checked against the
+    complete GCI.  Changes are committed immediately; each successor's ``in_tree`` is
+    made from the node as it is then, so later siblings see earlier removals.
     """
     # --- Try dropping atoms at this level ---
     current_node = node
@@ -624,37 +599,18 @@ def _unsaturate_node(
             atoms=frozenset(current_node.atoms - {atom}),
             existentials=current_node.existentials,
         )
-        if MQ(GCI(rebuild(candidate), rhs)):
+        if MQ(GCI(in_tree(candidate), rhs)):
             current_node = candidate
 
     # --- Recurse into existential fillers ---
     new_exs: list[tuple[str, ELConcept]] = []
     for role, sub in sorted(current_node.existentials, key=existential_key):
-        # Capture current_node by value via default arg so each child's rebuild
-        # reflects all prior sibling modifications.
-        def child_rebuild(
-            new_sub: ELConcept,
-            *,
-            r: str = role,
-            s: ELConcept = sub,
-            frozen_node: ELConcept = current_node,
-        ) -> ELConcept:
-            updated_exs = frozenset(
-                {(r2, s2) for r2, s2 in frozen_node.existentials if not (r2 == r and s2 == s)}
-                | {(r, new_sub)}
-            )
-            return rebuild(ELConcept(frozen_node.atoms, updated_exs))
-
-        new_sub = _unsaturate_node(sub, rhs, MQ, child_rebuild)
+        # Made from current_node as it is now, with all earlier siblings' changes.
+        below = in_tree_below(in_tree, current_node, role, sub)
+        new_sub = _unsaturate_node(sub, rhs, MQ, below)
         new_exs.append((role, new_sub))
 
-        # Update current_node so the next sibling's rebuild closure is current.
-        current_node = ELConcept(
-            current_node.atoms,
-            frozenset(
-                {(r2, s2) for r2, s2 in current_node.existentials if not (r2 == role and s2 == sub)}
-                | {(role, new_sub)}
-            ),
-        )
+        # Update current_node so the next sibling's in_tree is current.
+        current_node = replace_successor(current_node, role, sub, new_sub)
 
     return ELConcept(current_node.atoms, frozenset(new_exs))
