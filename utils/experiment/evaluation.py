@@ -33,7 +33,7 @@ from typing import Callable, Iterable
 
 from learner.el_types import GCI, all_statements, rhs_conjuncts
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 @dataclass
@@ -135,8 +135,8 @@ def score_against_reference(
     """Score *H* against a secondary reference ontology (e.g. a human-reviewed reference),
     optionally excluding consequences that depend on debatable axioms absent from *firm_path*,
     and listing extra conjuncts not yet in *reviewed_statements_path*."""
-    from utils.elk_reasoner import ELKReasoner
-    from utils.java_utils import build_classpath
+    from utils.reasoning.elk_reasoner import ELKReasoner
+    from utils.reasoning.java_utils import build_classpath
 
     ref_abs = _resolve(reference_path, project_root)
     firm_abs = _resolve(firm_path, project_root) if firm_path else None

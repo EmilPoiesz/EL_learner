@@ -1,7 +1,7 @@
 """
 test_owl_parser.py
 ==================
-Saving a learned ontology (utils/owl_parser.save_ontology) in both formats.
+Saving a learned ontology (utils/el/owl_parser.save_ontology) in both formats.
 
 1  round trip: every GCI shape, ⊤ on either side and nested existentials, read back unchanged
 2  two saves in one process: the second file holds only the second H
@@ -20,7 +20,7 @@ import pytest
 from rdflib import OWL, RDF, Graph, Namespace, URIRef
 
 from learner.el_types import ELConcept, GCI
-from utils.owl_parser import extract_ontology, save_ontology
+from utils.el.owl_parser import extract_ontology, save_ontology
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _NS = "http://example.org/learned#"
@@ -83,8 +83,8 @@ def test_4_declarations(tmp_path, ext):
 
 @pytest.mark.parametrize("ext", FORMATS)
 def test_5_owl_api_entails_saved_gcis(tmp_path, ext):
-    from utils.elk_reasoner import ELKReasoner
-    from utils.java_utils import build_classpath
+    from utils.reasoning.elk_reasoner import ELKReasoner
+    from utils.reasoning.java_utils import build_classpath
     path = str(tmp_path / f"h.{ext}")
     save_ontology(H, path)
     h = ELKReasoner(build_classpath(os.path.join(_ROOT, "java")))
@@ -124,8 +124,8 @@ a:Animal a owl:Class .
 
 def test_7_local_name_clash(tmp_path):
     from py4j.protocol import Py4JJavaError
-    from utils.elk_reasoner import ELKReasoner
-    from utils.java_utils import build_classpath
+    from utils.reasoning.elk_reasoner import ELKReasoner
+    from utils.reasoning.java_utils import build_classpath
     path = tmp_path / "clash.ttl"
     path.write_text(_CLASH)
     with pytest.raises(ValueError, match="share a local name.*Cat"):

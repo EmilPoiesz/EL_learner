@@ -1,7 +1,7 @@
 """
 test_java_utils.py
 ==================
-Gateway start-up and Java discovery (utils/java_utils.py), with a stand-in
+Gateway start-up and Java discovery (utils/reasoning/java_utils.py), with a stand-in
 process instead of the Java gateway where the gateway is not the point.
 
 1  start_gateway returns the READY port, then keeps both pipes drained: a process
@@ -17,7 +17,7 @@ import sys
 
 import pytest
 
-from utils.java_utils import MIN_JAVA, _java_major, find_java, start_gateway
+from utils.reasoning.java_utils import MIN_JAVA, _java_major, find_java, start_gateway
 
 
 def _process(code: str) -> subprocess.Popen:

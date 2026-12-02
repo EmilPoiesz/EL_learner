@@ -1,5 +1,5 @@
 """
-Tests for run.py, utils/reporting.py, and utils/evaluation.score_against_reference.
+Tests for run.py, utils/experiment/reporting.py, and utils/experiment/evaluation.score_against_reference.
 
 1  learned H — an axiom of O is unmarked, a GCI O entails is marked *, one O does not entail ✗
 2  the run report's line of counterexample outcomes, in a fixed order, only the kinds that occur
@@ -20,7 +20,7 @@ from types import SimpleNamespace
 import pytest
 
 import run
-from utils import reporting
+from utils.experiment import reporting
 from learner.el_types import ELConcept, GCI
 from learner.el_algorithm import EventKind, LearningResult, RoundEvent
 from learner.oracles.base import Oracle
@@ -156,7 +156,7 @@ def test_5_result_json_and_events_jsonl(tmp_path):
 
 
 def test_6_in_run_reference_scoring_and_proposals(tmp_path):
-    from utils.owl_parser import save_ontology
+    from utils.el.owl_parser import save_ontology
 
     ab, bc = GCI(A, B), GCI(B, C)
     ref_path = tmp_path / "ref.owl"
@@ -209,7 +209,7 @@ def test_6_in_run_reference_scoring_and_proposals(tmp_path):
 def test_7_reference_scoring_error_keeps_completed_run(tmp_path, capsys):
     """A failing reference score (here: malformed reviewed JSON) is recorded under
     score_reviewed; the run stays "completed" and H is still saved."""
-    from utils.owl_parser import save_ontology
+    from utils.el.owl_parser import save_ontology
 
     ab = GCI(A, B)
     ref_path = tmp_path / "ref.owl"

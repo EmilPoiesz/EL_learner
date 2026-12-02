@@ -1,6 +1,6 @@
 """
 LLMOracle: an Oracle whose membership and equivalence queries are answered by
-a local language model (vLLM or HuggingFace via ``utils/llm_backend.py``), with
+a local language model (vLLM or HuggingFace via ``utils/llm/llm_backend.py``), with
 H-entailment delegated to ``ELKReasoner`` (ELK).
 """
 
@@ -21,10 +21,10 @@ from learner.el_types import (
 from learner.oracles.base import HRepaired, Oracle, OracleError, current_step
 from learner.prompts import llm_prompts as prompts
 from learner.prompts.llm_prompts import CHECK_DOMAINS, EQ_SYSTEM_PROMPT
-from utils.cache.cache import LLMCache
-from utils.el_syntax import gci_names, gci_to_manchester, parse_counterexample
-from utils.elk_reasoner import ELKReasoner
-from utils.llm_backend import (
+from utils.llm.cache.cache import LLMCache
+from utils.el.el_syntax import gci_names, gci_to_manchester, parse_counterexample
+from utils.reasoning.elk_reasoner import ELKReasoner
+from utils.llm.llm_backend import (
     BACKENDS, LLMBackend, create_backend, sampling_params,
 )
 

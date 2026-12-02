@@ -29,13 +29,13 @@ Extensibility
 
 - Add options as constructor arguments of ``HypothesisRepairer`` (like
   ``enforce_rounds``), without changing
-  ``el_algorithm.py``, ``run_and_report``, or ``utils/reporting.py``.
+  ``el_algorithm.py``, ``run_and_report``, or ``utils/experiment/reporting.py``.
 - Subclass ``HypothesisRepairer`` and override any single step (``is_denied``,
   ``select_culprits``, ``record_refutation``, ``weaken``, ``enforce``,
   ``resolve_proposal``, ``filter_counterexample``, etc.) and pass the instance
   directly to ``learn_el_terminology``.
 - Attach extra diagnostic ``(label, text)`` pairs to ``event["notes"]`` to have
-  them rendered automatically by ``utils/reporting.py:print_repairs``.
+  them rendered automatically by ``utils/experiment/reporting.py:print_repairs``.
 """
 
 from __future__ import annotations

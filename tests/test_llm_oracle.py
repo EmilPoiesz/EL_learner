@@ -51,15 +51,15 @@ import re
 
 import pytest
 
-from utils.cache.cache import LLMCache
-from utils.llm_backend import (
+from utils.llm.cache.cache import LLMCache
+from utils.llm.llm_backend import (
     HFBackend, OLLAMA_SAMPLING, model_defaults_off, sampling_params, template_keeps_system,
 )
 from learner.el_types import ELConcept, GCI
 from learner.oracles.base import OracleError, Step, step
 from learner.repair import RepairResult
 from learner.prompts import llm_prompts as prompts
-from utils.el_syntax import (
+from utils.el.el_syntax import (
     CounterexampleParseError, ParseFailure, parse_counterexample, parse_manchester_gci,
 )
 from learner.oracles.llm_oracle import (
@@ -522,7 +522,7 @@ def test_41_labels_never_change_a_decision(tmp_path, capsys, truth):
 
 def test_42_learners_notation_read_back():
     import random
-    from utils.el_syntax import parse_dl_gci
+    from utils.el.el_syntax import parse_dl_gci
     E = lambda atoms=(), ex=(): ELConcept(frozenset(atoms), frozenset(ex))
     rnd = random.Random(0)
 
@@ -1016,7 +1016,7 @@ def test_69_vllm_backend_and_cache_isolation(tmp_path, monkeypatch):
     monkeypatch.setenv("LLM_CACHE_DB", str(tmp_path / "vllm_cache.db"))
     monkeypatch.delenv("VLLM_MAX_MODEL_LEN", raising=False)
     # No config for "stub-model" (and no hub lookup in a test): the default cap applies.
-    import utils.llm_backend as llm_backend_mod
+    import utils.llm.llm_backend as llm_backend_mod
     monkeypatch.setattr(llm_backend_mod, "_model_native_max_len", lambda name: None)
 
     with LLMOracle(
@@ -1083,7 +1083,7 @@ def test_70_refuted_checked_after_desaturation(tmp_path):
 
 def test_71_vllm_max_model_len_safeguard(tmp_path, monkeypatch):
     import json
-    from utils.llm_backend import _vllm_max_model_len
+    from utils.llm.llm_backend import _vllm_max_model_len
 
     monkeypatch.delenv("VLLM_MAX_MODEL_LEN", raising=False)
 
@@ -1119,7 +1119,7 @@ def test_73_vllm_max_model_len_for_a_hub_id(monkeypatch):
     # A hub id has no local config.json: the length is read through AutoConfig, and when
     # even that fails the default cap applies, not vLLM's full native context (review 29).
     import transformers
-    from utils import llm_backend
+    from utils.llm import llm_backend
 
     monkeypatch.delenv("VLLM_MAX_MODEL_LEN", raising=False)
 

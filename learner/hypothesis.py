@@ -18,7 +18,7 @@ from learner.el_types import GCI
 
 class HReasoner(Protocol):
     """What ``Hypothesis`` needs from a reasoner over H, such as ELK
-    (``utils.elk_reasoner.ELKReasoner``)."""
+    (``utils.reasoning.elk_reasoner.ELKReasoner``)."""
 
     def add(self, gci: GCI) -> None: ...
     def reset(self, axioms: Iterable[GCI]) -> None: ...

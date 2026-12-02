@@ -6,9 +6,9 @@ from learner.el_types import ELConcept, GCI, all_statements
 from learner.oracles.base import Oracle
 from typing import Optional
 
-from utils.java_utils import OntologyInfo, build_classpath
-from utils.elk_reasoner import ELKReasoner
-from utils.owl_parser import extract_ontology
+from utils.reasoning.java_utils import OntologyInfo, build_classpath
+from utils.reasoning.elk_reasoner import ELKReasoner
+from utils.el.owl_parser import extract_ontology
 
 logger = logging.getLogger(__name__)
 

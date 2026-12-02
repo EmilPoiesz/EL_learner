@@ -165,7 +165,7 @@ def role_names(gcis: Iterable[GCI]) -> set[str]:
 def all_statements(classes: Iterable[str], roles: Iterable[str], top: bool = False) -> Iterator[GCI]:
     """The four statement shapes over the given names (and ⊤ with ``top``), in a fixed order:
     A ⊑ B, A ⊓ B ⊑ C, B ⊑ ∃r.A and ∃r.A ⊑ B.  The paper's evaluation scores H on them
-    (``utils.evaluation``); the ELK teacher also draws counterexamples from them.
+    (``utils.experiment.evaluation``); the ELK teacher also draws counterexamples from them.
     """
     # ⊤ is the empty conjunction: ⊤ ⊓ B is B, and ∃r.⊤ is an ordinary existential.
     cs = [ELConcept({c}) for c in sorted(classes)] + ([ELConcept()] if top else [])

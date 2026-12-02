@@ -68,20 +68,24 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 │   │   └── llm_oracle.py            # LLMOracle — O-oracle backed by a local LLM (vLLM/HF); QuerySettings
 │   └── prompts/
 │       └── llm_prompts.py           # Natural-language MQ prompts, EQ counterexample prompts, and retry feedback
-├── utils/
-│   ├── java_utils.py                # Java and jar discovery, gateway lifecycle, load_ontology (OWL API read)
-│   ├── elk_reasoner.py              # ELKReasoner — ELK entailment over GCIs or a file, in an OWLGateway process
-│   ├── llm_backend.py               # Local LLM inference backends (vLLM / HuggingFace) and template/sampling helpers
-│   ├── owl_parser.py                # OWL/Turtle ontology parser and writer (rdflib-based)
-│   ├── el_syntax.py                 # EL as text: Manchester syntax written and parsed
-│   ├── config_schema.py             # JSON run configuration schema, validation, and CLI flag mapping
-│   ├── evaluation.py                # Ontology scoring (4-shape metric + secondary reference scoring)
-│   ├── reporting.py                 # Console reports, event streaming, and structured JSON payloads
-│   └── cache/
-│       ├── __init__.py
-│       ├── hashing.py               # stable_hash() — deterministic SHA-256 key generation
-│       ├── backend.py               # SQLiteCacheBackend — persistent SQLite storage
-│       └── cache.py                 # LLMCache — two-level cache (in-memory + SQLite)
+├── utils/                           # Around the learner, by role (utils/__init__.py)
+│   ├── el/
+│   │   ├── el_syntax.py             # EL as text: Manchester syntax written and parsed
+│   │   └── owl_parser.py            # OWL/Turtle ontology parser and writer (rdflib-based)
+│   ├── reasoning/
+│   │   ├── java_utils.py            # Java and jar discovery, gateway lifecycle, load_ontology (OWL API read)
+│   │   └── elk_reasoner.py          # ELKReasoner — ELK entailment over GCIs or a file, in an OWLGateway process
+│   ├── llm/
+│   │   ├── llm_backend.py           # Local LLM inference backends (vLLM / HuggingFace) and template/sampling helpers
+│   │   └── cache/
+│   │       ├── __init__.py
+│   │       ├── hashing.py           # stable_hash() — deterministic SHA-256 key generation
+│   │       ├── backend.py           # SQLiteCacheBackend — persistent SQLite storage
+│   │       └── cache.py             # LLMCache — two-level cache (in-memory + SQLite)
+│   └── experiment/
+│       ├── config_schema.py         # JSON run configuration schema, validation, and CLI flag mapping
+│       ├── evaluation.py            # Ontology scoring (4-shape metric + secondary reference scoring)
+│       └── reporting.py             # Console reports, event streaming, and structured JSON payloads
 ├── java/
 │   ├── OWLGateway.java              # Java gateway process exposing load_file, add_gci, entails, clear over py4j
 │   ├── OWLGateway.class             # Compiled gateway (generated, git-ignored)
@@ -266,8 +270,8 @@ for gci in sorted(H, key=str):
 The `LLMOracle` uses a local language model (via `vLLM` by default on GPU, or HuggingFace `transformers.pipeline` via `backend="hf"`) as a signature-only O-oracle. H-entailment is handled by `ELKReasoner` (Java/ELK).
 
 ```python
-from utils.java_utils import build_classpath
-from utils.elk_reasoner import ELKReasoner
+from utils.reasoning.java_utils import build_classpath
+from utils.reasoning.elk_reasoner import ELKReasoner
 from learner.oracles.llm_oracle import LLMOracle, QuerySettings
 from learner.el_algorithm import learn_el_terminology
 
@@ -292,7 +296,7 @@ with LLMOracle(
 `el_syntax.py` converts between `ELConcept`/`GCI` objects and Manchester syntax strings (and parses LLM counterexample lines):
 
 ```python
-from utils.el_syntax import concept_to_manchester, gci_to_manchester, parse_manchester_gci, parse_manchester_concept
+from utils.el.el_syntax import concept_to_manchester, gci_to_manchester, parse_manchester_gci, parse_manchester_concept
 ```
 
 | Function | Direction |
@@ -332,7 +336,7 @@ python run.py -v                                  # verbose logging
 python run.py --oracle signature --ontology ontologies/animals.owl --model <hf-path> --backend hf --device mps
 python run.py --oracle signature --ontology ontologies/animals.owl --model <hf-path> --max-new-tokens 4096
 
-# From a JSON run configuration (utils/config_schema.py)
+# From a JSON run configuration (utils/experiment/config_schema.py)
 python run.py --config run.json --ontology ontologies/animals.owl --seed 0 --model <hf-path>
 
 # Save the learned ontology (.ttl → Turtle, .owl/.xml → RDF/XML)
@@ -407,7 +411,7 @@ Concepts are encoded as strings when passed to the Java gateway:
 | `--repair-temperature T` | Sampling temperature for fresh uncached repair MQs (`0`: replay normal cache) |
 | `--no-precompute` | Skip Phase 1 (pair-wise atomic MQs) so H starts empty |
 
-**Run configurations.** Runs can be described in JSON (`utils/config_schema.py`, with `extends` inheritance) and passed via `--config FILE`; CLI flags override config values. Inspect a config with `python -m utils.config_schema FILE check` or `resolve`.
+**Run configurations.** Runs can be described in JSON (`utils/experiment/config_schema.py`, with `extends` inheritance) and passed via `--config FILE`; CLI flags override config values. Inspect a config with `python -m utils.experiment.config_schema FILE check` or `resolve`.
 
 ```bash
 python run.py --config run.json --ontology ontologies/animals.owl --seed 0 --model <hf-path>

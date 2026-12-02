@@ -23,7 +23,7 @@ or an invalid choice raises ``ConfigError`` naming the key.  ``experiment``,
 
 ``run.py --config FILE`` converts the config into CLI flags (``to_argv``) before
 any flags passed on the command line (which win).  Batch scripts can also query
-a file directly via ``python -m utils.config_schema FILE [get KEY | check | resolve]``.
+a file directly via ``python -m utils.experiment.config_schema FILE [get KEY | check | resolve]``.
 """
 
 from __future__ import annotations
@@ -358,7 +358,7 @@ def check_run(config: dict, ontology: str, seed: int, argv: list[str]) -> None:
 
 
 def main(argv: list[str]) -> int:
-    """``python -m utils.config_schema FILE [get KEY | check | resolve]``: for batch scripts."""
+    """``python -m utils.experiment.config_schema FILE [get KEY | check | resolve]``: for batch scripts."""
     if not argv:
         print(__doc__)
         return 2

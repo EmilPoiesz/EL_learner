@@ -1,5 +1,5 @@
 """
-Tests for utils/config_schema.py and ``run.py --config``.
+Tests for utils/experiment/config_schema.py and ``run.py --config``.
 
 1  the catalogue matches the CLI parser: every flag exists, with the same default and choices
 2  the catalogue's choices are the code's own lists (prompt styles, EQ settings)
@@ -27,8 +27,8 @@ import json
 import pytest
 
 import run
-from utils import config_schema
-from utils.config_schema import BY_KEY, OPTIONS, ConfigError
+from utils.experiment import config_schema
+from utils.experiment.config_schema import BY_KEY, OPTIONS, ConfigError
 
 STANDARD = {
     "experiment": "standard", "description": "the cex19 setup",
@@ -70,7 +70,7 @@ def test_1_catalogue_matches_parser():
 
 def test_2_choices_are_the_codes():
     from learner.prompts.llm_prompts import CHECK_DOMAINS
-    from utils.llm_backend import BACKENDS
+    from utils.llm.llm_backend import BACKENDS
     choices = lambda key: list(BY_KEY[key].choices)
     assert choices("oracle.backend") == list(BACKENDS)
     assert choices("oracle.eq.check.domain") == list(CHECK_DOMAINS)

@@ -284,7 +284,7 @@ class Oracle(ABC):
     def h_reasoner(self) -> HReasoner:
         """
         The reasoner over H that this oracle was set up with: ``add``, ``reset``,
-        and a call answering H ⊨ α (ELK, ``utils.elk_reasoner.ELKReasoner``;
+        and a call answering H ⊨ α (ELK, ``utils.reasoning.elk_reasoner.ELKReasoner``;
         the EL closure is not computable by structural inspection alone).
 
         The learner wraps it in a ``Hypothesis``, the only thing that changes it: a

@@ -66,7 +66,7 @@ jobs:
           python3 -c "
           import sys, subprocess
           sys.path.insert(0, '.')
-          from utils.java_utils import build_classpath
+          from utils.reasoning.java_utils import build_classpath
           cp = build_classpath('java')
           subprocess.run(['javac', '--release', '11', '-cp', cp, 'java/OWLGateway.java'], check=True)
           "

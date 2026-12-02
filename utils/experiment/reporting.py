@@ -16,7 +16,7 @@ from learner.el_types import GCI, minimise_hypothesis
 from learner.oracles.base import STEPS, Oracle
 
 if TYPE_CHECKING:
-    from utils.evaluation import OntologyScore
+    from utils.experiment.evaluation import OntologyScore
 
 # The order counterexample attempts are reported in (LLMOracle.eq_outcomes).
 OUTCOMES = (
@@ -312,7 +312,7 @@ def build_result_payload(
     ref_score: dict | None = None,
     ended: RoundEvent | None = None,
 ) -> dict:
-    from utils.el_syntax import gci_to_manchester
+    from utils.el.el_syntax import gci_to_manchester
 
     queries_record = {}
     for line in queries:

@@ -4,7 +4,7 @@ import subprocess
 from py4j.java_gateway import JavaGateway, GatewayParameters
 
 from learner.el_types import GCI
-from utils.java_utils import OntologyInfo, encode, find_java, load_ontology, start_gateway
+from utils.reasoning.java_utils import OntologyInfo, encode, find_java, load_ontology, start_gateway
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +19,7 @@ class ELKReasoner:
         whose ``Hypothesis`` keeps it in step with H and asks it.  The oracle may
         ask it too (the LLM oracle's MQs skip what H already implies);
       - the ELK teacher's O-reasoner over the target file (``ReasonerOracle``);
-      - the judge over O and the references when scoring (``run.py``, ``utils.evaluation``).
+      - the judge over O and the references when scoring (``run.py``, ``utils.experiment.evaluation``).
     """
 
     def __init__(self, classpath: str):

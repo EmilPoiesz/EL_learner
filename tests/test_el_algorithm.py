@@ -803,7 +803,7 @@ def test_74_learned_event_reports_only_what_was_added(monkeypatch):
     # decomposition found the new link Cat ⊑ Carnivore.  Only the link enters H, so the
     # "learned" event must say added: None and list the link (code review 2026-12-01, 28).
     import learner.el_algorithm as el
-    from utils.reporting import format_round_event
+    from utils.experiment.reporting import format_round_event
     real = el.compute_right_essential
     calls = []
 
@@ -841,7 +841,7 @@ def test_75_collect_followed_from_H_only_with_repair(repair):
 
 def test_76_custom_repairer_subclass_and_notes_reporting(capsys):
     from learner.repair import HypothesisRepairer, NoOpRepairer, build_repairer
-    from utils.reporting import print_repairs
+    from utils.experiment.reporting import print_repairs
 
     assert isinstance(build_repairer(False), NoOpRepairer)
     assert isinstance(build_repairer(True), HypothesisRepairer)

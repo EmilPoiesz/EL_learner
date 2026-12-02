@@ -2,10 +2,10 @@
 """
 run.py — CLI entry point and session driver for the EL ontology learner.
 
-Parses CLI flags (and optional JSON configs from ``utils/config_schema.py``),
+Parses CLI flags (and optional JSON configs from ``utils/experiment/config_schema.py``),
 wires up the selected oracle (``ReasonerOracle`` or ``LLMOracle``), runs
 ``learn_el_terminology``, evaluates the learned hypothesis via
-``utils/evaluation.py``, and emits reports via ``utils/reporting.py``.
+``utils/experiment/evaluation.py``, and emits reports via ``utils/experiment/reporting.py``.
 
 Usage
 -----
@@ -18,7 +18,7 @@ Usage
   python run.py --oracle signature --ontology ontologies/animals.owl --model <hf-model>
   python run.py --oracle signature --ontology ontologies/animals.owl --model <hf-model> --backend hf --device mps
 
-  # From a JSON run configuration (utils/config_schema.py)
+  # From a JSON run configuration (utils/experiment/config_schema.py)
   python run.py --config run.json --ontology ontologies/animals.owl --seed 0 --model <hf-model>
 """
 
@@ -35,7 +35,7 @@ from learner.el_algorithm import learn_el_terminology
 from learner.el_types import GCI, role_names
 from learner.oracles.base import Oracle
 from learner.repair import RepairSpec
-from utils.reporting import (
+from utils.experiment.reporting import (
     build_error_payload,
     build_result_payload,
     make_events_writer,
@@ -48,7 +48,7 @@ from utils.reporting import (
 
 if TYPE_CHECKING:
     from learner.oracles.llm_oracle import QuerySettings
-    from utils.java_utils import OntologyInfo
+    from utils.reasoning.java_utils import OntologyInfo
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -136,7 +136,7 @@ def run_and_report(
     print_repairs(oracle)
 
     # The original ExactLearner-LLM's score: H vs O on every statement of four shapes.
-    from utils.evaluation import score_against_reference, score_ontology
+    from utils.experiment.evaluation import score_against_reference, score_ontology
 
     if info is not None:
         score = score_ontology(O_MQ, H_MQ, info.classes, info.roles, info.top)
@@ -179,7 +179,7 @@ def run_and_report(
     )
 
     if output:
-        from utils.owl_parser import save_ontology
+        from utils.el.owl_parser import save_ontology
 
         save_ontology(H, output)
         print(f"\n  Saved learned ontology to: {output}")
@@ -273,9 +273,9 @@ def run_llm(
     """Run the EL learner backed by a local language model (``LLMOracle``) over an ontology
     file's signature, scored against the file."""
     from learner.oracles.llm_oracle import LLMOracle
-    from utils.elk_reasoner import ELKReasoner
-    from utils.java_utils import build_classpath
-    from utils.owl_parser import extract_ontology
+    from utils.reasoning.elk_reasoner import ELKReasoner
+    from utils.reasoning.java_utils import build_classpath
+    from utils.el.owl_parser import extract_ontology
 
     ontology_path = _resolve_path(args.ontology)
     java_dir = os.path.join(PROJECT_ROOT, "java")
@@ -384,7 +384,7 @@ def _count(text: str) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """CLI argument parser (utils/config_schema.py's catalogue mirrors its LLM options)."""
+    """CLI argument parser (utils/experiment/config_schema.py's catalogue mirrors its LLM options)."""
     parser = argparse.ArgumentParser(
         description="EL ontology learner.  Choose an oracle backend with --oracle.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
@@ -521,7 +521,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--config", default=None, metavar="FILE",
-        help="A run configuration (JSON, utils/config_schema.py): its settings become the "
+        help="A run configuration (JSON, utils/experiment/config_schema.py): its settings become the "
              "flags above, and flags given here override them.  With several ontologies or "
              "seeds in the file, pick one with --ontology / --seed.",
     )
@@ -562,7 +562,7 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -
 
 def _parse_with_config(parser: argparse.ArgumentParser, path: str, argv: list[str]) -> argparse.Namespace:
     """The command line after --config's settings (the flags given win)."""
-    from utils import config_schema
+    from utils.experiment import config_schema
 
     try:
         config = config_schema.load(path)
@@ -583,7 +583,7 @@ def main(argv: list[str] | None = None) -> int:
 
     config_resolved = None
     if args.config:
-        from utils import config_schema
+        from utils.experiment import config_schema
 
         config_resolved = config_schema.load(args.config)
 
