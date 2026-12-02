@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from typing import Sequence
 
-from learner.el_types import ELConcept, GCI
+from learner.el_types import ELConcept, GCI, rhs_conjuncts
 from utils.el.el_syntax import CounterexampleParseError, ParseFailure, hypothesis_to_manchester
 
 
@@ -43,15 +43,10 @@ MQ_SYSTEM_PROMPT = "Answer with only True or False."
 CHECK_DOMAINS = ("off", "names")
 
 
-def _conjuncts(concept: ELConcept) -> list[ELConcept]:
-    return ([ELConcept({a}) for a in concept.atoms]
-            + [ELConcept(set(), {e}) for e in concept.existentials])
-
-
 def _concept_order(concept: ELConcept) -> tuple:
     """Deterministic ordering of EL conjuncts (named classes, intersections, existentials;
     ``owl:Thing`` sorts after domain names)."""
-    parts = _conjuncts(concept)
+    parts = rhs_conjuncts(concept)
     if not parts:
         return (1, 1, "")
     if len(parts) > 1:
@@ -64,7 +59,7 @@ def _concept_order(concept: ELConcept) -> tuple:
 
 def _manchester_for_nl(concept: ELConcept, nested: bool = False) -> str:
     """Render *concept* in the Manchester shape expected by :func:`_rewrite_natural_language`."""
-    parts = _conjuncts(concept)
+    parts = rhs_conjuncts(concept)
     if not parts:
         return "Thing"
     if len(parts) > 1:
