@@ -26,10 +26,10 @@ from learner.el_types import (
     InTree,
     TreePath,
     conjoin,
+    desaturate,
     existential_key,
     in_tree_below,
     remove_subtree,
-    replace_successor,
     subsumed_without_axioms,
 )
 from learner.oracles.base import Step, in_step
@@ -571,46 +571,8 @@ def unsaturate_left(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], bool]) -
     Mirrors Java ExactLearner.unsaturateLeft(): iterates over every node in the
     LHS concept tree and, for each atomic concept name in the node's label,
     attempts to remove it.  The removal is kept when O still entails the GCI
-    (checked via MQ); otherwise the atom is restored.
+    (checked via MQ); otherwise the atom is restored (``learner.el_types.desaturate``).
 
     This is applied after decompose_left to minimise the left-hand side.
     """
-    return _unsaturate_node(lhs, rhs, MQ, in_tree=lambda x: x)
-
-
-def _unsaturate_node(
-    node: ELConcept,
-    rhs: ELConcept,
-    MQ: Callable[[GCI], bool],
-    in_tree: InTree,
-) -> ELConcept:
-    """
-    Recursively try to remove atoms from `node` and all descendant nodes.
-
-    ``in_tree(new_node)`` is the whole LHS with ``node`` replaced
-    (``learner.el_types.in_tree_below``), so O-entailment is always checked against the
-    complete GCI.  Changes are committed immediately; each successor's ``in_tree`` is
-    made from the node as it is then, so later siblings see earlier removals.
-    """
-    # --- Try dropping atoms at this level ---
-    current_node = node
-    for atom in sorted(node.atoms):
-        candidate = ELConcept(
-            atoms=frozenset(current_node.atoms - {atom}),
-            existentials=current_node.existentials,
-        )
-        if MQ(GCI(in_tree(candidate), rhs)):
-            current_node = candidate
-
-    # --- Recurse into existential fillers ---
-    new_exs: list[tuple[str, ELConcept]] = []
-    for role, sub in sorted(current_node.existentials, key=existential_key):
-        # Made from current_node as it is now, with all earlier siblings' changes.
-        below = in_tree_below(in_tree, current_node, role, sub)
-        new_sub = _unsaturate_node(sub, rhs, MQ, below)
-        new_exs.append((role, new_sub))
-
-        # Update current_node so the next sibling's in_tree is current.
-        current_node = replace_successor(current_node, role, sub, new_sub)
-
-    return ELConcept(current_node.atoms, frozenset(new_exs))
+    return desaturate(lhs, lambda c: MQ(GCI(c, rhs)))

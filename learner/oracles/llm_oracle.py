@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional, TypeVar
 
 from learner.el_types import (
-    ELConcept, GCI, InTree, conjoin, existential_key, in_tree_below, rhs_conjuncts,
+    ELConcept, GCI, conjoin, desaturate, rhs_conjuncts,
     subsumed_without_axioms,
 )
 from learner.oracles.base import HRepaired, Oracle, OracleError, current_step
@@ -41,27 +41,6 @@ _subsumed = subsumed_without_axioms
 def _trivial(gci: GCI) -> bool:
     """Whether *gci* holds tautologically regardless of H."""
     return _subsumed(gci.lhs, gci.rhs)
-
-
-def desaturate(
-    concept: ELConcept,
-    holds: Callable[[ELConcept], bool],
-    _in_tree: InTree = lambda c: c,
-) -> ELConcept:
-    """Drop redundant concept names from *concept* (in sorted order, root first)
-    whenever ``holds(_in_tree(without_name))`` remains true (H-equivalence simplification);
-    ``_in_tree`` is for the recursion (``learner.el_types.in_tree_below``)."""
-    atoms, existentials = set(concept.atoms), set(concept.existentials)
-    node = lambda: ELConcept(atoms, existentials)
-    for name in sorted(concept.atoms):
-        atoms.discard(name)
-        if not holds(_in_tree(node())):
-            atoms.add(name)
-    for role, filler in sorted(concept.existentials, key=existential_key):
-        below = in_tree_below(_in_tree, node(), role, filler)
-        simplified = desaturate(filler, holds, below)
-        existentials = (existentials - {(role, filler)}) | {(role, simplified)}
-    return node()
 
 
 def query_kind(label: str) -> str:

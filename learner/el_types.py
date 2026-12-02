@@ -135,6 +135,29 @@ def in_tree_below(in_tree: InTree, d: ELConcept, role: str, successor: ELConcept
     return lambda new: in_tree(replace_successor(d, role, successor, new))
 
 
+def desaturate(concept: ELConcept, holds: Callable[[ELConcept], bool],
+               _in_tree: InTree = lambda c: c) -> ELConcept:
+    """
+    Concept desaturation: try dropping each concept name from each node of *concept*'s
+    tree, root first (names and r-successors in sorted order), and keep it dropped when
+    ``holds`` still accepts the whole concept without it.  Later checks see the earlier
+    drops, and the result is the concept the last accepted check was about.
+
+    Left desaturation (Lemma 6) asks O, ``holds(C) = MQ(C ⊑ rhs)``
+    (``learner.essentials.unsaturate_left``); the LLM oracle asks H, to simplify a
+    proposal to an equivalent one.  ``_in_tree`` is for the recursion (``in_tree_below``).
+    """
+    current = concept
+    for name in sorted(concept.atoms):
+        candidate = ELConcept(current.atoms - {name}, current.existentials)
+        if holds(_in_tree(candidate)):
+            current = candidate
+    for role, successor in sorted(concept.existentials, key=existential_key):
+        simplified = desaturate(successor, holds, in_tree_below(_in_tree, current, role, successor))
+        current = replace_successor(current, role, successor, simplified)
+    return current
+
+
 def subsumed_without_axioms(c: ELConcept, d: ELConcept) -> bool:
     """c ⊑ d with no axioms at all (structural subsumption): every atom of d is in c,
     and every ∃r.F of d has an ∃r.F' in c with F' ⊑ F.  Then c ⊑ d holds in every

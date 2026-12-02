@@ -39,6 +39,7 @@ Test catalogue
 19  unsaturate_left        — one redundant atom removed from LHS
 20  unsaturate_left        — nested atom in existential filler removed
 21  unsaturate_left        — real MQ: B dropped from A⊓B (A⊑B in O collapses LHS)
+81  unsaturate_left        — two r-successors become one: the result is what the last MQ accepted
 22  compute_right_essential — ∃r.C: saturation adds B to root, decomposition fires → GCI 3
 23  compute_right_essential — sibling merge fires; two ∃r. → ∃r.(C⊓D)
 24  compute_right_essential — decompose_rhs case (a) inside right-essential
@@ -368,6 +369,27 @@ def test_21_unsaturate_left_real_mq_b_dropped(mq):
     result = unsaturate_left(AB, E, mq)
     assert result.atoms == frozenset({"A"})
     assert not result.existentials
+
+
+def test_81_unsaturate_left_returns_what_the_last_mq_accepted():
+    # LHS = ∃r.(A⊓B) ⊓ ∃r.B.  Dropping A from the first r-successor makes it ∃r.B, the
+    # same as its sibling, so the two become one; dropping B from that one is then
+    # accepted.  An inconsistent teacher can answer this way (yes to ∃r.⊤ ⊑ E, no to the
+    # more specific ∃r.⊤ ⊓ ∃r.B ⊑ E).  The result is ∃r.⊤, the concept the last
+    # accepted MQ was about (before finding 9B: ∃r.B ⊓ ∃r.⊤, which is ∃r.B).
+    top = ELConcept()
+    r = lambda filler: ELConcept(existentials=frozenset({("r", filler)}))
+    lhs = ELConcept(existentials=frozenset({("r", AB), ("r", B)}))
+    accepted = {r(B), r(top)}
+    asked = []
+
+    def mock_mq(gci: GCI) -> bool:
+        asked.append(gci.lhs)
+        return gci.rhs == E and gci.lhs in accepted
+
+    assert unsaturate_left(lhs, E, mock_mq) == r(top)
+    both = ELConcept(existentials=frozenset({("r", top), ("r", B)}))
+    assert asked == [r(B), both, r(top)]
 
 
 # ===========================================================================

@@ -55,7 +55,7 @@ from utils.llm.cache.cache import LLMCache
 from utils.llm.llm_backend import (
     HFBackend, OLLAMA_SAMPLING, model_defaults_off, sampling_params, template_keeps_system,
 )
-from learner.el_types import ELConcept, GCI
+from learner.el_types import ELConcept, GCI, desaturate
 from learner.oracles.base import OracleError, Step, step
 from learner.repair import RepairResult
 from learner.prompts import llm_prompts as prompts
@@ -63,7 +63,7 @@ from utils.el.el_syntax import (
     CounterexampleParseError, ParseFailure, parse_counterexample, parse_manchester_gci,
 )
 from learner.oracles.llm_oracle import (
-    EQ_MIN_NEW_TOKENS, EQSettings, LLMOracle, MQSettings, QuerySettings, desaturate, query_kind,
+    EQ_MIN_NEW_TOKENS, EQSettings, LLMOracle, MQSettings, QuerySettings, query_kind,
 )
 from learner.prompts.llm_prompts import MQ_SYSTEM_PROMPT
 
