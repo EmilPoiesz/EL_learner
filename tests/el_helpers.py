@@ -6,6 +6,8 @@ fake teachers, shared by the tests.
 from __future__ import annotations
 
 from learner.el_types import ELConcept, GCI, subsumed_without_axioms
+from learner.hypothesis import Hypothesis
+from learner.repair import HypothesisRepairer
 
 # ---------------------------------------------------------------------------
 # Shared concept constants   Σ = {A,B,C,D,E,F,G},  roles r, s
@@ -128,3 +130,14 @@ CARNIVORE_RULE = GCI(CARNIVORE, some("eats", MEAT))                 # Carnivore 
 CAT_O = {CAT_LINK, CARNIVORE_RULE}
 CAT_CE = GCI(CAT, some("eats", MEAT))                               # Cat ⊑ ∃eats.Meat
 CAT_SIG = {"Carnivore", "Cat", "Meat"}
+
+
+def bound_repairer(oracle, H, queue=None, repairer=None):
+    """*repairer* (default a new ``HypothesisRepairer``) bound to *oracle* and the axioms
+    *H* (changed in place), as a learning run binds it; *queue*: the list that confirmed
+    proposals go to."""
+    r = repairer if repairer is not None else HypothesisRepairer()
+    r.attach(oracle, Hypothesis(H, oracle.h_reasoner))
+    if queue is not None:
+        r.queue = queue
+    return r

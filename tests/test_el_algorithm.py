@@ -64,11 +64,7 @@ from learner.el_types import (
 )
 from learner.oracles.base import HRepaired, Oracle, OracleError
 from learner import repair as repair_mod
-from learner.repair import (
-    RepairExit,
-    check_refuted,
-    repair_followed,
-)
+from learner.repair import RepairExit
 
 from el_helpers import (
     A,
@@ -83,6 +79,7 @@ from el_helpers import (
     R_C,
     StructuralReasoner,
     TARGET_O,
+    bound_repairer,
     entails,
     some,
 )
@@ -492,7 +489,7 @@ def test_56_repair_refutes_the_denied_part_and_weakens_H():
     H = {GCI(_BIRD, ELConcept(frozenset({"Animal", "Backbone"})))}
     oracle.followed_from_H = [GCI(_BIRD, _ANIMAL)]
     queue = []
-    assert repair_followed(oracle, H, 1, queue)
+    assert bound_repairer(oracle, H, queue).repair_followed(1)
     assert oracle.refuted == [GCI(_BIRD, _BACKBONE)]
     assert H == {GCI(_BIRD, _ANIMAL)}
     # The wrong belief still holds for the teacher's MQs, but the refutation comes first.
@@ -508,7 +505,7 @@ def test_57_repair_refutes_a_filler_part_by_part():
     H = {GCI(_BIRD, lays(ELConcept(frozenset({"Animal", "Egg"}))))}
     oracle.followed_from_H = [GCI(_BIRD, lays(_EGG))]
     queue = []
-    repair_followed(oracle, H, 1, queue)
+    bound_repairer(oracle, H, queue).repair_followed(1)
     # Only the part denied on its own is refuted: it blocks every filler holding Animal.
     assert oracle.refuted == [GCI(_BIRD, lays(_ANIMAL))]
     assert H == set()
@@ -535,7 +532,7 @@ def test_59_repair_skips_a_proposal_true_of_anything():
     H = {GCI(_BIRD, _ANIMAL)}
     oracle.followed_from_H = [GCI(_BIRD, ELConcept())]   # Bird ⊑ ⊤
     asked = oracle.mq_count
-    assert not repair_followed(oracle, H, 1, [])
+    assert not bound_repairer(oracle, H, []).repair_followed(1)
     assert oracle.mq_count == asked and H == {GCI(_BIRD, _ANIMAL)}
     assert oracle.repair_log[0]["outcome"] == "follows from the empty H, skipped"
 
@@ -573,12 +570,12 @@ def test_61_round_cap_reported(monkeypatch):
     oracle.refuted = [GCI(A, C_)]
     H = {GCI(A, B_), GCI(B_, C_)}
     monkeypatch.setattr(repair_mod, "ENFORCE_ROUNDS", 0)
-    check_refuted(oracle, H, 1)
+    bound_repairer(oracle, H).check_refuted(1)
     event = oracle.repair_log[-1]
     assert event["outcome"] == "H still entails a refuted statement"
     assert event["still_entailed"] == [str(GCI(A, C_))]
     monkeypatch.setattr(repair_mod, "ENFORCE_ROUNDS", 20)    # with rounds: B ⊑ C is denied and dropped
-    check_refuted(oracle, H, 2)
+    bound_repairer(oracle, H).check_refuted(2)
     assert oracle.repair_log[-1]["outcome"] == "repaired" and not entails(H, GCI(A, C_))
 
 
@@ -743,13 +740,13 @@ def test_69_repair_exits():
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
     oracle.followed_from_H = [alpha]
     queue = []
-    assert repair_followed(oracle, H, 1, queue)
+    assert bound_repairer(oracle, H, queue).repair_followed(1)
     assert queue == [] and oracle.repair_log[-1]["exit"] == RepairExit.DENIED
     # Every part confirmed: nothing refuted, H unchanged.
     oracle = _BeliefOracle({alpha}, set(), {"Animal", "Bird", "Egg"})
     H = {alpha}
     oracle.followed_from_H = [alpha]
-    assert not repair_followed(oracle, H, 1, [])
+    assert not bound_repairer(oracle, H, []).repair_followed(1)
     assert oracle.repair_log[-1]["exit"] == RepairExit.UNCHANGED
 
 
@@ -764,7 +761,7 @@ def test_72_repair_keeps_later_proposals_after_h_weakened():
     a1, a2 = GCI(_BIRD, _lays("Egg")), GCI(_BIRD, _lays("Shell"))
     o.followed_from_H = [a1, a2]
     queue = []
-    assert repair_followed(o, H, 1, queue)
+    assert bound_repairer(o, H, queue).repair_followed(1)
     assert queue == [a1, a2]
     assert [e["proposal"] for e in o.repair_log] == [str(a1), str(a2)]
     assert o.repair_log[1]["queued"] is True and o.repair_log[1]["exit"] == RepairExit.CONFIRMED
