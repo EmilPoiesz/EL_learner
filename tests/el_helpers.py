@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from learner.el_types import ELConcept, GCI, subsumed_without_axioms
 from learner.hypothesis import Hypothesis
+from learner.oracles.base import Oracle
 from learner.repair import HypothesisRepairer
 
 # ---------------------------------------------------------------------------
@@ -76,6 +77,21 @@ def entails(tbox, gci: GCI) -> bool:
         raise AssertionError("no fixpoint")
 
     return subsumed_without_axioms(grow(gci.lhs), gci.rhs)
+
+
+class FakeOracle(Oracle):
+    """A base for hand-coded test teachers that answer ``MQ`` and ``EQ`` themselves
+    (overriding them): it fills in the members every ``Oracle`` must have, so the
+    learner can treat it as any teacher (e.g. call ``start_run``).  Subclasses set
+    ``signature`` and ``h_reasoner``."""
+    signature: set[str] = set()
+    h_reasoner = None
+
+    def _MQ(self, gci: GCI) -> bool:
+        raise NotImplementedError("a FakeOracle answers MQ itself")
+
+    def _EQ(self, hypothesis: set[GCI]):
+        raise NotImplementedError("a FakeOracle answers EQ itself")
 
 
 class MembershipReasoner:

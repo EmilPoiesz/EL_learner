@@ -146,11 +146,7 @@ def learn_el_terminology(
     ``HypothesisRepairer``) or a custom ``HypothesisRepairer`` instance: hypothesis
     repair during EQs (see ``learner.repair``).
     """
-    # Start from scratch (Oracle.start_run).  Duck-typed oracles without it (tests) have
-    # no state to forget.
-    start_run = getattr(oracle, "start_run", None)
-    if start_run is not None:
-        start_run()
+    oracle.start_run()                       # start from scratch (Oracle.start_run)
     H: set[GCI] = set()
     run = _LearningRun(
         oracle,

@@ -68,6 +68,7 @@ from learner.repair import HypothesisRepairer, RepairExit
 from el_helpers import (
     A,
     B,
+    FakeOracle,
     CAT,
     CAT_CE,
     CAT_LINK,
@@ -127,10 +128,8 @@ def test_38_phase1_adds_to_the_h_reasoner():
     # Regression: Phase 1 once added its atomic subsumptions to H without telling the
     # H-reasoner, which then did not know them.
 
-    class MockOracle:
+    class MockOracle(FakeOracle):
         signature = {"A", "B"}
-        mq_count = 0
-        eq_count = 0
 
         def MQ(self, gci):
             self.mq_count += 1
@@ -152,10 +151,8 @@ def test_38_phase1_adds_to_the_h_reasoner():
 def test_39_progress_guard_stops_on_h_entailed_counterexample(caplog):
     # An oracle that keeps returning a counterexample H already entails (as an
     # LLM can) must stop learning at once, not loop until max_iterations.
-    class MockOracle:
+    class MockOracle(FakeOracle):
         signature = {"A", "B"}
-        mq_count = 0
-        eq_count = 0
 
         def MQ(self, gci):
             self.mq_count += 1
@@ -189,10 +186,8 @@ def test_40_progress_guard_skips_unproductive_essential(monkeypatch, caplog, rep
     C = ELConcept(frozenset({"C"}))
     ces = [GCI(A, C), GCI(B, C), GCI(C, A)]
 
-    class MockOracle:
+    class MockOracle(FakeOracle):
         signature = {"A", "B", "C"}
-        mq_count = 0
-        eq_count = 0
 
         def MQ(self, gci):
             self.mq_count += 1
@@ -228,10 +223,8 @@ def test_42_unnormalisable_counterexample_skipped(caplog, repeat, expected_eqs):
     # fresh counterexamples (PAC sampling) keep it going.
     other_ce = GCI(ELConcept(frozenset({"A", "C"})), R_C)
 
-    class MockOracle:
+    class MockOracle(FakeOracle):
         signature = {"A", "B", "C"}
-        mq_count = 0
-        eq_count = 0
 
         def MQ(self, gci):
             self.mq_count += 1
@@ -263,10 +256,8 @@ def test_43_oracle_error_returns_h_so_far(caplog, where):
     # run with a warning; the H learned before it is kept, not lost to a crash.
     C = ELConcept(frozenset({"C"}))
 
-    class MockOracle:
+    class MockOracle(FakeOracle):
         signature = {"A", "B", "C"}
-        mq_count = 0
-        eq_count = 0
 
         def MQ(self, gci):
             self.mq_count += 1
@@ -290,12 +281,11 @@ def test_43_oracle_error_returns_h_so_far(caplog, where):
 
 @pytest.mark.parametrize("precomputation, expected_mqs", [(True, 6), (False, 0)])
 def test_46_precomputation_off_skips_phase1(precomputation, expected_mqs):
-    class MockOracle:
+    class MockOracle(FakeOracle):
         signature = {"A", "B", "C"}
 
         def __init__(self):
-            self.mq_count = 0
-            self.eq_count = 0
+            super().__init__()
             self.hypotheses = []
 
         def MQ(self, gci):
@@ -319,12 +309,8 @@ def test_46_precomputation_off_skips_phase1(precomputation, expected_mqs):
     (1, 3, {GCI(A, B)}),      # EQ 1 fails, EQ 2 gives A ⊑ B, EQ 3 says H ≡ O
 ])
 def test_47_failed_eqs_tolerated(caplog, max_failed_eqs, expected_eqs, expected_h):
-    class MockOracle:
+    class MockOracle(FakeOracle):
         signature = {"A", "B"}
-
-        def __init__(self):
-            self.mq_count = 0
-            self.eq_count = 0
 
         def MQ(self, gci):
             return gci == GCI(A, B)
@@ -365,11 +351,12 @@ _FAMILY_O = {_PARENT_RULE, _GRANDPARENT_RULE}
 _FAMILY_CE = GCI(some("hasChild", some("hasChild", _HUMAN)), _GRANDPARENT)
 
 
-class _FamilyOracle:
+class _FamilyOracle(FakeOracle):
     """Teacher for O (default _FAMILY_O).  EQ: the counterexample (default _FAMILY_CE)
     while H misses it, then whichever axiom of O H still misses, then None."""
 
     def __init__(self, O=None, ce=None, signature=None):
+        super().__init__()
         self.O = _FAMILY_O if O is None else O
         self.ce = _FAMILY_CE if ce is None else ce
         self.signature = signature or {"Grandparent", "Human", "Parent"}
