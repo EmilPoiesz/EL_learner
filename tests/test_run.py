@@ -147,6 +147,7 @@ def test_5_result_json_and_events_jsonl(tmp_path):
     assert result["learned_H"]["extra"] == []
     assert result["score_O"]["f1"] == 1.0
     assert result["eq_calls"] == 2
+    assert result["ended"] == {"event": "complete", "reason": None, "eq": 1}
 
     events = [json.loads(ln) for ln in ev_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert [e["event"] for e in events] == ["learned", "complete"]

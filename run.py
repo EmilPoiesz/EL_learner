@@ -175,6 +175,7 @@ def run_and_report(
         score_reference=score_reference,
         score_firm=score_firm,
         skipped_axioms=skipped_axioms,
+        ended=result.ended,
     )
 
     if output:
@@ -200,6 +201,7 @@ def run_and_report(
             project_root=PROJECT_ROOT,
             run_meta=run_meta,
             ref_score=ref_score,
+            ended=result.ended,
         )
         write_json_atomic(result_json, payload)
 

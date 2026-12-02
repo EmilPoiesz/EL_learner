@@ -123,6 +123,11 @@ def make_events_writer(path: str, start: float) -> Callable[[RoundEvent | dict],
     return write
 
 
+def ended_record(ended: RoundEvent) -> dict:
+    """How a run ended, for result.json: its final event's kind, reason and EQ number."""
+    return {"event": str(ended.event), "reason": ended.reason, "eq": ended.eq}
+
+
 def format_outcomes(outcomes) -> str:
     """One line: what the counterexample attempts came to.  true / false: whether O
     entails the proposal (ELK); the learner never sees these labels."""
@@ -216,6 +221,7 @@ def print_result_report(
     score_reference: str | None = None,
     score_firm: str | None = None,
     skipped_axioms: list[str] | None = None,
+    ended: RoundEvent | None = None,
 ) -> None:
     section("Result")
     print(f"\n  |H| = {len(H)}  (target |O| = {len(target_O)})")
@@ -255,6 +261,8 @@ def print_result_report(
         f"\n  MQ calls: {mq_calls}  |  EQ calls: {eq_calls}"
         + (f"  |  cut off while reasoning: {truncated}" if truncated else "")
     )
+    if ended is not None:
+        print(f"  Ended: {ended.event}" + (f" ({ended.reason})" if ended.reason else ""))
     outcomes = getattr(oracle, "eq_outcomes", None)
     if outcomes:
         print("  " + format_outcomes(outcomes))
@@ -302,6 +310,7 @@ def build_result_payload(
     project_root: str,
     run_meta: dict | None = None,
     ref_score: dict | None = None,
+    ended: RoundEvent | None = None,
 ) -> dict:
     from utils.el_syntax import gci_to_manchester
 
@@ -327,6 +336,7 @@ def build_result_payload(
         "mq_calls": mq_calls,
         "eq_calls": eq_calls,
         "truncated": truncated,
+        **({"ended": ended_record(ended)} if ended is not None else {}),
         "learned_H": {
             "size": len(sorted_H),
             "target_size": len(target_O),
