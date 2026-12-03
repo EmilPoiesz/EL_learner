@@ -1,12 +1,11 @@
 """
-Operational loop control and round-event handling around Algorithm 1
-(everything outside Duarte et al.'s paper): EQ budgets, failed-EQ tolerance,
-counterexample reuse, unproductive-CE progress guards, hypothesis-repair hooks,
-and ``RoundEvent`` emission.
+Operational controller for the learning loop around Algorithm 1 (everything outside
+Duarte et al.'s paper): EQ budgets, failed-EQ tolerance, counterexample reuse,
+unproductive-CE progress guards, hypothesis-repair hooks, and ``RoundEvent`` emission.
 
 ``learner/el_algorithm.py`` drives the refinement loop through four methods on
-``LoopControl``: ``next_counterexample``, ``reuse``, ``record_unnormalisable``,
-and ``commit_round``.
+``LearningLoopController``: ``next_counterexample``, ``reuse``,
+``record_unnormalisable``, and ``commit_round``.
 """
 
 from __future__ import annotations
@@ -14,19 +13,22 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Callable, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Callable, Optional, Sequence, Tuple
 
 from learner.el_types import GCI
 from learner.hypothesis import Hypothesis
 from learner.oracles.base import EQAnswerKind, Oracle, OracleError, Step, step
-from learner.repair import RepairEvent, RepairResult, RepairSpec, Repairer, build_repairer
+from learner.repair import RepairEvent, RepairResult, Repairer, build_repairer
+
+if TYPE_CHECKING:
+    from learner.el_algorithm import LearnerSettings
 
 logger = logging.getLogger(__name__)
 
 CHECK_REASON = "the round-start check: H entailed a refuted statement"
 
 
-class LoopControl:
+class LearningLoopController:
     """Operational bookkeeping around Algorithm 1: EQ budget, failed-EQ tolerance,
     counterexample reuse, unproductive-CE progress guards, ``RoundEvent`` emission, and
     the repair step's events.  The repairs themselves are ``self.repairer``'s
@@ -157,6 +159,18 @@ class LoopControl:
         self._emit(EventKind.LEARNED, cex=counterexample, added=alpha if alpha_added else None, links=new_links)
         return True
 
+    def stop_on_error(self, exc: OracleError) -> None:
+        """Stop learning after an unhandled ``OracleError``, emitting the terminal ``STOPPED`` event."""
+        self._stop(
+            EventKind.STOPPED,
+            str(exc),
+            logging.WARNING,
+            "Stopping: the oracle could not give a usable answer (%s). "
+            "Returning the %d GCI(s) learned so far; H may not be equivalent to O.",
+            exc,
+            len(self.H),
+        )
+
     # --- The repair step's calls (learner.repair), each keeping its event --------------
 
     def _start_round(self) -> None:
@@ -270,18 +284,6 @@ class LoopControl:
         logger.warning(*skip_msg)
         self.unproductive = seen
 
-    def stop_on_error(self, exc: OracleError) -> None:
-        """Stop learning after an unhandled ``OracleError``, emitting the terminal ``STOPPED`` event."""
-        self._stop(
-            EventKind.STOPPED,
-            str(exc),
-            logging.WARNING,
-            "Stopping: the oracle could not give a usable answer (%s). "
-            "Returning the %d GCI(s) learned so far; H may not be equivalent to O.",
-            exc,
-            len(self.H),
-        )
-
     def _stop(self, event: EventKind, reason: Optional[str], level: int, msg: str, *args) -> None:
         logger.log(level, msg, *args, stacklevel=2)
         self.ended = self._emit(event, reason=reason)
@@ -312,7 +314,7 @@ class LoopControl:
 
 
 # ---------------------------------------------------------------------------
-# Configuration, events, and result types
+# Round-event types
 # ---------------------------------------------------------------------------
 
 class EventKind(StrEnum):
@@ -341,33 +343,3 @@ class RoundEvent:
     added: Optional[GCI] = None
     links: Tuple[GCI, ...] = ()
     reason: Optional[str] = None
-
-
-@dataclass(frozen=True)
-class LearningResult:
-    """What ``learn_el_terminology`` returns: the learned terminology, how the run ended,
-    and what the repair step did (in a run with repair)."""
-
-    H: set[GCI]          # the learned terminology, minimised (Line 12)
-    ended: RoundEvent    # the run's final event: how learning ended (event, reason), counts then
-    repairs: tuple[RepairEvent, ...] = ()   # one event per repair step, in order (learner.repair)
-
-
-@dataclass(frozen=True)
-class LearnerSettings:
-    """Run configuration for ``learn_el_terminology`` (mirrors ``learner.*`` in config_schema)."""
-
-    max_eqs: int = 50
-    phase1: bool = True
-    max_failed_eqs: int = 0
-    reuse_counterexamples: bool = False   # Lines 4–10 again while H misses the counterexample (not in the paper)
-    saturation: str = "paper"
-    repair: RepairSpec = False
-
-    def __post_init__(self) -> None:
-        if self.max_eqs < 0:
-            raise ValueError(f"max_eqs must be at least 0, not {self.max_eqs}")
-        if self.max_failed_eqs < 0:
-            raise ValueError(f"max_failed_eqs must be at least 0, not {self.max_failed_eqs}")
-        if self.saturation not in ("paper", "hierarchy"):
-            raise ValueError(f"saturation must be 'paper' or 'hierarchy', not {self.saturation!r}")

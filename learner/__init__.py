@@ -8,11 +8,11 @@ Reading order
                          structural algebra (conjunction, structural subsumption)
 2. ``oracles/base``      the teacher's interface (``Oracle``: MQ, EQ, and what the
                          repair step uses)
-3. ``el_algorithm``      Algorithm 1: ``learn_el_terminology``
-                         (Phase 1, then the main refinement loop)
-4. ``loop_control``      ``LoopControl`` (EQ budget, failed-EQ tolerance, progress
-                         guards, repair hooks, ``RoundEvent`` emission), plus
-                         ``LearnerSettings`` and ``LearningResult``
+3. ``el_algorithm``      Algorithm 1: ``learn_el_terminology``, ``LearnerSettings``,
+                         and ``LearningResult``
+4. ``learning_loop_controller``
+                         ``LearningLoopController`` (EQ budget, failed-EQ tolerance,
+                         progress guards, repair hooks, ``RoundEvent`` emission)
 5. ``essentials``        Lines 4–9: normalisation, right and left O-essentials, and
                          concept-tree rewriting helpers (``desaturate``, ``in_tree_below``)
 6. ``hypothesis``        H, the reasoner kept in step with it, and ``Hypothesis.minimise``

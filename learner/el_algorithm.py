@@ -2,30 +2,31 @@
 Algorithm 1 of ExactLearner (Duarte et al., see the README): learning an EL
 terminology from a teacher in one linear pass (Phase 1, then the refinement loop:
 counterexample, normalisation, right or left O-essential α, add α to H, return
-minimised H).
+minimised H), together with its public configuration (``LearnerSettings``) and
+return type (``LearningResult``).
 
 The three subroutines (Lines 4–9: normalisation and right/left O-essentials) live
-in ``learner/essentials.py``; operational loop control, settings, and round events
-live in ``learner/loop_control.py``; hypothesis repair lives in ``learner/repair.py``.
+in ``learner/essentials.py``; operational loop control and round events live in
+``learner/learning_loop_controller.py``; hypothesis repair lives in ``learner/repair.py``.
 """
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import Callable, Iterable, Optional
 
 from learner.el_types import ELConcept, GCI
 from learner.essentials import compute_left_essential, compute_right_essential, normalise_counterexample
 from learner.hypothesis import Hypothesis
-from learner.loop_control import (
+from learner.learning_loop_controller import (
     CHECK_REASON,
     EventKind,
-    LearnerSettings,
-    LearningResult,
-    LoopControl,
+    LearningLoopController,
     RoundEvent,
 )
 from learner.oracles.base import Oracle, OracleError, Step, in_step, step
+from learner.repair import RepairEvent, RepairSpec
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,7 @@ def learn_el_terminology(
         oracle.start_run()
     cfg = LearnerSettings() if settings is None else settings
     H = Hypothesis(set(initial_H) if initial_H is not None else set(), oracle.h_reasoner)
-    loop = LoopControl(oracle, H, cfg, on_round=on_round)
+    loop = LearningLoopController(oracle, H, cfg, on_round=on_round)
 
     try:
         # Line 1: Initialise H with every atomic subsumption A ⊑ B entailed by O
@@ -155,3 +156,37 @@ def learn_el_terminology(
 
     assert loop.ended is not None          # every ending sets it: _stop, or stop_on_error above
     return LearningResult(H=Hypothesis.minimise(H.axioms), ended=loop.ended, repairs=tuple(loop.repairs))
+
+
+# ---------------------------------------------------------------------------
+# Public configuration and return type for learn_el_terminology
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class LearnerSettings:
+    """Configuration for ``learn_el_terminology`` (mirrors ``learner.*`` in config_schema)."""
+
+    max_eqs: int = 50
+    phase1: bool = True
+    max_failed_eqs: int = 0
+    reuse_counterexamples: bool = False   # Lines 4–10 again while H misses the counterexample (not in the paper)
+    saturation: str = "paper"
+    repair: RepairSpec = False
+
+    def __post_init__(self) -> None:
+        if self.max_eqs < 0:
+            raise ValueError(f"max_eqs must be at least 0, not {self.max_eqs}")
+        if self.max_failed_eqs < 0:
+            raise ValueError(f"max_failed_eqs must be at least 0, not {self.max_failed_eqs}")
+        if self.saturation not in ("paper", "hierarchy"):
+            raise ValueError(f"saturation must be 'paper' or 'hierarchy', not {self.saturation!r}")
+
+
+@dataclass(frozen=True)
+class LearningResult:
+    """What ``learn_el_terminology`` returns: the learned terminology, how the run ended,
+    and what the repair step did (in a run with repair)."""
+
+    H: set[GCI]          # the learned terminology, minimised (Line 12)
+    ended: RoundEvent    # the run's final event: how learning ended (event, reason), counts then
+    repairs: tuple[RepairEvent, ...] = ()   # one event per repair step, in order (learner.repair)
