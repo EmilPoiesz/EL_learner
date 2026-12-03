@@ -31,10 +31,15 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import TYPE_CHECKING, Callable, Iterable
 
 from learner.el_types import GCI, rhs_conjuncts
-from utils.el.el_syntax import all_statements
+from utils.el.el_syntax import all_statements, gci_names
+
+if TYPE_CHECKING:
+    from learner.el_algorithm import RoundEvent
+    from learner.oracles.base import Oracle
+    from utils.reasoning.java_utils import OntologyInfo
 
 logger = logging.getLogger(__name__)
 _PROJECT_ROOT = str(Path(__file__).resolve().parents[2])
@@ -134,7 +139,8 @@ def reference_fingerprint(
     return h.hexdigest()[:16]
 
 
-def _resolve(path: str, project_root: str) -> str:
+def resolve_path(path: str, project_root: str = _PROJECT_ROOT) -> str:
+    """Resolve *path*: absolute as-is, existing relative path from CWD, else under *project_root*."""
     if os.path.isabs(path):
         return path
     if os.path.exists(path):
@@ -157,12 +163,12 @@ def score_against_reference(
     from utils.reasoning.elk_reasoner import ELKReasoner
     from utils.reasoning.java_utils import build_classpath
 
-    ref_abs = _resolve(reference_path, project_root)
-    firm_abs = _resolve(firm_path, project_root) if firm_path else None
+    ref_abs = resolve_path(reference_path, project_root)
+    firm_abs = resolve_path(firm_path, project_root) if firm_path else None
 
     reviewed: set[str] | None = None
     if reviewed_statements_path:
-        rev_abs = _resolve(reviewed_statements_path, project_root)
+        rev_abs = resolve_path(reviewed_statements_path, project_root)
         if os.path.isfile(rev_abs):
             with open(rev_abs, encoding="utf-8") as f:
                 data = json.load(f)
@@ -200,3 +206,137 @@ def score_against_reference(
         **score.to_dict(entailed_key="entailed_by_ref"),
         "unreviewed": unreviewed,
     }
+
+
+@dataclass(frozen=True)
+class RunOutcome:
+    """Evaluated results of a completed learning run, consumed by console and JSON reporters."""
+
+    oracle: Oracle
+    H: set[GCI]
+    target_O: set[GCI]
+    missing: list[GCI]
+    extra: list[GCI]
+    redundant: list[GCI]
+    score: OntologyScore
+    elapsed: float
+    mq_calls: int
+    eq_calls: int
+    truncated: int
+    ended: RoundEvent | None = None
+    ref_score: dict | None = None
+    eq_outcomes: dict[str, int] | None = None
+    eq_proposals: list[dict] | None = None
+
+
+def label_eq_proposals(
+    oracle: Oracle,
+    o_reasoner: Callable[[GCI], bool] | None,
+) -> tuple[dict[str, int], list[dict] | None]:
+    """Label *oracle*'s recorded counterexample proposals against *o_reasoner* post-run.
+
+    Returns ``(eq_outcomes, eq_proposals)`` where accepted/rejected counts are split into
+    ``true/false accepted/rejected`` and each proposal gains ``"true": bool``.  When
+    *oracle* has no proposals (e.g. ``ReasonerOracle``) or *o_reasoner* is None, returns
+    the raw records unchanged.
+    """
+    raw_outcomes = getattr(oracle, "eq_outcomes", None)
+    raw_proposals = getattr(oracle, "eq_proposals", None)
+    if raw_proposals is None or o_reasoner is None:
+        outcomes = dict(raw_outcomes) if raw_outcomes else {}
+        return outcomes, (list(raw_proposals) if raw_proposals is not None else None)
+
+    from utils.el.el_syntax import parse_dl_gci
+
+    outcomes: dict[str, int] = {
+        k: v for k, v in (raw_outcomes or {}).items()
+        if k not in ("accepted", "rejected")
+    }
+    labelled: list[dict] = []
+    for rec in raw_proposals:
+        if "true" in rec:
+            true = bool(rec["true"])
+            entry = dict(rec)
+        else:
+            true = bool(o_reasoner(parse_dl_gci(rec["gci"])))
+            entry = {**rec, "true": true}
+        labelled.append(entry)
+        decision = rec.get("decision")
+        if decision in ("accepted", "rejected"):
+            key = f"{'true' if true else 'false'} {decision}"
+            outcomes[key] = outcomes.get(key, 0) + 1
+    return outcomes, labelled
+
+
+def score_run(
+    oracle: Oracle,
+    H: set[GCI],
+    *,
+    elapsed: float,
+    ended: RoundEvent | None,
+    project_root: str = _PROJECT_ROOT,
+    o_reasoner: Callable[[GCI], bool] | None = None,
+    info: OntologyInfo | None = None,
+    target_axioms: set[GCI] | None = None,
+    score_reference: str | None = None,
+    score_firm: str | None = None,
+    reviewed_statements_path: str | None = None,
+) -> RunOutcome:
+    """Evaluate learned *H* against target *O* (and an optional reviewed reference)."""
+    mq_calls = oracle.mq_count
+    eq_calls = oracle.eq_count
+    # A reasoning model cut off before </think> (LLMOracle.truncated): read as no answer.
+    truncated = getattr(oracle, "truncated", 0)
+
+    target_O = target_axioms if target_axioms is not None else oracle.axioms
+    H_MQ = oracle.h_reasoner                         # holds the learned H
+    O_MQ = o_reasoner or oracle.MQ
+    extra = [g for g in H if not O_MQ(g)]            # soundness:    O ⊨ H
+    missing = [g for g in target_O if not H_MQ(g)]   # completeness: H ⊨ O
+    # Not an axiom of O, but O entails it.  Only these are derivable: an LLM oracle
+    # can also put GCIs in H that O does not entail (the extra ones).
+    redundant = [g for g in H if g not in target_O and g not in extra]
+
+    # The original ExactLearner-LLM's score: H vs O on every statement of four shapes.
+    if info is not None:
+        score = score_ontology(O_MQ, H_MQ, info.classes, info.roles, info.top)
+    else:
+        roles = {r for g in target_O for r in gci_names(g)[1]}
+        score = score_ontology(O_MQ, H_MQ, oracle.signature, roles)
+
+    ref_score = None
+    if score_reference:
+        # A bad reference (missing file, malformed reviewed JSON, ELK error) must not turn a
+        # finished run into status "error" and lose H: record the error and carry on.
+        try:
+            ref_score = score_against_reference(
+                H, H_MQ, O_MQ,
+                score_reference, score_firm, reviewed_statements_path,
+                project_root=project_root,
+            )
+        except Exception as exc:
+            ref_score = {
+                "reference": score_reference,
+                "firm": score_firm,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+
+    eq_outcomes, eq_proposals = label_eq_proposals(oracle, O_MQ)
+
+    return RunOutcome(
+        oracle=oracle,
+        H=H,
+        target_O=target_O,
+        missing=missing,
+        extra=extra,
+        redundant=redundant,
+        score=score,
+        elapsed=elapsed,
+        mq_calls=mq_calls,
+        eq_calls=eq_calls,
+        truncated=truncated,
+        ended=ended,
+        ref_score=ref_score,
+        eq_outcomes=eq_outcomes,
+        eq_proposals=eq_proposals,
+    )

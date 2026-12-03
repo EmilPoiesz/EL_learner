@@ -12,13 +12,17 @@ import subprocess
 import time
 from typing import TYPE_CHECKING, Callable
 
-from learner.el_algorithm import RoundEvent
+from learner.el_algorithm import LearningResult, RoundEvent
 from learner.el_types import GCI
 from learner.hypothesis import Hypothesis
 from learner.oracles.base import STEPS, Oracle
+from utils.experiment.evaluation import RunOutcome, score_run
 
 if TYPE_CHECKING:
-    from utils.experiment.evaluation import OntologyScore
+    import argparse
+
+    from learner.oracles.llm_oracle import QuerySettings
+    from utils.reasoning.java_utils import OntologyInfo
 
 # The order counterexample attempts are reported in (LLMOracle.eq_outcomes).
 OUTCOMES = (
@@ -127,66 +131,6 @@ def format_outcomes(outcomes) -> str:
     entails the proposal (ELK); the learner never sees these labels."""
     parts = [f"{kind} {outcomes[kind]}" for kind in OUTCOMES if outcomes.get(kind)]
     return "Counterexample attempts: " + " · ".join(parts) + "  (true/false: in O, by ELK; not seen by the learner)"
-
-
-@dataclass(frozen=True)
-class RunOutcome:
-    """Evaluated results of a completed learning run, shared by console and JSON reporters."""
-
-    oracle: Oracle
-    H: set[GCI]
-    target_O: set[GCI]
-    missing: list[GCI]
-    extra: list[GCI]
-    redundant: list[GCI]
-    score: OntologyScore
-    elapsed: float
-    mq_calls: int
-    eq_calls: int
-    truncated: int
-    ended: RoundEvent | None = None
-    ref_score: dict | None = None
-    eq_outcomes: dict[str, int] | None = None
-    eq_proposals: list[dict] | None = None
-
-
-def label_eq_proposals(
-    oracle: Oracle,
-    o_reasoner: Callable[[GCI], bool] | None,
-) -> tuple[dict[str, int], list[dict] | None]:
-    """Label *oracle*'s recorded counterexample proposals against *o_reasoner* post-run.
-
-    Returns ``(eq_outcomes, eq_proposals)`` where accepted/rejected counts are split into
-    ``true/false accepted/rejected`` and each proposal gains ``"true": bool``.  When
-    *oracle* has no proposals (e.g. ``ReasonerOracle``) or *o_reasoner* is None, returns
-    the raw records unchanged.
-    """
-    raw_outcomes = getattr(oracle, "eq_outcomes", None)
-    raw_proposals = getattr(oracle, "eq_proposals", None)
-    if raw_proposals is None or o_reasoner is None:
-        outcomes = dict(raw_outcomes) if raw_outcomes else {}
-        return outcomes, (list(raw_proposals) if raw_proposals is not None else None)
-
-    from utils.el.el_syntax import parse_dl_gci
-
-    outcomes: dict[str, int] = {
-        k: v for k, v in (raw_outcomes or {}).items()
-        if k not in ("accepted", "rejected")
-    }
-    labelled: list[dict] = []
-    for rec in raw_proposals:
-        if "true" in rec:
-            true = bool(rec["true"])
-            entry = dict(rec)
-        else:
-            true = bool(o_reasoner(parse_dl_gci(rec["gci"])))
-            entry = {**rec, "true": true}
-        labelled.append(entry)
-        decision = rec.get("decision")
-        if decision in ("accepted", "rejected"):
-            key = f"{'true' if true else 'false'} {decision}"
-            outcomes[key] = outcomes.get(key, 0) + 1
-    return outcomes, labelled
 
 
 def _sorted_query_stats(oracle: Oracle) -> list[tuple[tuple[str, str], dict]]:
@@ -428,3 +372,132 @@ def build_result_payload(
 
 def build_error_payload(exc: Exception, project_root: str, run_meta: dict | None = None) -> dict:
     return _base_payload("error", project_root, run_meta, error=str(exc))
+
+
+# ---------------------------------------------------------------------------
+# Run banners and post-run reporting
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class ReportSpec:
+    """Output paths, secondary reference scoring options, and metadata for a run."""
+
+    output: str | None = None
+    result_json: str | None = None
+    events_jsonl: str | None = None
+    run_meta: dict | None = None
+    score_reference: str | None = None
+    score_firm: str | None = None
+    reviewed_statements_path: str | None = None
+
+
+def print_reasoner_header(args: argparse.Namespace) -> None:
+    """Print the run configuration banner before starting a ``ReasonerOracle`` session."""
+    section("EL Learner — ReasonerOracle")
+    print(f"\n  Ontology : {args.ontology}")
+    print("  Reasoner : elk")
+    if args.reuse_counterexamples:
+        print("  Reuse    : a counterexample H still misses is processed again before the next EQ")
+    if args.saturation != "paper":
+        print("  Saturate : names tried general first by H's hierarchy; candidates H rules out are not asked")
+
+
+def print_llm_header(
+    args: argparse.Namespace,
+    query_settings: QuerySettings,
+    *,
+    thinking: bool,
+) -> None:
+    """Print the run configuration banner before starting an ``LLMOracle`` session."""
+    section(f"EL Learner — LLMOracle (signature)  ({args.model})")
+    print(f"\n  Ontology : {args.ontology}")
+    print(f"  Device   : {args.device}")
+    print(f"  Backend  : {args.backend}")
+    print(f"  MQs      : {query_settings.mq.describe()}")
+    print(f"  Max new tokens : {query_settings.max_new_tokens}")
+    if query_settings.temperature > 0:
+        print(f"  Sampling : temperature {query_settings.temperature}, Ollama's defaults, seed {query_settings.seed}")
+    print(
+        f"  EQ       : the LLM, {query_settings.eq.describe(query_settings.seed)}"
+        + (f", at most {args.max_eqs}" if args.max_eqs is not None else "")
+    )
+    if args.no_phase1:
+        print("  Phase 1  : skipped, H starts empty (no MQ per pair of concept names)")
+    if args.max_failed_eqs:
+        print(f"  Stopping : after {args.max_failed_eqs + 1} EQs in a row without a usable answer")
+    if args.reuse_counterexamples:
+        print("  Reuse    : a counterexample H still misses is processed again before the next EQ")
+    if args.saturation != "paper":
+        print("  Saturate : names tried general first by H's hierarchy; candidates H rules out are not asked")
+    if args.repair:
+        repair_line = "proposals that follow from H are repaired immediately during the EQ"
+        if query_settings.mq.repair_temperature > 0:
+            repair_line += (
+                f"; its questions sampled afresh at temperature "
+                f"{query_settings.mq.repair_temperature} (never from the cache)"
+            )
+        print(f"  Repair   : {repair_line}")
+    if not thinking:
+        print("  Thinking : off (enable_thinking=False in the chat template)")
+    if args.reasoning_effort:
+        print(f"  Reasoning: {args.reasoning_effort} (reasoning_effort in the chat template)")
+
+
+def evaluate_and_report(
+    oracle: Oracle,
+    result: LearningResult,
+    elapsed: float,
+    queries: list[str],
+    *,
+    project_root: str,
+    o_reasoner: Callable[[GCI], bool] | None = None,
+    info: OntologyInfo | None = None,
+    target_axioms: set[GCI] | None = None,
+    skipped_axioms: list[str] | None = None,
+    spec: ReportSpec = ReportSpec(),
+) -> set[GCI]:
+    """Score learned H against O, print reports, optionally save H and write result JSON."""
+    H = result.H
+    print_repairs(oracle)
+
+    outcome = score_run(
+        oracle,
+        H,
+        elapsed=elapsed,
+        ended=result.ended,
+        project_root=project_root,
+        o_reasoner=o_reasoner,
+        info=info,
+        target_axioms=target_axioms,
+        score_reference=spec.score_reference,
+        score_firm=spec.score_firm,
+        reviewed_statements_path=spec.reviewed_statements_path,
+    )
+
+    print_result_report(
+        outcome,
+        queries,
+        score_reference=spec.score_reference,
+        score_firm=spec.score_firm,
+        skipped_axioms=skipped_axioms,
+    )
+
+    if spec.output:
+        from utils.el.owl_parser import save_ontology
+
+        save_ontology(H, spec.output)
+        print(f"\n  Saved learned ontology to: {spec.output}")
+
+    if spec.result_json:
+        payload = build_result_payload(outcome, project_root=project_root, run_meta=spec.run_meta)
+        write_json_atomic(spec.result_json, payload)
+
+    return H
+
+
+def handle_run_error(exc: Exception, spec: ReportSpec, project_root: str) -> bool:
+    """Print the run failure and write an error payload if ``spec.result_json`` is set."""
+    print(f"\n  ✗  Failed: {exc}")
+    if spec.result_json:
+        write_json_atomic(spec.result_json, build_error_payload(exc, project_root, spec.run_meta))
+    return False

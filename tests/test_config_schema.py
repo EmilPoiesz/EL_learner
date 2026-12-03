@@ -26,8 +26,7 @@ import json
 
 import pytest
 
-import run
-from utils.experiment import config_schema
+from utils.experiment import cli, config_schema
 from utils.experiment.config_schema import BY_KEY, OPTIONS, ConfigError
 
 STANDARD = {
@@ -52,7 +51,7 @@ def _write(tmp_path, config, name="run.json"):
 
 
 def _actions():
-    return {a.option_strings[0]: a for a in run.build_parser()._actions if a.option_strings}
+    return {a.option_strings[0]: a for a in cli.build_parser()._actions if a.option_strings}
 
 
 def test_1_catalogue_matches_parser():
@@ -130,14 +129,14 @@ def test_4_to_argv():
 
 def test_5_cli_config_then_command_line(tmp_path):
     path = _write(tmp_path, STANDARD)
-    parser = run.build_parser()
-    args = run.parse_args(parser, ["--config", path, "--ontology", "ontologies/university.owl",
+    parser = cli.build_parser()
+    args = cli.parse_args(parser, ["--config", path, "--ontology", "ontologies/university.owl",
                                     "--seed", "2", "--eq-attempts", "7"])
     assert (args.oracle, args.eq_temperature) == ("signature", 1.0)
     assert args.no_phase1 and args.eq_memory and args.max_failed_eqs == 5
     assert args.eq_attempts == 7                     # the command line wins
     assert (args.ontology, args.seed) == ("ontologies/university.owl", 2)
-    plain = run.parse_args(parser, ["--oracle", "signature"])
+    plain = cli.parse_args(parser, ["--oracle", "signature"])
     assert not plain.no_phase1 and plain.eq_attempts == 3
 
 
@@ -150,7 +149,7 @@ def test_5_cli_config_then_command_line(tmp_path):
 def test_6_run_within_the_config(tmp_path, capsys, argv, message):
     path = _write(tmp_path, STANDARD)
     with pytest.raises(SystemExit):
-        run.parse_args(run.build_parser(), ["--config", path, *argv])
+        cli.parse_args(cli.build_parser(), ["--config", path, *argv])
     assert message in capsys.readouterr().err
 
 
@@ -171,16 +170,16 @@ def test_8_old_oracle_names(tmp_path):
     path = _write(tmp_path, old)
     assert config_schema.value(config_schema.load(path), "oracle.kind") == "signature"
     assert config_schema.to_argv(old)[config_schema.to_argv(old).index("--oracle") + 1] == "signature"
-    parser = run.build_parser()
-    assert run.parse_args(parser, ["--oracle", "parametric"]).oracle == "signature"
+    parser = cli.build_parser()
+    assert cli.parse_args(parser, ["--oracle", "parametric"]).oracle == "signature"
     with pytest.raises(SystemExit):
-        run.parse_args(parser, ["--oracle", "grounded"])
+        cli.parse_args(parser, ["--oracle", "grounded"])
 
 
 def test_9_review_fixes(tmp_path, capsys):
-    parser = run.build_parser()
+    parser = cli.build_parser()
     with pytest.raises(SystemExit):
-        run.parse_args(parser, ["--config", str(tmp_path / "typo.json")])
+        cli.parse_args(parser, ["--config", str(tmp_path / "typo.json")])
     assert "typo.json: cannot be read" in capsys.readouterr().err
 
     zero = {**STANDARD, "oracle": {**STANDARD["oracle"], "eq": {"counterexample": {"attempts": 0}}}}
@@ -188,16 +187,16 @@ def test_9_review_fixes(tmp_path, capsys):
         config_schema.load(_write(tmp_path, zero))
 
     path = _write(tmp_path, STANDARD)
-    args = run.parse_args(parser, ["--config", path, "--ontology=ontologies/animals.owl", "--seed=1"])
+    args = cli.parse_args(parser, ["--config", path, "--ontology=ontologies/animals.owl", "--seed=1"])
     assert (args.ontology, args.seed) == ("ontologies/animals.owl", 1)
 
-    args = run.parse_args(parser, ["--config", path, "--ontology", "ontologies/animals.owl", "--seed", "0",
+    args = cli.parse_args(parser, ["--config", path, "--ontology", "ontologies/animals.owl", "--seed", "0",
                                     "--no-eq-memory", "--phase1"])
     assert not args.eq_memory and not args.no_phase1
-    assert run.parse_args(parser, ["--eq-memory", "--no-phase1"]).no_phase1
+    assert cli.parse_args(parser, ["--eq-memory", "--no-phase1"]).no_phase1
     # The flags' old names (--no-precompute, --precompute) still work.
-    assert run.parse_args(parser, ["--no-precompute"]).no_phase1
-    assert not run.parse_args(parser, ["--no-precompute", "--precompute"]).no_phase1
+    assert cli.parse_args(parser, ["--no-precompute"]).no_phase1
+    assert not cli.parse_args(parser, ["--no-precompute", "--precompute"]).no_phase1
 
 
 def test_10_legacy_paper_keys_ignored(tmp_path):
@@ -221,29 +220,29 @@ def test_11_values_that_crash_a_job(tmp_path, capsys):
     with pytest.raises(ConfigError, match="max_new_tokens: expected a whole number ≥ 1"):
         config_schema.load(_write(tmp_path, bad))
     with pytest.raises(SystemExit):
-        run.parse_args(run.build_parser(), ["--max-new-tokens", "0"])
+        cli.parse_args(cli.build_parser(), ["--max-new-tokens", "0"])
     assert "expected a" in capsys.readouterr().err
     ok = {**STANDARD, "oracle": {**STANDARD["oracle"], "max_new_tokens": 1}}
     config_schema.load(_write(tmp_path, ok, "ok.json"))
 
 
 def test_12_repair_needs_llm_eqs(capsys):
-    parser = run.build_parser()
+    parser = cli.build_parser()
     with pytest.raises(SystemExit):
-        run.parse_args(parser, ["--repair"])
+        cli.parse_args(parser, ["--repair"])
     assert "--repair needs --oracle signature" in capsys.readouterr().err
-    assert run.parse_args(parser, ["--oracle", "signature", "--repair"]).repair
+    assert cli.parse_args(parser, ["--oracle", "signature", "--repair"]).repair
 
 
 def test_13_command_line_undoes_config_bools(tmp_path):
     on = {**STANDARD, "learner": {**STANDARD.get("learner", {}), "repair": True},
           "oracle": {**STANDARD["oracle"], "thinking": False}}
     path = _write(tmp_path, on)
-    parser = run.build_parser()
+    parser = cli.build_parser()
     pick = ["--config", path, "--ontology", "ontologies/animals.owl", "--seed", "0"]
-    args = run.parse_args(parser, pick)
+    args = cli.parse_args(parser, pick)
     assert args.repair and args.no_thinking
-    args = run.parse_args(parser, pick + ["--no-repair", "--thinking"])
+    args = cli.parse_args(parser, pick + ["--no-repair", "--thinking"])
     assert not args.repair and not args.no_thinking
     # Every bool option of the catalogue has a flag for each value.
     flags = {s for a in parser._actions for s in a.option_strings}
@@ -276,7 +275,7 @@ def test_15_default_on_bool_turned_off(tmp_path):
                                          "counterexample": {**STANDARD["oracle"]["eq"]["counterexample"], "none": False}}}}
     argv = config_schema.to_argv(off)
     assert "--no-eq-none" in argv and "--eq-none" not in argv
-    args = run.parse_args(run.build_parser(), ["--config", _write(tmp_path, off), "--ontology",
+    args = cli.parse_args(cli.build_parser(), ["--config", _write(tmp_path, off), "--ontology",
                                                   "ontologies/animals.owl", "--seed", "0"])
     assert args.eq_none is False
     assert "--eq-none" not in config_schema.to_argv(STANDARD)       # on, the default: no flag
@@ -337,17 +336,17 @@ def test_20_backend_default_vllm_and_hf_override(tmp_path):
     hf_cfg["oracle"]["backend"] = "hf"
     argv = config_schema.to_argv(hf_cfg)
     assert argv[argv.index("--backend") + 1] == "hf"
-    args = run.parse_args(run.build_parser(), ["--config", _write(tmp_path, hf_cfg),
+    args = cli.parse_args(cli.build_parser(), ["--config", _write(tmp_path, hf_cfg),
                                                  "--ontology", "ontologies/animals.owl", "--seed", "0"])
     assert args.backend == "hf"
-    default_args = run.parse_args(run.build_parser(), ["--oracle", "signature"])
+    default_args = cli.parse_args(cli.build_parser(), ["--oracle", "signature"])
     assert default_args.backend == "vllm"
 
     # reasoning_effort: unset by default (no flag); set, it reaches run.py.
     assert "--reasoning-effort" not in config_schema.to_argv(STANDARD) and default_args.reasoning_effort is None
     oss_cfg = json.loads(json.dumps(STANDARD))
     oss_cfg["oracle"]["reasoning_effort"] = "high"
-    args = run.parse_args(run.build_parser(), ["--config", _write(tmp_path, oss_cfg, "oss.json"),
+    args = cli.parse_args(cli.build_parser(), ["--config", _write(tmp_path, oss_cfg, "oss.json"),
                                                  "--ontology", "ontologies/animals.owl", "--seed", "0"])
     assert args.reasoning_effort == "high"
 

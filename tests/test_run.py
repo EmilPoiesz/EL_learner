@@ -20,7 +20,8 @@ from types import SimpleNamespace
 import pytest
 
 import run
-from utils.experiment import reporting
+from utils.experiment import cli, reporting
+from utils.experiment.reporting import ReportSpec
 from learner.el_types import ELConcept, GCI
 from learner.el_algorithm import EventKind, LearnerSettings, LearningResult, RoundEvent
 from learner.oracles.base import Oracle
@@ -131,9 +132,11 @@ def test_5_result_json_and_events_jsonl(tmp_path):
         TinyOracle(),
         LearnerSettings(phase1=False),
         verbose=False,
-        result_json=str(res_path),
-        events_jsonl=str(ev_path),
-        run_meta={"oracle": "reasoner", "ontology": "tiny.owl", "seed": 0},
+        spec=ReportSpec(
+            result_json=str(res_path),
+            events_jsonl=str(ev_path),
+            run_meta={"oracle": "reasoner", "ontology": "tiny.owl", "seed": 0},
+        ),
     )
 
     result = json.loads(res_path.read_text(encoding="utf-8"))
@@ -192,10 +195,12 @@ def test_6_in_run_reference_scoring_and_proposals(tmp_path):
         MiniOracle(),
         LearnerSettings(phase1=False),
         verbose=False,
-        result_json=str(res_path),
-        score_reference=str(ref_path),
-        score_firm=str(firm_path),
-        reviewed_statements_path=str(rev_path),
+        spec=ReportSpec(
+            result_json=str(res_path),
+            score_reference=str(ref_path),
+            score_firm=str(firm_path),
+            reviewed_statements_path=str(rev_path),
+        ),
     )
     doc = json.loads(res_path.read_text(encoding="utf-8"))
     assert "score_reviewed" in doc
@@ -243,10 +248,12 @@ def test_7_reference_scoring_error_keeps_completed_run(tmp_path, capsys):
         MiniOracle(),
         LearnerSettings(phase1=False),
         verbose=False,
-        output=str(out_path),
-        result_json=str(res_path),
-        score_reference=str(ref_path),
-        reviewed_statements_path=str(rev_path),
+        spec=ReportSpec(
+            output=str(out_path),
+            result_json=str(res_path),
+            score_reference=str(ref_path),
+            reviewed_statements_path=str(rev_path),
+        ),
     )
     doc = json.loads(res_path.read_text(encoding="utf-8"))
     assert doc["status"] == "completed"
@@ -260,12 +267,12 @@ def test_7_reference_scoring_error_keeps_completed_run(tmp_path, capsys):
 def test_8_cli_main_dispatch_and_exit_codes(monkeypatch):
     seen = {}
 
-    def fake_reasoner(args, output, run_meta):
-        seen["reasoner"] = (args, output, run_meta)
+    def fake_reasoner(args, spec):
+        seen["reasoner"] = (args, spec)
         return True
 
-    def fake_llm(args, query_settings, output, run_meta):
-        seen["llm"] = (args, query_settings, output, run_meta)
+    def fake_llm(args, query_settings, spec):
+        seen["llm"] = (args, query_settings, spec)
         return False
 
     monkeypatch.setattr(run, "run_reasoner", fake_reasoner)
@@ -273,17 +280,17 @@ def test_8_cli_main_dispatch_and_exit_codes(monkeypatch):
 
     rc = run.main(["--ontology", "ontologies/medical.ttl", "--seed", "3", "--output", "out.ttl", "--no-phase1"])
     assert rc == 0
-    args, output, meta = seen["reasoner"]
+    args, spec = seen["reasoner"]
     assert args.ontology == "ontologies/medical.ttl" and args.seed == 3 and not args.verbose
     assert args.no_phase1
-    assert output.endswith(os.path.join("ontologies", "learned", "out.ttl"))
-    assert meta["oracle"] == "reasoner" and meta["backend"] is None
+    assert spec.output.endswith(os.path.join("ontologies", "learned", "out.ttl"))
+    assert spec.run_meta["oracle"] == "reasoner" and spec.run_meta["backend"] is None
 
     rc_llm = run.main(["--oracle", "signature", "--model", "/models/Qwen3-14B/", "--no-thinking", "--repair"])
     assert rc_llm == 1
-    args, query_settings, output, meta = seen["llm"]
+    args, query_settings, spec = seen["llm"]
     assert args.oracle == "signature" and args.no_thinking and query_settings.max_new_tokens == 1024
-    assert args.repair and meta["model"] == "Qwen3-14B" and meta["backend"] == "vllm"
+    assert args.repair and spec.run_meta["model"] == "Qwen3-14B" and spec.run_meta["backend"] == "vllm"
 
     with pytest.raises(SystemExit):
         run.main(["--oracle", "signature"])  # missing --model
@@ -322,9 +329,9 @@ def test_9_run_llm_closes_h_reasoner_on_model_load_error(monkeypatch, tmp_path):
     monkeypatch.setattr(elk_mod, "ELKReasoner", FakeReasoner)
     monkeypatch.setattr(llm_mod, "LLMOracle", failing_oracle)
 
-    parser = run.build_parser()
+    parser = cli.build_parser()
     args = parser.parse_args(["--oracle", "signature", "--ontology", str(onto), "--model", "stub"])
-    ok = run.run_llm(args, QuerySettings(), output=None, run_meta={})
+    ok = run.run_llm(args, QuerySettings())
     assert ok is False
     # Only h_reasoner was created; o_reasoner is deferred until after learning.
     assert len(created) == 1
@@ -393,12 +400,12 @@ def test_10_run_llm_defers_o_reasoner_until_after_learning(monkeypatch, tmp_path
     monkeypatch.setattr(llm_mod, "LLMOracle", FakeLLMOracle)
     monkeypatch.setattr(run, "learn_el_terminology", fake_learn)
 
-    parser = run.build_parser()
+    parser = cli.build_parser()
     args = parser.parse_args([
         "--oracle", "signature", "--ontology", str(onto), "--model", "stub",
         "--result-json", str(res_path),
     ])
-    assert run.run_llm(args, QuerySettings(), output=None, run_meta={}) is True
+    assert run.run_llm(args, QuerySettings(), ReportSpec(result_json=str(res_path))) is True
     assert timeline == [
         "start:h_reasoner",
         "oracle:init",

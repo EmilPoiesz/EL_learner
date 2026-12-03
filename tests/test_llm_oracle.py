@@ -507,7 +507,7 @@ def test_40_repeated_eq_is_a_new_prompt(tmp_path):
 
 
 def test_41_proposals_recorded_unlabelled_and_labelled_post_run(tmp_path, capsys):
-    from utils.experiment.reporting import label_eq_proposals
+    from utils.experiment.evaluation import label_eq_proposals
 
     responses = ["not a statement", "B SubClassOf A", "no", "A SubClassOf B", "True"]
     oracle = _oracle(tmp_path, responses)

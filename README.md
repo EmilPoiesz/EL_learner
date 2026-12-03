@@ -83,9 +83,10 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 │   │       ├── backend.py           # SQLiteCacheBackend — persistent SQLite storage
 │   │       └── cache.py             # LLMCache — two-level cache (in-memory + SQLite)
 │   └── experiment/
+│       ├── cli.py                   # CLI argument parser, --config merging, and settings builders
 │       ├── config_schema.py         # JSON run configuration schema, validation, and CLI flag mapping
-│       ├── evaluation.py            # Ontology scoring (4-shape metric + secondary reference scoring)
-│       └── reporting.py             # Console reports, event streaming, and structured JSON payloads
+│       ├── evaluation.py            # Run & ontology scoring (4-shape metric, reference scoring, proposal labelling)
+│       └── reporting.py             # Console banners/reports, event streaming, and structured JSON payloads
 ├── java/
 │   ├── OWLGateway.java              # Java gateway process exposing load_file, add_gci, entails, clear over py4j
 │   ├── OWLGateway.class             # Compiled gateway (generated, git-ignored)
