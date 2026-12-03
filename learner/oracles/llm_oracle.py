@@ -7,6 +7,7 @@ H-entailment delegated to ``ELKReasoner`` (ELK).
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 from collections import Counter
@@ -18,8 +19,7 @@ from learner.el_types import (
     subsumed_without_axioms,
 )
 from learner.essentials import desaturate
-from learner.oracles.base import Oracle, OracleError
-from learner.steps import current_step
+from learner.oracles.base import Oracle, OracleError, current_step
 from learner.prompts import llm_prompts as prompts
 from learner.prompts.counterexample_parser import parse_counterexample
 from learner.prompts.llm_prompts import CHECK_DOMAINS, EQ_SYSTEM_PROMPT
@@ -29,17 +29,24 @@ from utils.reasoning.elk_reasoner import ELKReasoner
 from utils.llm.llm_backend import (
     BACKENDS, LLMBackend, create_backend, sampling_params,
 )
-from utils.llm.query_client import LLMQueryClient, QUERY_STATS, query_kind
 
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
 EQ_MIN_NEW_TOKENS = 128
+QUERY_STATS = ("asked", "cached", "generated", "prompt_tokens", "new_tokens", "seconds")
 
 def _trivial(gci: GCI) -> bool:
     """Whether *gci* holds tautologically regardless of H."""
     return subsumed_without_axioms(gci.lhs, gci.rhs)
+
+
+def query_kind(label: str) -> str:
+    """Normalize a query log label by stripping domain-note suffixes, e.g.
+    ``'MQ (check, names domain)'`` -> ``'MQ (check)'`` and ``'MQ (names domain)'`` -> ``'MQ'``."""
+    stripped = re.sub(r",[^()]*\)$", ")", label)
+    return re.sub(r"\s*\([^()]*domain\)$", "", stripped)
 
 
 # ------------------------------------------------------------------
@@ -212,9 +219,11 @@ class LLMOracle(Oracle):
         self._repair_sampling = sampling_params(settings.mq.repair_temperature, settings.seed)
         self._h_reasoner = h_reasoner
         self._verbose = verbose
+        self._model_name = model_name_or_path
         self._eq_system_msg = EQ_SYSTEM_PROMPT
+        self._init_run_state()
 
-        resolved_engine = engine or create_backend(
+        self._engine = engine or create_backend(
             backend,
             model_name_or_path,
             max_new_tokens=settings.max_new_tokens,
@@ -225,14 +234,11 @@ class LLMOracle(Oracle):
             reasoning_effort=reasoning_effort,
             seeded=bool(self._sampling or settings.eq.temperature > 0),
         )
-        self._client = LLMQueryClient(
-            model_name_or_path,
-            resolved_engine,
-            cache=cache,
-            step_provider=current_step,
-            verbose=verbose,
+        self._cache = cache if cache is not None else LLMCache(
+            enabled=os.getenv("LLM_CACHE_ENABLED", "1") != "0",
+            db_path=os.getenv("LLM_CACHE_DB", "llm_cache.db"),
+            store_prompts=os.getenv("LLM_CACHE_STORE_PROMPTS", "0") == "1",
         )
-        self._init_run_state()
         self._loaded_at = time.monotonic()
 
     # ------------------------------------------------------------------
@@ -247,47 +253,12 @@ class LLMOracle(Oracle):
     def h_reasoner(self) -> ELKReasoner:
         return self._h_reasoner
 
-    @property
-    def _model_name(self) -> str:
-        return self._client.model_name
-
-    @_model_name.setter
-    def _model_name(self, value: str) -> None:
-        self._client.model_name = value
-
-    @property
-    def _engine(self) -> LLMBackend:
-        return self._client.engine
-
-    @property
-    def _cache(self) -> LLMCache:
-        return self._client.cache
-
-    @_cache.setter
-    def _cache(self, value: LLMCache) -> None:
-        self._client.cache = value
-
-    @property
-    def truncated(self) -> int:
-        return self._client.truncated
-
-    @truncated.setter
-    def truncated(self, value: int) -> None:
-        self._client.truncated = value
-
-    @property
-    def query_stats(self) -> dict:
-        return self._client.query_stats
-
-    @query_stats.setter
-    def query_stats(self, value: dict) -> None:
-        self._client.query_stats = value
-
     def _init_run_state(self) -> None:
         """Initialise (or reset) per-run counters, feedback memory, and query telemetry."""
-        self._client.reset_stats()
+        self.truncated = 0
         self.eq_outcomes: Counter = Counter()
         self.eq_proposals: list[dict] = []
+        self.query_stats: dict = {}
         self._rejected: tuple[str, ...] = ()
         self._clear_failed_eq()
         self._accepted = 0
@@ -314,24 +285,64 @@ class LLMOracle(Oracle):
         )
 
     # ------------------------------------------------------------------
-    # LLM query delegation
+    # LLM query & caching
     # ------------------------------------------------------------------
 
     def _query(self, prompt: str, parse: Callable[[str], T], label: str = "QUERY",
                axiom: str | None = None, system: str | None = None,
                max_new_tokens: int | None = None, sampling: dict | None = None,
                fresh: bool = False) -> T:
-        """Query the LLM client with default MQ system prompt when *system* is omitted."""
-        return self._client.query(
-            prompt,
-            parse,
-            system=prompts.MQ_SYSTEM_PROMPT if system is None else system,
-            label=label,
-            axiom=axiom,
-            max_new_tokens=max_new_tokens or self._max_new_tokens,
-            sampling=sampling or self._sampling,
-            fresh=fresh,
-        )
+        """Query the backend, parse the response, and cache only parseable non-truncated replies."""
+        engine = self._engine
+        shown = prompt + (f"\n[AXIOM]\n{axiom}" if axiom else "")
+        system_text = prompts.MQ_SYSTEM_PROMPT if system is None else system
+        messages = engine.build_messages(system_text, prompt)
+        params = engine.cache_params(max_new_tokens or self._max_new_tokens, sampling or self._sampling)
+        kind = (current_step(), query_kind(label))
+
+        cached = None if fresh else self._cache.get(self._model_name, messages, params)
+        if cached is not None and engine.is_truncated(cached):
+            logger.warning("Cached %s response was cut off while reasoning; regenerating.", label)
+            cached = None
+        if cached is not None:
+            self._print_query(label, shown, cached, cached=True)
+            try:
+                answer, _ = engine.extract_answer(cached)
+                result = parse(answer)
+                self._record(kind, asked=1, cached=1)
+                return result
+            except ValueError:
+                logger.warning("Cached %s response does not parse; regenerating.", label)
+
+        config = engine.generation_config(params)
+        start = time.perf_counter()
+        response = engine.generate(messages, config, fresh=fresh)
+        seconds = time.perf_counter() - start
+        self._record(kind, asked=1, generated=1, seconds=seconds, **engine.count_tokens(messages, response))
+        self._print_query(label, shown, response)
+
+        answer, cut_off = engine.extract_answer(response)
+        if cut_off:
+            self.truncated += 1
+            if self._verbose:
+                print("[TRUNCATED: no </think>, read as no answer]")
+        result = parse(answer)
+
+        if not fresh and not cut_off:
+            self._cache.set(self._model_name, messages, response, params)
+        return result
+
+    def _print_query(self, label: str, shown: str, response: str, *, cached: bool = False) -> None:
+        if self._verbose:
+            suffix = " (CACHED)" if cached else ""
+            print(f"\n--- {label}{suffix} ---")
+            print("[PROMPT]\n" + shown)
+            print("[RESPONSE]\n" + response)
+
+    def _record(self, kind: tuple[str, str], **counts) -> None:
+        stats = self.query_stats.setdefault(kind, dict.fromkeys(QUERY_STATS, 0))
+        for key, value in counts.items():
+            stats[key] += value
 
     def _parse_counterexample(
         self, response: str, *, scope: set[str] | None = None, allow_none: bool = False,
@@ -566,7 +577,12 @@ class LLMOracle(Oracle):
     def close(self) -> None:
         """Release resources owned by this oracle (backend engine and cache).
         The caller owns the lifecycle of any borrowed ``h_reasoner``."""
-        self._client.close()
+        if self._engine is not None:
+            self._engine.close()
+        try:
+            self._cache.close()
+        except Exception:
+            logger.debug("Error closing cache", exc_info=True)
 
     def __enter__(self):
         return self

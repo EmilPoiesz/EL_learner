@@ -408,7 +408,7 @@ def test_74_learned_event_reports_only_what_was_added(monkeypatch):
     # decomposition found the new link Cat ⊑ Carnivore.  Only the link enters H, so the
     # "learned" event must say added: None and list the link.
     import learner.el_algorithm as el
-    from utils.experiment.persistence import format_round_event
+    from utils.experiment.reporting import format_round_event
     real = el.compute_right_essential
     calls = []
 

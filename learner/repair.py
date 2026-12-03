@@ -85,8 +85,7 @@ from learner.el_types import (
     rhs_conjuncts,
 )
 from learner.hypothesis import Hypothesis
-from learner.oracles.base import Oracle
-from learner.steps import Step, step
+from learner.oracles.base import Oracle, Step, step
 
 logger = logging.getLogger(__name__)
 

@@ -41,11 +41,11 @@ from utils.experiment.cli import (
     report_spec,
 )
 from utils.experiment.evaluation import OracleSnapshot, resolve_path
-from utils.experiment.persistence import make_events_writer
 from utils.experiment.reporting import (
     ReportSpec,
     evaluate_and_report,
     handle_run_error,
+    make_events_writer,
     print_llm_header,
     print_reasoner_header,
 )

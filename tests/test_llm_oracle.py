@@ -59,8 +59,7 @@ from utils.llm.llm_backend import (
 )
 from learner.el_types import ELConcept, GCI
 from learner.essentials import desaturate
-from learner.oracles.base import EQAnswerKind, OracleError
-from learner.steps import Step, step
+from learner.oracles.base import EQAnswerKind, OracleError, Step, step
 from learner.repair import RepairResult
 from learner.prompts import llm_prompts as prompts
 from learner.prompts.counterexample_parser import (

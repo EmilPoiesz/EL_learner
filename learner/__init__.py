@@ -20,7 +20,6 @@ Reading order
 8. ``prompts/llm_prompts``, ``prompts/counterexample_parser``
                          what the LLM teacher is asked, and how its counterexample
                          replies are extracted and repaired
-9. ``steps``             MQ step tracking (``Step``, ``step``, ``in_step``) for logs/reports
 
 Around it, ``utils/`` holds EL as text and OWL files, Java and ELK, LLM inference,
 and the experiment harness (``utils/__init__.py``).

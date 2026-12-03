@@ -27,7 +27,7 @@ from learner.el_types import (
     existential_key,
     subsumed_without_axioms,
 )
-from learner.steps import Step, in_step
+from learner.oracles.base import Step, in_step
 
 logger = logging.getLogger(__name__)
 
