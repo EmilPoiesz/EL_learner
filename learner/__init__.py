@@ -10,15 +10,14 @@ Reading order
 2. ``oracles/base``      the teacher's interface (``Oracle``: MQ, EQ, and what the
                          repair step uses)
 3. ``el_algorithm``      Algorithm 1: ``learn_el_terminology`` and ``_learn``
-                         (Phase 1, then the main refinement loop)
+                         (Phase 1, then the main refinement loop), plus run settings
+                         and loop control
 4. ``essentials``        Lines 4–9: normalisation, and the right and left O-essentials
 5. ``hypothesis``        H, and the reasoner kept in step with it
-6. ``session``           run configuration (``LearnerSettings``), round events, and
-                         non-paper loop bookkeeping (EQ budget, retries, reuse, guards)
-7. ``repair``            the repair step for unreliable teachers (not in the paper)
-8. ``oracles/reasoner_oracle``, ``oracles/llm_oracle``
+6. ``repair``            hypothesis repair for unreliable teachers (not in the paper)
+7. ``oracles/reasoner_oracle``, ``oracles/llm_oracle``
                          the two teachers: ELK over O, and a local LLM
-9. ``prompts/llm_prompts``  what the LLM teacher is asked
+8. ``prompts/llm_prompts``  what the LLM teacher is asked
 
 Around it, ``utils/`` holds EL as text and OWL files, Java and ELK, LLM inference,
 and the experiment harness (``utils/__init__.py``).

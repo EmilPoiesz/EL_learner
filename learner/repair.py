@@ -54,7 +54,7 @@ from learner.el_types import (
     rhs_conjuncts,
 )
 from learner.hypothesis import Hypothesis
-from learner.oracles.base import Oracle, Step, step
+from learner.oracles.base import HRepaired, Oracle, OracleError, Step, step
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +76,26 @@ class RepairResult:
 
     changed: bool
     exit: str
+
+
+class EQStatus(StrEnum):
+    """How one EQ came back to the learning loop (``Repairer.ask_eq``)."""
+
+    COUNTEREXAMPLE = "counterexample"   # a counterexample to learn from (or a confirmed proposal)
+    REPAIRED = "repaired"               # hypothesis repair changed H instead; ask again
+    COMPLETE = "complete"               # H is complete
+    FAILED_EQ = "failed_eq"             # no usable answer
+
+
+@dataclass(frozen=True)
+class EQOutcome:
+    """Outcome of one EQ attempt (including any mid-EQ or post-EQ hypothesis repair)."""
+
+    status: EQStatus
+    counterexample: Optional[GCI] = None
+    h_changed: bool = False
+    from_repair: bool = False
+    error: Optional[OracleError] = None
 
 
 class RepairEvent(TypedDict, total=False):
@@ -127,7 +147,7 @@ class HypothesisRepairer:
         self._last_exit: Optional[str] = None
 
     # ------------------------------------------------------------------
-    # Lifecycle hooks called by session._LearningSession
+    # Lifecycle hooks called by el_algorithm._LoopControl
     # ------------------------------------------------------------------
 
     def attach(self, oracle: Oracle, H: Hypothesis) -> None:
@@ -400,21 +420,62 @@ class HypothesisRepairer:
         logger.info("Counterexample %s implies a refuted statement; processed as %s.", gci, weaker)
         return weaker
 
+    # ------------------------------------------------------------------
+    # High-level EQ hooks consumed by el_algorithm._LoopControl
+    # ------------------------------------------------------------------
+
+    def prepare_round(self, eq: int, *, pending: Optional[GCI]) -> tuple[bool, Optional[GCI]]:
+        """Start-of-round refutation check and queued-proposal pop."""
+        h_changed = self.check_refuted(eq)
+        if pending is None:
+            pending = self.pop_queued()
+        return h_changed, pending
+
+    def ask_eq(self, oracle: Oracle, H: Hypothesis, eq: int) -> EQOutcome:
+        """Ask the oracle one EQ with mid-EQ and post-EQ repair orchestration."""
+        try:
+            with step(Step.EQ):
+                counterexample = oracle.EQ(H.axioms, repair=self.handler(eq))
+        except HRepaired:
+            queued = self.pop_queued()
+            if queued is None:
+                return EQOutcome(EQStatus.REPAIRED, h_changed=True)
+            return EQOutcome(EQStatus.COUNTEREXAMPLE, counterexample=queued, h_changed=True, from_repair=True)
+        except OracleError as exc:
+            if self.repair_followed(eq):
+                # No usable answer, but its proposals repaired H: not a failed EQ, for
+                # the oracle either (it would tell the next EQ that this one failed).
+                oracle.failed_eq_repaired()
+                return EQOutcome(EQStatus.REPAIRED, h_changed=True)
+            return EQOutcome(EQStatus.FAILED_EQ, error=exc)
+
+        repaired = self.repair_followed(eq)
+        if counterexample is None:
+            if repaired:
+                # "H is complete" was about the H before the repair: go on.
+                return EQOutcome(EQStatus.REPAIRED, h_changed=True)
+            return EQOutcome(EQStatus.COMPLETE)
+        return EQOutcome(EQStatus.COUNTEREXAMPLE, counterexample=counterexample, h_changed=repaired)
+
+    def repair_entailed(self, alpha: GCI, eq: int) -> tuple[bool, Optional[GCI]]:
+        """Try to repair H when *alpha* already follows from H.
+        Returns ``(h_changed, confirmed_replacement_or_None)``."""
+        if self.repair_one(alpha, eq):
+            return True, self.pop_queued()
+        return False, None
+
 
 class Repairer(Protocol):
-    """Interface consumed by ``session._LearningSession`` (implemented by
+    """Interface consumed by ``el_algorithm._LoopControl`` (implemented by
     ``HypothesisRepairer`` and ``NoOpRepairer``)."""
 
     @contextmanager
     def session(self, oracle: Oracle, H: Hypothesis) -> Iterator[None]: ...
 
-    def handler(self, eq: int) -> Optional[Callable[[], RepairResult]]: ...
-
-    def check_refuted(self, eq: int) -> bool: ...
-    def repair_one(self, alpha: GCI, eq: int) -> bool: ...
-    def repair_followed(self, eq: int) -> bool: ...
+    def prepare_round(self, eq: int, *, pending: Optional[GCI]) -> tuple[bool, Optional[GCI]]: ...
+    def ask_eq(self, oracle: Oracle, H: Hypothesis, eq: int) -> EQOutcome: ...
     def filter_counterexample(self, gci: GCI, eq: int) -> Optional[GCI]: ...
-    def pop_queued(self) -> Optional[GCI]: ...
+    def repair_entailed(self, alpha: GCI, eq: int) -> tuple[bool, Optional[GCI]]: ...
 
 
 class NoOpRepairer:
@@ -427,23 +488,24 @@ class NoOpRepairer:
     def session(self, oracle: Oracle, H: Hypothesis) -> Iterator[None]:
         yield
 
-    def handler(self, eq: int) -> None:
-        return None
+    def prepare_round(self, eq: int, *, pending: Optional[GCI]) -> tuple[bool, Optional[GCI]]:
+        return False, pending
 
-    def check_refuted(self, eq: int) -> bool:
-        return False
-
-    def repair_one(self, alpha: GCI, eq: int) -> bool:
-        return False
-
-    def repair_followed(self, eq: int) -> bool:
-        return False
+    def ask_eq(self, oracle: Oracle, H: Hypothesis, eq: int) -> EQOutcome:
+        try:
+            with step(Step.EQ):
+                counterexample = oracle.EQ(H.axioms, repair=None)
+        except OracleError as exc:
+            return EQOutcome(EQStatus.FAILED_EQ, error=exc)
+        if counterexample is None:
+            return EQOutcome(EQStatus.COMPLETE)
+        return EQOutcome(EQStatus.COUNTEREXAMPLE, counterexample=counterexample)
 
     def filter_counterexample(self, gci: GCI, eq: int) -> Optional[GCI]:
         return gci
 
-    def pop_queued(self) -> Optional[GCI]:
-        return None
+    def repair_entailed(self, alpha: GCI, eq: int) -> tuple[bool, Optional[GCI]]:
+        return False, None
 
 
 NO_OP_REPAIRER = NoOpRepairer()
