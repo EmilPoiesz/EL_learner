@@ -936,17 +936,18 @@ def test_64_prompt_tokens_counted_on_any_transformers(tmp_path, returns):
     assert oracle._engine.count_tokens([], "two words") == {"prompt_tokens": 36, "new_tokens": 2}
 
 
-def test_66_failed_eq_repaired_starts_the_next_eq_clean(tmp_path):
+def test_66_repaired_eq_starts_the_next_eq_clean(tmp_path):
     other = GCI(ELConcept({"B"}), ELConcept({"A"}))
     for repaired in (False, True):
         (tmp_path / str(repaired)).mkdir()
         oracle = _oracle(tmp_path / str(repaired), ["B SubClassOf A", "A SubClassOf B", "True"])
         oracle._eq = EQSettings(attempts=1)
         oracle._h_reasoner = lambda gci: gci == other
-        with pytest.raises(OracleError):
-            oracle.EQ({other})                       # its one proposal follows from H
         if repaired:
-            oracle.failed_eq_repaired()
+            assert oracle.EQ({other}, repair=lambda g: RepairResult(True, "repaired")) is None
+        else:
+            with pytest.raises(OracleError):
+                oracle.EQ({other})                   # its one proposal follows from H
         oracle._h_reasoner = lambda gci: False       # the repair weakened H
         assert oracle.EQ(set()) == _GCI
         counterexample = oracle._pipe.prompts[1]
@@ -954,16 +955,19 @@ def test_66_failed_eq_repaired_starts_the_next_eq_clean(tmp_path):
         assert ("'B SubClassOf A' already follows from H" in counterexample) is not repaired
 
 
-def test_68_repair_now_ends_the_eq_when_h_changed(tmp_path, capsys):
-    from learner.oracles.base import HRepaired
+def test_68_repair_proposal_ends_the_eq_when_h_changed(tmp_path, capsys):
     other = GCI(ELConcept({"B"}), ELConcept({"A"}))
-    # The repair changed H: the EQ ends after the proposal, as a success for the next EQ.
+    # The repair changed H: the EQ ends cleanly (returns None), as a success for the next EQ.
     (tmp_path / "changed").mkdir()
     oracle = _oracle(tmp_path / "changed", ["B SubClassOf A"])
     oracle._h_reasoner = lambda gci: gci == other
     oracle._verbose = True
-    with pytest.raises(HRepaired):
-        oracle.EQ({other}, repair=lambda: RepairResult(True, "α confirmed: …"))
+    seen = []
+    assert oracle.EQ(
+        {other},
+        repair=lambda g: seen.append(g) or RepairResult(True, "α confirmed: …"),
+    ) is None
+    assert seen == [other]
     assert "repair exit: α confirmed: …; this EQ ends" in capsys.readouterr().out
     assert oracle._pipe.calls == 1 and oracle.eq_outcomes["repaired H"] == 1
     assert oracle._failed == () and oracle._failed_eqs == 0
@@ -973,9 +977,12 @@ def test_68_repair_now_ends_the_eq_when_h_changed(tmp_path, capsys):
     oracle._h_reasoner = lambda gci: gci == other
     asked = []
     oracle._verbose = True
-    assert oracle.EQ({other}, repair=lambda: asked.append(1) or RepairResult(False, "H unchanged")) == _GCI
+    assert oracle.EQ(
+        {other},
+        repair=lambda g: asked.append(g) or RepairResult(False, "H unchanged"),
+    ) == _GCI
     assert "repair exit: H unchanged; the attempts go on" in capsys.readouterr().out
-    assert asked == [1] and oracle.eq_outcomes["repaired H"] == 0
+    assert asked == [other] and oracle.eq_outcomes["repaired H"] == 0
 
 
 def test_69_vllm_backend_and_cache_isolation(tmp_path, monkeypatch):
@@ -1173,7 +1180,6 @@ def test_72_start_run_forgets_the_previous_run(tmp_path):
     oracle.eq_outcomes, oracle.eq_proposals = Counter(accepted=3), [{"eq": 1}]
     oracle.query_stats, oracle.truncated = {("MQ", "paper"): {}}, 1
     oracle.refuted = [_gci("A SubClassOf B")]
-    oracle.followed_from_H = [_gci("A SubClassOf B")]
     oracle.repair_log = [{"eq": 1}]
     H = {_gci("A SubClassOf B")}
     assert oracle._masked(H) is None                 # run 1 used the masked phase up
@@ -1189,23 +1195,22 @@ def test_72_start_run_forgets_the_previous_run(tmp_path):
     assert (oracle._accepted, oracle._mask_accepted) == (0, 0)
     assert oracle.eq_outcomes == Counter() and oracle.eq_proposals == []
     assert oracle.query_stats == {} and oracle.truncated == 0
-    assert (oracle.refuted, oracle.followed_from_H, oracle.repair_log) == ([], [], [])
-    assert oracle.take_followed_from_H() == []
+    assert (oracle.refuted, oracle.repair_log) == ([], [])
     assert oracle.MQ(_gci("A SubClassOf B")) is True  # no longer refuted: the model is asked
     oracle._accepted = 1                              # the new run's first counterexample
     assert oracle._masked(H) == {"A"}                 # the masked phase comes again
 
 
-def test_74_followed_from_H_recorded_only_with_repair(tmp_path):
+def test_74_repair_proposal_invoked_only_with_repair(tmp_path):
     other = GCI(ELConcept({"B"}), ELConcept({"A"}))
     for repairing in (False, True):
         (tmp_path / str(repairing)).mkdir()
         oracle = _oracle(tmp_path / str(repairing), ["B SubClassOf A", "A SubClassOf B", "True"])
         oracle._h_reasoner = lambda gci: gci == other
-        # A handler that changes nothing, so the proposal stays recorded.
-        handler = (lambda: RepairResult(False, "H unchanged")) if repairing else None
+        seen = []
+        handler = (lambda g: seen.append(g) or RepairResult(False, "H unchanged")) if repairing else None
         assert oracle.EQ({other}, repair=handler) == _GCI
-        assert oracle.take_followed_from_H() == ([other] if repairing else [])
+        assert seen == ([other] if repairing else [])
 
 
 class _Template:

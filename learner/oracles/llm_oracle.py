@@ -18,7 +18,7 @@ from learner.el_types import (
     ELConcept, GCI, conjoin, desaturate, rhs_conjuncts,
     subsumed_without_axioms,
 )
-from learner.oracles.base import HRepaired, Oracle, OracleError, current_step
+from learner.oracles.base import Oracle, OracleError, current_step
 from learner.prompts import llm_prompts as prompts
 from learner.prompts.llm_prompts import CHECK_DOMAINS, EQ_SYSTEM_PROMPT
 from utils.llm.cache.cache import LLMCache
@@ -274,10 +274,6 @@ class LLMOracle(Oracle):
         """Forget failed-EQ carry-over once an EQ makes progress or ends cleanly."""
         self._failed, self._failed_eqs = (), 0
 
-    def failed_eq_repaired(self) -> None:
-        """Clear failed-EQ carry-over after repair modifies H."""
-        self._clear_failed_eq()
-
     def direct_MQ(self, gci: GCI) -> bool:
         """Ask *gci* directly without H-entailment short-circuiting (used by repair)."""
         self.count_mq()
@@ -441,6 +437,8 @@ class LLMOracle(Oracle):
 
             if self._h_reasoner(proposal):
                 reason = self._handle_follows_from_H(proposal, attempt)
+                if reason is None:
+                    return None
                 attempt_reasons.append(reason)
                 carry_on_failure.append(reason)
                 continue
@@ -509,22 +507,22 @@ class LLMOracle(Oracle):
             sampling=sampling_params(self._eq.temperature, self._seed),
         )
 
-    def _handle_follows_from_H(self, proposal: GCI, attempt: int) -> str:
-        """Log an H-entailed proposal, trigger mid-EQ repair if enabled, and return retry text."""
+    def _handle_follows_from_H(self, proposal: GCI, attempt: int) -> Optional[str]:
+        """Log an H-entailed proposal, trigger mid-EQ repair if enabled, and return retry text
+        (or ``None`` if repair changed H and this EQ should end cleanly)."""
         reason = self._explained(
             f"'{gci_to_manchester(proposal)}' already follows from H",
             prompts.explain_follows(_trivial(proposal)),
         )
         self._outcome("follows from H")
         self._eq_log(f"attempt {attempt}: {proposal} already follows from H")
-        self.record_followed_from_H(proposal)
-        repair = self.repair_now()
+        repair = self.repair_proposal(proposal)
         if repair is not None:
             if repair.changed:
                 self._outcome("repaired H")
                 self._eq_log(f"attempt {attempt}: repair exit: {repair.exit}; this EQ ends")
                 self._clear_failed_eq()
-                raise HRepaired()
+                return None
             self._eq_log(f"attempt {attempt}: repair exit: {repair.exit}; the attempts go on")
         return reason
 
