@@ -57,15 +57,11 @@ def learn_el_terminology(
     with a ``STOPPED`` final event (unless ``settings.max_failed_eqs`` tolerates it).
     """
     oracle.start_run()
-    cfg = LearnerSettings() if settings is None else settings
-    H = Hypothesis(set(), oracle.h_reasoner)
-    loop = _LoopControl(oracle, H, cfg, on_round=on_round)
-    try:
-        _run_loop(oracle, H, cfg, loop)
-    except OracleError as exc:
-        loop.stop_on_error(exc)
-    assert loop.ended is not None          # every ending sets it: _stop, or stop_on_error above
-    return LearningResult(H=Hypothesis.minimise(H.axioms), ended=loop.ended, repairs=tuple(loop.repairs))
+    H: set[GCI] = set()
+    repairs: list[RepairEvent] = []
+    ended = _learn(oracle, H, settings, on_round=on_round, repairs=repairs, catch_oracle_error=True)
+    assert ended is not None          # every ending sets it: _stop, or stop_on_error
+    return LearningResult(H=Hypothesis.minimise(H), ended=ended, repairs=tuple(repairs))
 
 
 def _learn(
@@ -74,108 +70,103 @@ def _learn(
     settings: Optional[LearnerSettings] = None,
     on_round: Optional[Callable[[RoundEvent], None]] = None,
     repairs: Optional[list[RepairEvent]] = None,
+    *,
+    catch_oracle_error: bool = False,
 ) -> Optional[RoundEvent]:
     """Algorithm 1 (Phase 1 and the refinement loop), mutating *H_axioms* in place and
-    appending the repair step's events to *repairs*, letting ``OracleError`` propagate
-    (used by tests and simulations that start from a given H)."""
+    appending the repair step's events to *repairs*.  With *catch_oracle_error* True
+    (``learn_el_terminology``), an ``OracleError`` emits a ``STOPPED`` event and returns
+    it; otherwise it propagates (used by tests and simulations)."""
     cfg = LearnerSettings() if settings is None else settings
     H = Hypothesis(H_axioms, oracle.h_reasoner)
     loop = _LoopControl(oracle, H, cfg, on_round=on_round, repairs=repairs)
-    return _run_loop(oracle, H, cfg, loop)
 
+    try:
+        # Line 1: Initialise H with every atomic subsumption A ⊑ B entailed by O
+        # (when phase1 is off, H starts empty and atomic subsumptions are learned on demand).
+        logger.info("=== Phase 1: Enumerating atomic subsumptions ===")
+        if cfg.phase1:
+            logger.info("  Precomputing all atomic subsumptions in Σ_O × Σ_O")
+            sigma = sorted(oracle.signature)
+            for a_name in sigma:
+                for b_name in sigma:
+                    if a_name == b_name:
+                        continue  # A ⊑ A is trivially true
+                    gci = GCI(lhs=ELConcept({a_name}), rhs=ELConcept({b_name}))
+                    with step(Step.PHASE_1):
+                        entailed = oracle.MQ(gci)
+                    if entailed:
+                        logger.debug("  Adding atomic subsumption: %s", gci)
+                        H.add(gci)
+        else:
+            logger.info("  Enumerating atomic subsumptions in Σ_O × Σ_O on demand")
+        logger.info("  |H| after atomic init = %d", len(H))
 
-def _phase1(oracle: Oracle, H: Hypothesis, enabled: bool) -> None:
-    """Line 1 of Algorithm 1: initialise *H* with every atomic subsumption A ⊑ B entailed by O."""
-    logger.info("=== Phase 1: Enumerating atomic subsumptions ===")
-    if enabled:
-        logger.info("  Precomputing all atomic subsumptions in Σ_O × Σ_O")
-        sigma = sorted(oracle.signature)
-        for a_name in sigma:
-            for b_name in sigma:
-                if a_name == b_name:
-                    continue  # A ⊑ A is trivially true
-                gci = GCI(lhs=ELConcept({a_name}), rhs=ELConcept({b_name}))
-                with step(Step.PHASE_1):
-                    entailed = oracle.MQ(gci)
-                if entailed:
-                    logger.debug("  Adding atomic subsumption: %s", gci)
-                    H.add(gci)
-    else:
-        logger.info("  Enumerating atomic subsumptions in Σ_O × Σ_O on demand")
-    logger.info("  |H| after atomic init = %d", len(H))
+        # Lines 2–11: Iterative refinement loop
+        logger.info("=== Phase 2: Iterative refinement ===")
+        # Line 3: Ask the teacher for a positive counterexample C ⊑ D (not entailed by H).
+        # With repair (not in the paper), taking the next counterexample can also weaken H:
+        # the check at the round's start and a repair from a proposal drop or cut axioms of H,
+        # which the paper's H never loses (learner/repair.py).
+        while (counterexample := loop.next_counterexample()) is not None:
 
+            # Lines 4–10 for this counterexample.  With reuse_counterexamples (not in the
+            # paper) they run again, without an EQ, while H still misses it: a round learns
+            # one O-essential, which may cover only part of the counterexample (a complex
+            # left side, or a decomposition that moved to another name), and EQs are costly.
+            while counterexample is not None:
 
-def _run_loop(
-    oracle: Oracle,
-    H: Hypothesis,
-    cfg: LearnerSettings,
-    loop: _LoopControl,
-) -> Optional[RoundEvent]:
-    """Execute Phase 1 and the main iterative refinement loop (Lines 1–11)."""
-    # Line 1: Initialise H with atomic subsumptions (or learn them on demand when phase1 is off).
-    _phase1(oracle, H, cfg.phase1)
-
-    # Lines 2–11: Iterative refinement loop
-    logger.info("=== Phase 2: Iterative refinement ===")
-    # Line 3: Ask the teacher for a positive counterexample C ⊑ D (not entailed by H).
-    # With repair (not in the paper), taking the next counterexample can also weaken H:
-    # the check at the round's start and a repair from a proposal drop or cut axioms of H,
-    # which the paper's H never loses (learner/repair.py).
-    while (counterexample := loop.next_counterexample()) is not None:
-
-        # Lines 4–10 for this counterexample.  With reuse_counterexamples (not in the
-        # paper) they run again, without an EQ, while H still misses it: a round learns
-        # one O-essential, which may cover only part of the counterexample (a complex
-        # left side, or a decomposition that moved to another name), and EQs are costly.
-        while counterexample is not None:
-
-            # Line 4: Normalise so C' or D' is a concept name in Σ_O (Lemma 4)
-            normalised = normalise_counterexample(
-                counterexample=counterexample,
-                signature=oracle.signature,
-                MQ=in_step(Step.NORMALISATION, oracle.MQ),
-                H_MQ=H.entails,
-            )
-            if normalised is None:
-                loop.record_unnormalisable(counterexample)
-                break
-            logger.info("  Normalised:  %s", normalised)
-
-            # Lines 5–9: Compute a right O-essential (if C' is atomic) or left O-essential (if D' is atomic)
-            C_prime, D_prime = normalised.lhs, normalised.rhs
-            links: Optional[list[GCI]] = [] if cfg.reuse_counterexamples else None
-            if C_prime.is_atomic_in(oracle.signature):
-                logger.info("  C' is atomic → computing RIGHT O-essential")
-                alpha = compute_right_essential(
-                    lhs=C_prime,
-                    rhs=D_prime,
-                    hypothesis=H.axioms,
-                    MQ=oracle.MQ,
+                # Line 4: Normalise so C' or D' is a concept name in Σ_O (Lemma 4)
+                normalised = normalise_counterexample(
+                    counterexample=counterexample,
                     signature=oracle.signature,
-                    H_MQ=H.entails,
-                    links=links,
-                    saturation=cfg.saturation,
-                )
-            elif D_prime.is_atomic_in(oracle.signature):
-                logger.info("  D' is atomic → computing LEFT O-essential")
-                alpha = compute_left_essential(
-                    lhs=C_prime,
-                    rhs=D_prime,
-                    MQ=oracle.MQ,
-                    signature=oracle.signature,
+                    MQ=in_step(Step.NORMALISATION, oracle.MQ),
                     H_MQ=H.entails,
                 )
-            else:
-                raise RuntimeError(
-                    f"Normalisation failed: neither side of {normalised!r} is atomic. "
-                    "This is a bug in normalise_counterexample."
-                )
+                if normalised is None:
+                    loop.record_unnormalisable(counterexample)
+                    break
+                logger.info("  Normalised:  %s", normalised)
 
-            # Line 10: Add α (and any new decomposition links) to H
-            extended = loop.commit_round(counterexample, alpha, links)
+                # Lines 5–9: Compute a right O-essential (if C' is atomic) or left O-essential (if D' is atomic)
+                C_prime, D_prime = normalised.lhs, normalised.rhs
+                links: Optional[list[GCI]] = [] if cfg.reuse_counterexamples else None
+                if C_prime.is_atomic_in(oracle.signature):
+                    logger.info("  C' is atomic → computing RIGHT O-essential")
+                    alpha = compute_right_essential(
+                        lhs=C_prime,
+                        rhs=D_prime,
+                        hypothesis=H.axioms,
+                        MQ=oracle.MQ,
+                        signature=oracle.signature,
+                        H_MQ=H.entails,
+                        links=links,
+                        saturation=cfg.saturation,
+                    )
+                elif D_prime.is_atomic_in(oracle.signature):
+                    logger.info("  D' is atomic → computing LEFT O-essential")
+                    alpha = compute_left_essential(
+                        lhs=C_prime,
+                        rhs=D_prime,
+                        MQ=oracle.MQ,
+                        signature=oracle.signature,
+                        H_MQ=H.entails,
+                    )
+                else:
+                    raise RuntimeError(
+                        f"Normalisation failed: neither side of {normalised!r} is atomic. "
+                        "This is a bug in normalise_counterexample."
+                    )
 
-            # Reuse: the same counterexample again while H misses it, else back to Line 3
-            counterexample = loop.reuse(counterexample) if extended and cfg.reuse_counterexamples else None
+                # Line 10: Add α (and any new decomposition links) to H
+                extended = loop.commit_round(counterexample, alpha, links)
+
+                # Reuse: the same counterexample again while H misses it, else back to Line 3
+                counterexample = loop.reuse(counterexample) if extended and cfg.reuse_counterexamples else None
+    except OracleError as exc:
+        if not catch_oracle_error:
+            raise
+        loop.stop_on_error(exc)
 
     return loop.ended
 
