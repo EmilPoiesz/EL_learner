@@ -80,10 +80,10 @@ def entails(tbox, gci: GCI) -> bool:
 
 
 class FakeOracle(Oracle):
-    """A base for hand-coded test teachers that answer ``MQ`` and ``EQ`` themselves
-    (overriding them): it fills in the members every ``Oracle`` must have, so the
-    learner can treat it as any teacher (e.g. call ``start_run``).  Subclasses set
-    ``signature`` and ``h_reasoner``."""
+    """A base for hand-coded test teachers that answer ``MQ`` themselves (overriding it)
+    and give ``_EQ``: it fills in the members every ``Oracle`` must have, so the learner
+    can treat it as any teacher (e.g. call ``start_run``).  Subclasses set ``signature``
+    and ``h_reasoner``."""
     signature: set[str] = set()
     h_reasoner = None
 
@@ -91,7 +91,7 @@ class FakeOracle(Oracle):
         raise NotImplementedError("a FakeOracle answers MQ itself")
 
     def _EQ(self, hypothesis: set[GCI]):
-        raise NotImplementedError("a FakeOracle answers EQ itself")
+        raise NotImplementedError("a FakeOracle subclass gives _EQ")
 
 
 class MembershipReasoner:

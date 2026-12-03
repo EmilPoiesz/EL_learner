@@ -45,7 +45,7 @@ import logging
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterator, Optional, Protocol, TypedDict
+from typing import Callable, Iterator, Optional, Protocol, TypedDict
 
 from learner.el_types import (
     ELConcept,
@@ -55,7 +55,7 @@ from learner.el_types import (
     rhs_conjuncts,
 )
 from learner.hypothesis import Hypothesis
-from learner.oracles.base import Oracle, OracleError, Step, step
+from learner.oracles.base import Oracle, Step, step
 
 logger = logging.getLogger(__name__)
 
@@ -79,26 +79,6 @@ class RepairResult:
     changed: bool
     exit: RepairExit
     confirmed: Optional[GCI] = None
-
-
-class EQStatus(StrEnum):
-    """How one EQ came back to the learning loop (``Repairer.ask_eq``)."""
-
-    COUNTEREXAMPLE = "counterexample"   # a counterexample to learn from (or a confirmed proposal)
-    REPAIRED = "repaired"               # hypothesis repair changed H instead; ask again
-    COMPLETE = "complete"               # H is complete
-    FAILED_EQ = "failed_eq"             # no usable answer
-
-
-@dataclass(frozen=True)
-class EQOutcome:
-    """Outcome of one EQ attempt (including any mid-EQ or post-EQ hypothesis repair)."""
-
-    status: EQStatus
-    counterexample: Optional[GCI] = None
-    h_changed: bool = False
-    from_repair: bool = False
-    error: Optional[OracleError] = None
 
 
 class RepairEvent(TypedDict, total=False):
@@ -385,37 +365,10 @@ class HypothesisRepairer:
         Returns whether H changed."""
         return self.check_refuted(eq)
 
-    def ask_eq(self, oracle: Oracle, H: Hypothesis, eq: int) -> EQOutcome:
-        """Ask the oracle one EQ with mid-EQ hypothesis repair."""
-        repaired = False
-        confirmed: Optional[GCI] = None
-
-        def on_follows_from_H(proposal: GCI) -> RepairResult:
-            nonlocal repaired, confirmed
-            result = self.repair_one(proposal, eq)
-            repaired = repaired or result.changed
-            if confirmed is None:
-                confirmed = result.confirmed
-            return result
-
-        try:
-            with step(Step.EQ):
-                counterexample = oracle.EQ(H.axioms, repair=on_follows_from_H)
-        except OracleError as exc:
-            return EQOutcome(EQStatus.FAILED_EQ, error=exc)
-
-        if repaired:
-            if confirmed is None:
-                return EQOutcome(EQStatus.REPAIRED, h_changed=True)
-            return EQOutcome(
-                EQStatus.COUNTEREXAMPLE,
-                counterexample=confirmed,
-                h_changed=True,
-                from_repair=True,
-            )
-        if counterexample is None:
-            return EQOutcome(EQStatus.COMPLETE)
-        return EQOutcome(EQStatus.COUNTEREXAMPLE, counterexample=counterexample)
+    def repair_callback(self, eq: int) -> Optional[Callable[[GCI], RepairResult]]:
+        """The callback passed with EQ number *eq* (``Oracle.EQ``'s *repair*): the teacher
+        calls it on a proposal that already follows from H, and it repairs H from it."""
+        return lambda proposal: self.repair_one(proposal, eq)
 
     def repair_entailed(self, alpha: GCI, eq: int) -> tuple[bool, Optional[GCI]]:
         """Try to repair H when *alpha* already follows from H.
@@ -432,7 +385,7 @@ class Repairer(Protocol):
     def session(self, oracle: Oracle, H: Hypothesis) -> Iterator[None]: ...
 
     def prepare_round(self, eq: int) -> bool: ...
-    def ask_eq(self, oracle: Oracle, H: Hypothesis, eq: int) -> EQOutcome: ...
+    def repair_callback(self, eq: int) -> Optional[Callable[[GCI], RepairResult]]: ...
     def filter_counterexample(self, gci: GCI, eq: int) -> Optional[GCI]: ...
     def repair_entailed(self, alpha: GCI, eq: int) -> tuple[bool, Optional[GCI]]: ...
 
@@ -450,15 +403,8 @@ class NoOpRepairer:
     def prepare_round(self, eq: int) -> bool:
         return False
 
-    def ask_eq(self, oracle: Oracle, H: Hypothesis, eq: int) -> EQOutcome:
-        try:
-            with step(Step.EQ):
-                counterexample = oracle.EQ(H.axioms, repair=None)
-        except OracleError as exc:
-            return EQOutcome(EQStatus.FAILED_EQ, error=exc)
-        if counterexample is None:
-            return EQOutcome(EQStatus.COMPLETE)
-        return EQOutcome(EQStatus.COUNTEREXAMPLE, counterexample=counterexample)
+    def repair_callback(self, eq: int) -> Optional[Callable[[GCI], RepairResult]]:
+        return None                       # no repair: the EQ gets no callback
 
     def filter_counterexample(self, gci: GCI, eq: int) -> Optional[GCI]:
         return gci

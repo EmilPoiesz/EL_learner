@@ -38,7 +38,7 @@ import pytest
 
 from learner.el_algorithm import LearnerSettings, learn_el_terminology
 from learner.el_types import ELConcept, GCI
-from learner.oracles.base import OracleError
+from learner.oracles.base import EQAnswerKind, OracleError
 
 from el_helpers import (
     A,
@@ -93,9 +93,9 @@ def test_36_soundness(learned_h, integration_oracle):
 
 
 def test_37_equivalence(learned_h, integration_oracle):
-    """The oracle must confirm H ≡ O (EQ returns None)."""
-    remaining_ce = integration_oracle.EQ(learned_h)
-    assert remaining_ce is None, f"Oracle found counterexample: {remaining_ce}"
+    """The oracle must confirm H ≡ O (EQ answers complete)."""
+    answer = integration_oracle.EQ(learned_h)
+    assert answer.kind == EQAnswerKind.COMPLETE, f"Oracle found counterexample: {answer.counterexample}"
 
 
 def test_38_phase1_adds_to_the_h_reasoner():
@@ -109,8 +109,7 @@ def test_38_phase1_adds_to_the_h_reasoner():
             self.mq_count += 1
             return gci == GCI(A, B)
 
-        def EQ(self, H, repair=None):
-            self.eq_count += 1
+        def _EQ(self, H):
             return None  # converge immediately; we only care about Phase 1 behaviour
 
         h_reasoner = MembershipReasoner()
@@ -132,8 +131,7 @@ def test_39_progress_guard_stops_on_h_entailed_counterexample(caplog):
             self.mq_count += 1
             return gci == GCI(A, B)
 
-        def EQ(self, H, repair=None):
-            self.eq_count += 1
+        def _EQ(self, H):
             return GCI(A, B)  # entailed by H after Phase 1
 
         h_reasoner = MembershipReasoner()
@@ -167,8 +165,7 @@ def test_40_progress_guard_skips_unproductive_essential(monkeypatch, caplog, rep
             self.mq_count += 1
             return gci == GCI(A, B)   # Phase 1 adds A ⊑ B; everything else is "no"
 
-        def EQ(self, H, repair=None):
-            self.eq_count += 1
+        def _EQ(self, H):
             if repeat:
                 return ces[0]
             return ces[self.eq_count - 1] if self.eq_count <= len(ces) else None
@@ -204,8 +201,7 @@ def test_42_unnormalisable_counterexample_skipped(caplog, repeat, expected_eqs):
             self.mq_count += 1
             return gci in (INCONSISTENT_CE, other_ce)
 
-        def EQ(self, H, repair=None):
-            self.eq_count += 1
+        def _EQ(self, H):
             if repeat:
                 return INCONSISTENT_CE
             return [INCONSISTENT_CE, other_ce, None][self.eq_count - 1]
@@ -239,8 +235,7 @@ def test_43_oracle_error_returns_h_so_far(caplog, where):
                 raise OracleError("Unparseable MQ response: 'Let me think'")
             return gci == GCI(A, B)
 
-        def EQ(self, H, repair=None):
-            self.eq_count += 1
+        def _EQ(self, H):
             raise OracleError("no usable counterexample in 3 attempts")
 
         h_reasoner = MembershipReasoner()
@@ -266,7 +261,7 @@ def test_46_phase1_off_h_starts_empty(phase1, expected_mqs):
             self.mq_count += 1
             return gci == GCI(A, B)
 
-        def EQ(self, H, repair=None):
+        def _EQ(self, H):
             self.hypotheses.append(set(H))
             return None
 
@@ -289,8 +284,7 @@ def test_47_failed_eqs_tolerated(caplog, max_failed_eqs, expected_eqs, expected_
         def MQ(self, gci):
             return gci == GCI(A, B)
 
-        def EQ(self, H, repair=None):
-            self.eq_count += 1
+        def _EQ(self, H):
             if self.eq_count == 1:
                 raise OracleError("no usable counterexample")
             return None if H else GCI(A, B)
@@ -341,8 +335,7 @@ class _FamilyOracle(FakeOracle):
         self.mq_count += 1
         return entails(self.O, gci)
 
-    def EQ(self, H, repair=None):
-        self.eq_count += 1
+    def _EQ(self, H):
         for gci in (self.ce, *sorted(self.O, key=str)):
             if not entails(H, gci):
                 return gci

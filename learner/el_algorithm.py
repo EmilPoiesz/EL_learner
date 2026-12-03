@@ -26,8 +26,8 @@ from typing import Callable, Optional, Sequence, Tuple
 from learner.el_types import ELConcept, GCI
 from learner.essentials import compute_left_essential, compute_right_essential, normalise_counterexample
 from learner.hypothesis import Hypothesis
-from learner.oracles.base import Oracle, OracleError, Step, in_step, step
-from learner.repair import EQStatus, RepairSpec, Repairer, build_repairer
+from learner.oracles.base import EQAnswerKind, Oracle, OracleError, Step, in_step, step
+from learner.repair import RepairSpec, Repairer, build_repairer
 
 logger = logging.getLogger(__name__)
 
@@ -342,38 +342,40 @@ class _LoopControl:
                        self.settings.max_eqs)
             return None
 
-        res = self.repairer.ask_eq(self.oracle, self.H, self.iteration + 1)
-        if res.status == EQStatus.COMPLETE:
+        # Line 3: the teacher answers the EQ; with repair, a proposal of its that already
+        # follows from H goes to the repair during the EQ (the callback).
+        try:
+            with step(Step.EQ):
+                answer = self.oracle.EQ(self.H.axioms, repair=self.repairer.repair_callback(self.iteration + 1))
+        except OracleError as exc:
+            self.iteration += 1
+            self.failed_eqs += 1
+            if self.failed_eqs > self.settings.max_failed_eqs:
+                raise
+            logger.warning("EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a "
+                           "row, asking again.", self.iteration, exc, self.failed_eqs,
+                           self.settings.max_failed_eqs)
+            self._emit(EventKind.FAILED_EQ, reason=str(exc))
+            return None
+
+        if answer.kind is EQAnswerKind.COMPLETE:
             self._stop(EventKind.COMPLETE, None, logging.INFO,
                        "Oracle confirmed H ≡ O after %d iteration(s).", self.iteration)
             return None
 
         self.iteration += 1
-        if res.status == EQStatus.FAILED_EQ:
-            self.failed_eqs += 1
-            if self.failed_eqs > self.settings.max_failed_eqs:
-                assert res.error is not None
-                raise res.error
-            logger.warning("EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a "
-                           "row, asking again.", self.iteration, res.error, self.failed_eqs,
-                           self.settings.max_failed_eqs)
-            self._emit(EventKind.FAILED_EQ, reason=str(res.error))
-            return None
-
         self.failed_eqs = 0
-        if res.h_changed:
-            self.unproductive_counterexample = None
-        if res.status == EQStatus.REPAIRED:
-            self._emit(EventKind.REPAIRED)
-            return None
-
-        assert res.counterexample is not None
-        if res.from_repair:
+        if answer.kind is EQAnswerKind.REPAIRED:
+            self.unproductive_counterexample = None           # H changed
+            if answer.counterexample is None:
+                self._emit(EventKind.REPAIRED)
+                return None
             logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
-                        self.iteration, res.counterexample)
-        else:
-            logger.info("Iteration %d | Counterexample: %s", self.iteration, res.counterexample)
-        return res.counterexample
+                        self.iteration, answer.counterexample)
+            return answer.counterexample
+
+        logger.info("Iteration %d | Counterexample: %s", self.iteration, answer.counterexample)
+        return answer.counterexample
 
     def record_unnormalisable(self, counterexample: GCI) -> None:
         """Skip a counterexample whose oracle answers contradicted Lemma 4; stop on repeat."""

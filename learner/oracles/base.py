@@ -1,6 +1,6 @@
 """
-Oracle abstract base class, oracle exceptions, and MQ step tracking (which step of
-the algorithm asked an MQ: only for the log and the report).
+Oracle abstract base class, oracle exceptions, the EQ's answer (``EQAnswer``), and MQ
+step tracking (which step of the algorithm asked an MQ: only for the log and the report).
 
 Defines the teacher interface (``Oracle``) used by ``learner/el_algorithm.py``
 and ``learner/repair.py``, along with the steps of the algorithm (``Step``) and the
@@ -13,6 +13,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections import Counter
 from contextlib import contextmanager
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Callable, Iterator, Optional
 
@@ -73,7 +74,7 @@ def in_step(name: Step, MQ: Callable[[GCI], bool]) -> Callable[[GCI], bool]:
 
 
 # ---------------------------------------------------------------------------
-# Oracle exceptions & abstract base class
+# Oracle exceptions, the EQ's answer, & abstract base class
 # ---------------------------------------------------------------------------
 
 class OracleError(ValueError):
@@ -83,6 +84,27 @@ class OracleError(ValueError):
     ``learn_el_terminology`` stops on it with a warning and returns the H
     learned so far, instead of losing it to an exception.
     """
+
+
+class EQAnswerKind(StrEnum):
+    """How an EQ ended (``EQAnswer.kind``)."""
+
+    COUNTEREXAMPLE = "counterexample"   # a GCI that O entails and H does not
+    COMPLETE = "complete"               # H ≡ O: the teacher names no counterexample
+    REPAIRED = "repaired"               # a repair during the EQ changed H, so the EQ ended (runs with repair)
+
+
+@dataclass(frozen=True)
+class EQAnswer:
+    """The teacher's answer to one EQ (``Oracle.EQ``).
+
+    *counterexample*: with ``COUNTEREXAMPLE``, the counterexample; with ``REPAIRED``, the
+    proposal the repair confirmed (H now misses it and the teacher confirmed it on its
+    own), to learn in this round, or None.
+    """
+
+    kind: EQAnswerKind
+    counterexample: Optional[GCI] = None
 
 
 class Oracle(ABC):
@@ -96,8 +118,8 @@ class Oracle(ABC):
       h_reasoner           the reasoner over H the teacher was set up with; the
                            learner's ``Hypothesis`` keeps it in step with H.
       _MQ(gci)             does O entail *gci*?  (behind ``MQ``)
-      _EQ(H)               a GCI entailed by O but not by H, or None if H ≡ O
-                           (behind ``EQ``).
+      _EQ(H)               a GCI entailed by O but not by H, or None if H ≡ O or a
+                           repair during it changed H (behind ``EQ``).
       and may extend       ``start_run`` (more per-run state), ``direct_MQ`` (when its
                            MQs consult H).
 
@@ -105,8 +127,9 @@ class Oracle(ABC):
       start_run()          before learning: zero the counts, forget the previous run.
       MQ(gci)              membership query: counts it, answers no to what implies a
                            refuted statement, else asks ``_MQ``.
-      EQ(H, repair)        equivalence query: counts it and asks ``_EQ``.  In a run
-                           with repair, *repair* is the learner's per-proposal repair
+      EQ(H, repair)        equivalence query: counts it, asks ``_EQ`` and answers with an
+                           ``EQAnswer``: a counterexample, complete, or repaired.  In a
+                           run with repair, *repair* is the learner's per-proposal repair
                            callback for this EQ (``repair_proposal``).
       mq_count, eq_count   the counts, for the events and the report; ``mq_by_step``
                            counts the MQs by the step of the algorithm asking (``Step``).
@@ -120,7 +143,7 @@ class Oracle(ABC):
     A teacher may call, during its EQ or in an MQ it asks without ``MQ``
       repair_proposal(gci) repair H from a proposal *gci* that already follows from H;
                            if the returned ``RepairResult.changed`` is True, the teacher
-                           returns ``None`` to end this EQ cleanly.
+                           ends this EQ (``_EQ`` returns None; ``EQ`` answers REPAIRED).
       repairing            whether this EQ has the learner's repair callback.
       is_refuted(gci)      whether *gci* implies a refuted statement.
       count_mq()           count an MQ asked without ``MQ``.
@@ -211,8 +234,9 @@ class Oracle(ABC):
 
     def repair_proposal(self, gci: GCI) -> Optional[RepairResult]:
         """Ask the learner's repair callback to repair H from *gci* (a proposal that
-        already follows from H).  Returns whether H changed and how the repair left
-        (``learner.repair``), or None when repair is disabled for this EQ."""
+        already follows from H).  Returns what the repair did (``RepairResult``: whether
+        H changed, how the repair left, the proposal if it confirmed it), or None when
+        repair is disabled for this EQ."""
         if self._repair_handler is None:
             return None
         return self._repair_handler(gci)
@@ -221,24 +245,44 @@ class Oracle(ABC):
         self,
         hypothesis: set[GCI],
         repair: Optional[Callable[[GCI], RepairResult]] = None,
-    ) -> Optional[GCI]:
+    ) -> EQAnswer:
         """
-        Equivalence query: given the current hypothesis H, return either:
-          - A *positive* counterexample: a GCI entailed by O but not by H, or
-          - None, meaning H ≡ O (or, when *repair* reported ``changed=True``, that
-            this EQ stopped early after repairing H).
+        Equivalence query: given the current hypothesis H, answer (an ``EQAnswer``)
+          - ``COUNTEREXAMPLE``: a *positive* counterexample, a GCI entailed by O but not by H;
+          - ``COMPLETE``: H ≡ O;
+          - ``REPAIRED``: a repair during this EQ changed H, so the EQ ended (with the
+            proposal the repair confirmed, if it confirmed one).
 
         *repair* is the learner's per-proposal repair callback in a run with repair:
-        during this EQ, ``repair_proposal(gci)`` calls it.
+        during this EQ, ``repair_proposal(gci)`` calls it.  ``_EQ`` returns None both when
+        H is complete and after a repair that changed H; the answer tells them apart from
+        what the callback returned.
 
-        Increments ``eq_count`` and delegates to ``_EQ``.
+        Increments ``eq_count`` and delegates to ``_EQ``.  An ``OracleError`` (no usable
+        answer) propagates.
         """
         self.eq_count += 1
-        self._repair_handler = repair
+        repaired = False                       # a repair during this EQ changed H
+        confirmed: Optional[GCI] = None        # the first proposal a repair confirmed
+
+        def handler(gci: GCI) -> RepairResult:
+            nonlocal repaired, confirmed
+            result = repair(gci)
+            repaired = repaired or result.changed
+            if confirmed is None:
+                confirmed = result.confirmed
+            return result
+
+        self._repair_handler = handler if repair is not None else None
         try:
-            return self._EQ(hypothesis)
+            counterexample = self._EQ(hypothesis)
         finally:
             self._repair_handler = None
+        if repaired:
+            return EQAnswer(EQAnswerKind.REPAIRED, confirmed)
+        if counterexample is None:
+            return EQAnswer(EQAnswerKind.COMPLETE)
+        return EQAnswer(EQAnswerKind.COUNTEREXAMPLE, counterexample)
 
     @abstractmethod
     def _MQ(self, gci: GCI) -> bool:

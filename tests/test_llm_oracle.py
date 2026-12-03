@@ -59,7 +59,7 @@ from utils.llm.llm_backend import (
 )
 from learner.el_types import ELConcept, GCI
 from learner.essentials import desaturate
-from learner.oracles.base import OracleError, Step, step
+from learner.oracles.base import EQAnswerKind, OracleError, Step, step
 from learner.repair import RepairResult
 from learner.prompts import llm_prompts as prompts
 from utils.el.el_syntax import (
@@ -149,12 +149,12 @@ def test_3_stale_cached_response_regenerated(tmp_path):
 
 def test_4_eq_none_and_counterexample(tmp_path):
     oracle = _oracle(tmp_path, ["none"])
-    assert oracle.EQ(set()) is None
+    assert oracle.EQ(set()).kind == EQAnswerKind.COMPLETE
 
     (tmp_path / "b").mkdir()
     # counterexample, then the MQ confirming the counterexample
     oracle = _oracle(tmp_path / "b", ["Reasoning...\nA SubClassOf B", "True"])
-    assert oracle.EQ(set()) == _GCI
+    assert oracle.EQ(set()).counterexample == _GCI
 
 
 def test_5_inconsistent_counterexample_raises(tmp_path):
@@ -176,7 +176,7 @@ def test_6_cache_separated_by_budget(tmp_path):
 
 def test_8_unusable_counterexample_asked_again(tmp_path):
     oracle = _oracle(tmp_path, ["Cat SubClassOf Animal", "A SubClassOf B", "True"])
-    assert oracle.EQ(set()) == _GCI
+    assert oracle.EQ(set()).counterexample == _GCI
     first, retry = oracle._pipe.prompts[0], oracle._pipe.prompts[1]
     assert "could not be used" not in first
     assert "Animal, Cat are not concept names in scope" in retry
@@ -251,7 +251,7 @@ def test_15_h_entailed_counterexample_asked_again(tmp_path):
     other = GCI(ELConcept({"B"}), ELConcept({"A"}))
     oracle = _oracle(tmp_path, ["B SubClassOf A", "A SubClassOf B", "True"])
     oracle._h_reasoner = lambda gci: gci == other
-    assert oracle.EQ({other}) == _GCI
+    assert oracle.EQ({other}).counterexample == _GCI
     assert "could not be used: 'B SubClassOf A' already follows from H" in oracle._pipe.prompts[1]
 
 
@@ -259,7 +259,7 @@ def test_16_eq_system_message_and_budget(tmp_path):
     oracle = _oracle(tmp_path, ["A SubClassOf B", "True"])
     oracle._max_new_tokens = 2               # the paper's MQ budget
     oracle._eq_system_msg = "eq system"
-    assert oracle.EQ(set()) == _GCI
+    assert oracle.EQ(set()).counterexample == _GCI
     assert oracle._pipe.systems == ["eq system", MQ_SYSTEM_PROMPT]   # counterexample, check
     assert oracle._pipe.budgets == [EQ_MIN_NEW_TOKENS, 2]
 
@@ -309,7 +309,7 @@ def test_20_role_repair_needs_a_role_in_scope(tmp_path):
 
 def test_21_counterexample_check_in_natural_language(tmp_path):
     oracle = _oracle(tmp_path, ["A SubClassOf B", "True"])
-    assert oracle.EQ(set()) == _GCI
+    assert oracle.EQ(set()).counterexample == _GCI
     assert oracle._pipe.prompts[1] == prompts.mq_prompt(_GCI)
     assert oracle.mq_count == 1
 
@@ -334,7 +334,7 @@ def test_23_no_line_parses_reports_the_last(tmp_path):
 
 def test_24_check_system_prompt(tmp_path):
     oracle = _oracle(tmp_path, ["A SubClassOf B", "True", "True"])
-    assert oracle.EQ(set()) == _GCI
+    assert oracle.EQ(set()).counterexample == _GCI
     assert oracle._pipe.systems[1] == MQ_SYSTEM_PROMPT == "Answer with only True or False."
     assert oracle.MQ(GCI(ELConcept({"B"}), ELConcept({"A"}))) is True
     assert oracle._pipe.systems[2] == MQ_SYSTEM_PROMPT
@@ -345,8 +345,8 @@ def test_25_rejections_remembered_across_eqs(tmp_path, memory):
     oracle = _oracle(tmp_path, ["A SubClassOf B", "no", "B SubClassOf A", "True",
                                 "B SubClassOf A"])
     oracle._eq = EQSettings(memory=memory)
-    assert oracle.EQ(set()) == GCI(ELConcept({"B"}), ELConcept({"A"}))
-    assert oracle.EQ(set()) == GCI(ELConcept({"B"}), ELConcept({"A"}))
+    assert oracle.EQ(set()).counterexample == GCI(ELConcept({"B"}), ELConcept({"A"}))
+    assert oracle.EQ(set()).counterexample == GCI(ELConcept({"B"}), ELConcept({"A"}))
     assert oracle._pipe.calls == (5 if memory else 4)
     if memory:
         assert "do not propose it again: 'A SubClassOf B'" in oracle._pipe.prompts[4]
@@ -360,7 +360,7 @@ def test_26_only_counterexamples_sampled(tmp_path):
     oracle._engine.pipe = lambda messages, generation_config=None: (configs.append(generation_config),
                                                                     pipe(messages))[1]
     oracle._eq, oracle._seed = EQSettings(temperature=1.0), 3
-    assert oracle.EQ(set()) == _GCI
+    assert oracle.EQ(set()).counterexample == _GCI
     counterexample, check = configs
     assert not check.do_sample
     assert counterexample.do_sample and counterexample.temperature == 1.0
@@ -414,7 +414,7 @@ def test_32_brackets_and_tuples(tmp_path, response, expected):
 
 def test_35_check_question(tmp_path):
     oracle = _oracle(tmp_path, ["A SubClassOf B", "True"])
-    assert oracle.EQ(set()) == _GCI
+    assert oracle.EQ(set()).counterexample == _GCI
     assert oracle._pipe.prompts[1] == "Can A be considered a subcategory of 'B'?"
 
 
@@ -425,7 +425,7 @@ def test_36_failed_eq_reasons_carried(tmp_path, memory):
     oracle._eq = EQSettings(attempts=2, memory=memory)
     with pytest.raises(OracleError):
         oracle.EQ(set())
-    assert oracle.EQ(set()) == GCI(ELConcept({"B"}), ELConcept({"A"}))
+    assert oracle.EQ(set()).counterexample == GCI(ELConcept({"B"}), ELConcept({"A"}))
     second = oracle._pipe.prompts[3]
     assert "'not a statement' is not of the form" in second
     assert ("do not propose it again: 'A SubClassOf B'" in second) == memory
@@ -501,7 +501,7 @@ def test_40_repeated_eq_is_a_new_prompt(tmp_path):
     assert not any("in a row" in p for p in first)
     assert all("The previous equivalence query in a row gave no usable answer" in p for p in second)
     assert set(first).isdisjoint(second)
-    assert oracle.EQ(set()) == _GCI                      # a usable counterexample resets the count
+    assert oracle.EQ(set()).counterexample == _GCI                      # a usable counterexample resets the count
     assert "The previous 2 equivalence queries in a row" in oracle._pipe.prompts[6]
     assert oracle._failed_eqs == 0
 
@@ -512,7 +512,7 @@ def test_41_proposals_recorded_unlabelled_and_labelled_post_run(tmp_path, capsys
     responses = ["not a statement", "B SubClassOf A", "no", "A SubClassOf B", "True"]
     oracle = _oracle(tmp_path, responses)
     oracle._verbose = True
-    assert oracle.EQ(set()) == _GCI
+    assert oracle.EQ(set()).counterexample == _GCI
     out = capsys.readouterr().out
     assert dict(oracle.eq_outcomes) == {"unusable": 1, "rejected": 1, "accepted": 1}
     assert "in O]" not in out
@@ -561,14 +561,14 @@ def test_43_mqs_use_natural_language_check_prompt(tmp_path):
 def test_44_counterexample_budget(tmp_path):
     oracle = _oracle(tmp_path, ["not a statement", "A SubClassOf B", "True"])
     oracle._eq = EQSettings(max_new_tokens=4096)
-    assert oracle.EQ(set()) == _GCI
+    assert oracle.EQ(set()).counterexample == _GCI
     assert oracle._pipe.budgets == [4096, 4096, 16]   # 2 attempts, check
     # Raising oracle.max_new_tokens propagates to EQs (eq.max_new_tokens never clamps it down).
     (tmp_path / "higher").mkdir()
     oracle2 = _oracle(tmp_path / "higher", ["A SubClassOf B", "True"])
     oracle2._max_new_tokens = 16384
     oracle2._eq = EQSettings(max_new_tokens=8192)
-    assert oracle2.EQ(set()) == _GCI
+    assert oracle2.EQ(set()).counterexample == _GCI
     assert oracle2._pipe.budgets == [16384, 16384]
     with pytest.raises(ValueError, match="max_new_tokens must be at least 1"):
         EQSettings(max_new_tokens=0)
@@ -579,7 +579,7 @@ def test_45_query_stats(tmp_path):
     other = GCI(ELConcept({"B"}), ELConcept({"A"}))
     oracle = _oracle(tmp_path, ["A SubClassOf B", "True", "True"])
     with step(Step.EQ):
-        assert oracle.EQ(set()) == _GCI                 # counterexample, check (an MQ)
+        assert oracle.EQ(set()).counterexample == _GCI                 # counterexample, check (an MQ)
     with step(Step.SATURATION):
         assert oracle.MQ(other) is True                 # fresh MQ
         assert oracle.MQ(other) is True                 # asked again: from the cache
@@ -652,7 +652,7 @@ def test_49b_el_rules_prompt_option(tmp_path):
         (tmp_path / str(enabled)).mkdir()
         oracle = _oracle(tmp_path / str(enabled), ["A SubClassOf B", "True"])
         oracle._eq = EQSettings(el_rules=enabled)
-        assert oracle.EQ(set()) == _GCI
+        assert oracle.EQ(set()).counterexample == _GCI
         prompt = oracle._pipe.prompts[0]
         assert (prompts.EL_RULES_LINE in prompt) is enabled
 
@@ -666,7 +666,7 @@ def test_50_explain_setting_in_retry_lines(tmp_path):
         oracle = _oracle(tmp_path / str(explain), responses)
         oracle._eq = EQSettings(attempts=4, explain=explain)
         oracle._h_reasoner = lambda gci: gci in (trivial, other)
-        assert oracle.EQ({other}) == _GCI
+        assert oracle.EQ({other}).counterexample == _GCI
         last = oracle._pipe.prompts[-2]       # the last counterexample prompt; then the check
         assert "'A and B SubClassOf A' already follows from H" in last
         assert ("true of anything" in last) is explain
@@ -676,7 +676,7 @@ def test_50_explain_setting_in_retry_lines(tmp_path):
 
 def test_51_repeated_reason_listed_once(tmp_path):
     oracle = _oracle(tmp_path, ["not a statement", "not a statement", "A SubClassOf B", "True"])
-    assert oracle.EQ(set()) == _GCI
+    assert oracle.EQ(set()).counterexample == _GCI
     second, third = oracle._pipe.prompts[1], oracle._pipe.prompts[2]
     assert "(you gave this answer" not in second
     assert third.count("'not a statement'") == 1
@@ -692,7 +692,7 @@ def test_52_names_sorted_in_every_attempt(tmp_path):
     names = {"A", "B", "C", "D", "E", "F", "G", "H"}
     oracle = _oracle(tmp_path, ["not a statement", "A SubClassOf B", "True"])
     oracle._sig = set(names)
-    assert oracle.EQ(set()) == _GCI
+    assert oracle.EQ(set()).counterexample == _GCI
     assert _scope_line(oracle._pipe.prompts[0]) == _scope_line(oracle._pipe.prompts[1]) == sorted(names)
 
 
@@ -711,13 +711,13 @@ def test_53_eq_mask_phase(tmp_path):
     oracle._eq = EQSettings(mask=2, memory=True)
     H: set[GCI] = set()
 
-    assert oracle.EQ(H) == _gci("A SubClassOf B")
+    assert oracle.EQ(H).counterexample == _gci("A SubClassOf B")
     assert _scope_line(oracle._pipe.prompts[0]) == ["A", "B", "C", "D"]
     H.add(_gci("A SubClassOf B"))
     oracle._rejected = ("A SubClassOf D",)
 
     start = len(oracle._pipe.prompts)
-    assert oracle.EQ(H) == _gci("C SubClassOf D")
+    assert oracle.EQ(H).counterexample == _gci("C SubClassOf D")
     eq2 = oracle._pipe.prompts[start:]
     assert len(eq2) == 3   # two attempts, the check
     for prompt in eq2[:2]:
@@ -728,13 +728,13 @@ def test_53_eq_mask_phase(tmp_path):
     H.add(_gci("C SubClassOf D"))
 
     start = len(oracle._pipe.prompts)
-    assert oracle.EQ(H) == _gci("D SubClassOf B")
+    assert oracle.EQ(H).counterexample == _gci("D SubClassOf B")
     assert _scope_line(oracle._pipe.prompts[start]) == ["B", "D"]
     H.add(_gci("D SubClassOf B"))
     assert oracle._mask_accepted == 2
 
     start = len(oracle._pipe.prompts)
-    assert oracle.EQ(H) == _gci("B SubClassOf D")
+    assert oracle.EQ(H).counterexample == _gci("B SubClassOf D")
     last = oracle._pipe.prompts[start]
     assert _scope_line(last) == ["A", "B", "C", "D"]
     assert "A SubClassOf B" in last and "C SubClassOf D" in last
@@ -767,7 +767,7 @@ def test_55_check_domain_names(tmp_path):
         settings=QuerySettings(mq=MQSettings(check_domain="names"), max_new_tokens=16),
     )
     oracle._sig = {"A", "B", "owl:Thing"}
-    assert oracle.EQ(set()) == _GCI
+    assert oracle.EQ(set()).counterexample == _GCI
     base = MQ_SYSTEM_PROMPT
     note = ("The statements use these category names: A, B; and these relations: r. They all "
             "come from one domain. Read each name in the sense it has in that domain, together "
@@ -841,14 +841,14 @@ def test_59_eq_none_answer(tmp_path):
     (tmp_path / "off").mkdir()
     oracle = _oracle(tmp_path / "off", ["none", "A SubClassOf B", "True"])
     oracle._eq = EQSettings(none=False)
-    assert oracle.EQ(set()) == _GCI
+    assert oracle.EQ(set()).counterexample == _GCI
     assert NONE_LINE not in oracle._pipe.prompts[0]
     assert oracle.eq_outcomes["unusable"] == 1
 
     # Default (on): the prompt offers it, and a bare "none" (after reasoning, any case) ends learning.
     (tmp_path / "on").mkdir()
     oracle = _oracle(tmp_path / "on", ["<think>nothing left</think>\n**None.**"])
-    assert oracle.EQ(set()) is None
+    assert oracle.EQ(set()).kind == EQAnswerKind.COMPLETE
     assert NONE_LINE in oracle._pipe.prompts[0]
     assert oracle.eq_outcomes["none"] == 1 and oracle._failed_eqs == 0
 
@@ -859,7 +859,7 @@ def test_59_eq_none_answer(tmp_path):
     # A statement that merely mentions "none" is still parsed as a statement.
     (tmp_path / "stmt").mkdir()
     oracle = _oracle(tmp_path / "stmt", ["none\nA SubClassOf B", "True"])
-    assert oracle.EQ(set()) == _GCI
+    assert oracle.EQ(set()).counterexample == _GCI
 
     # Masked phase: not offered (the prompt shows only part of H), so "none" is unusable.
     (tmp_path / "mask").mkdir()
@@ -867,8 +867,8 @@ def test_59_eq_none_answer(tmp_path):
                                           "none", "B SubClassOf C", "True"])
     oracle._sig = {"A", "B", "C"}
     oracle._eq = EQSettings(none=True, mask=1)
-    H = {oracle.EQ(set())}
-    assert oracle.EQ(H) == _gci("B SubClassOf C")       # A is masked
+    H = {oracle.EQ(set()).counterexample}
+    assert oracle.EQ(H).counterexample == _gci("B SubClassOf C")       # A is masked
     assert NONE_LINE not in oracle._pipe.prompts[2]
     assert oracle.eq_outcomes["unusable"] == 1
 
@@ -878,7 +878,7 @@ def test_59_eq_none_answer(tmp_path):
 def test_60_attempts_after_a_rejection_keep_their_label(tmp_path):
     oracle = _oracle(tmp_path, ["B SubClassOf A", "no", "A SubClassOf B", "True"])
     with step(Step.EQ):
-        assert oracle.EQ(set()) == _GCI
+        assert oracle.EQ(set()).counterexample == _GCI
     kinds = {kind for _, kind in oracle.query_stats}
     assert kinds == {"EQ (counterexample)", "MQ (check)"}
     assert oracle.query_stats[("EQ", "EQ (counterexample)")]["asked"] == 2
@@ -897,7 +897,7 @@ def test_61_eq_start_timestamp(tmp_path, capsys):
 def test_62_check_rejects_a_refuted_proposal(tmp_path):
     oracle = _oracle(tmp_path, ["A SubClassOf B", "B SubClassOf A", "True"])
     oracle.refuted = [_GCI]
-    assert oracle.EQ(set()) == _gci("B SubClassOf A")
+    assert oracle.EQ(set()).counterexample == _gci("B SubClassOf A")
     assert oracle._pipe.calls == 3                    # two proposals, one check
     assert oracle.eq_outcomes["rejected"] == 1
 
@@ -947,12 +947,12 @@ def test_66_repaired_eq_starts_the_next_eq_clean(tmp_path):
         oracle._eq = EQSettings(attempts=1)
         oracle._h_reasoner = lambda gci: gci == other
         if repaired:
-            assert oracle.EQ({other}, repair=lambda g: RepairResult(True, "repaired")) is None
+            assert oracle.EQ({other}, repair=lambda g: RepairResult(True, "repaired")).kind == EQAnswerKind.REPAIRED
         else:
             with pytest.raises(OracleError):
                 oracle.EQ({other})                   # its one proposal follows from H
         oracle._h_reasoner = lambda gci: False       # the repair weakened H
-        assert oracle.EQ(set()) == _GCI
+        assert oracle.EQ(set()).counterexample == _GCI
         counterexample = oracle._pipe.prompts[1]
         assert ("in a row gave no usable answer" in counterexample) is not repaired
         assert ("'B SubClassOf A' already follows from H" in counterexample) is not repaired
@@ -960,7 +960,7 @@ def test_66_repaired_eq_starts_the_next_eq_clean(tmp_path):
 
 def test_68_repair_proposal_ends_the_eq_when_h_changed(tmp_path, capsys):
     other = GCI(ELConcept({"B"}), ELConcept({"A"}))
-    # The repair changed H: the EQ ends cleanly (returns None), as a success for the next EQ.
+    # The repair changed H: the EQ ends cleanly (answers REPAIRED), as a success for the next EQ.
     (tmp_path / "changed").mkdir()
     oracle = _oracle(tmp_path / "changed", ["B SubClassOf A"])
     oracle._h_reasoner = lambda gci: gci == other
@@ -969,7 +969,7 @@ def test_68_repair_proposal_ends_the_eq_when_h_changed(tmp_path, capsys):
     assert oracle.EQ(
         {other},
         repair=lambda g: seen.append(g) or RepairResult(True, "α confirmed: …"),
-    ) is None
+    ).kind == EQAnswerKind.REPAIRED
     assert seen == [other]
     assert "repair exit: α confirmed: …; this EQ ends" in capsys.readouterr().out
     assert oracle._pipe.calls == 1 and oracle.eq_outcomes["repaired H"] == 1
@@ -983,7 +983,7 @@ def test_68_repair_proposal_ends_the_eq_when_h_changed(tmp_path, capsys):
     assert oracle.EQ(
         {other},
         repair=lambda g: asked.append(g) or RepairResult(False, "H unchanged"),
-    ) == _GCI
+    ).counterexample == _GCI
     assert "repair exit: H unchanged; the attempts go on" in capsys.readouterr().out
     assert asked == [other] and oracle.eq_outcomes["repaired H"] == 0
 
@@ -1212,7 +1212,7 @@ def test_74_repair_proposal_invoked_only_with_repair(tmp_path):
         oracle._h_reasoner = lambda gci: gci == other
         seen = []
         handler = (lambda g: seen.append(g) or RepairResult(False, "H unchanged")) if repairing else None
-        assert oracle.EQ({other}, repair=handler) == _GCI
+        assert oracle.EQ({other}, repair=handler).counterexample == _GCI
         assert seen == ([other] if repairing else [])
 
 

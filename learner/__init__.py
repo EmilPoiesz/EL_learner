@@ -29,7 +29,9 @@ H         the hypothesis: the GCIs learned so far
 Σ         the signature: O's concept names (and roles), given to the learner upfront
 MQ        membership query: does O entail this GCI?  (``Oracle.MQ``)
 EQ        equivalence query: does H equal O?  If not, the teacher gives a
-          counterexample, a GCI that O entails and H does not (``Oracle.EQ``)
+          counterexample, a GCI that O entails and H does not (``Oracle.EQ``, which
+          answers an ``EQAnswer``; in a run with repair it can also answer that a
+          repair during the EQ changed H)
 H_MQ      does H entail this GCI?  Asked of the reasoner over H, never of the teacher
 α         the O-essential that a round adds to H (Lines 5–10)
 Phase 1   Line 1: an MQ for every ordered pair of concept names, whose yes answers go
