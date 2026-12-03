@@ -6,7 +6,22 @@ when it reads H as a whole: the LLM then proposes a counterexample that already
 follows from H, mostly the correct core of a wrong H axiom (e.g.
 H: ``Bird ⊑ ∃lays.(Animal ⊓ Egg)``, proposed: ``Bird ⊑ ∃lays.Egg``).
 
-Default repair pipeline (``HypothesisRepairer``):
+When repair runs (``el_algorithm._LoopControl`` calls the ``Repairer``)
+-----------------------------------------------------------------------
+=====================================  ==========================  =============================
+When                                   Entry point                 Makes consistent
+=====================================  ==========================  =============================
+each round's start (also before a      ``prepare_round``           H with the refuted
+reused round)                          (``check_refuted``)         statements: H entails none
+during an EQ: the teacher's proposal   ``repair_callback(eq)`` →   H with the teacher's own
+already follows from H                 ``repair_from_proposal``    answers (the pipeline below)
+the EQ's counterexample already        ``repair_from_proposal``    the same, for a teacher that
+follows from H                                                     does not use the callback
+each counterexample, new or reused     ``filter_counterexample``   the counterexample with the
+                                                                   refuted statements
+=====================================  ==========================  =============================
+
+The repair pipeline from a proposal (``repair_from_proposal``, ``HypothesisRepairer``):
 
   1. **Select culprits** (``select_culprits``): find the H axioms that entail
      the proposal (one axiom, else a minimal justification via deletion).
@@ -18,7 +33,7 @@ Default repair pipeline (``HypothesisRepairer``):
      GCI implying a refuted statement without asking.
   4. **Enforce & weaken** (``enforce`` / ``weaken``): drop conjuncts from H that
      imply a refuted statement and dispute remaining justifications until H
-     entails no refuted statement (also checked at every EQ via ``check_refuted``).
+     entails no refuted statement (also checked at each round's start, ``check_refuted``).
   5. **Resolve proposal** (``resolve_proposal``): if H now misses the proposal
      and the teacher confirms it on its own, hand it back (``RepairResult.confirmed``):
      it is this EQ's counterexample, learned in the same round.
@@ -72,7 +87,7 @@ class RepairExit(StrEnum):
 
 @dataclass(frozen=True)
 class RepairResult:
-    """What one repair did (``HypothesisRepairer.repair_one``; a teacher gets it from
+    """What one repair did (``HypothesisRepairer.repair_from_proposal``; a teacher gets it from
     ``Oracle.repair_proposal``): whether H changed, how the repair left (a ``RepairExit``),
     and, when the exit is ``CONFIRMED``, the proposal to learn in this round."""
 
@@ -276,7 +291,7 @@ class HypothesisRepairer:
 
     def resolve_proposal(self, alpha: GCI, event: RepairEvent) -> RepairExit:
         """The repair's exit for *alpha* after weakening H: ``CONFIRMED`` when H now misses
-        it and the teacher confirms it on its own (``repair_one`` then hands it back, to
+        it and the teacher confirms it on its own (``repair_from_proposal`` then hands it back, to
         be learned in this round)."""
         oracle, H = self._bound()
         if H.entails(alpha):
@@ -290,10 +305,12 @@ class HypothesisRepairer:
     # Round-level entry points
     # ------------------------------------------------------------------
 
-    def repair_one(self, alpha: GCI, eq: int) -> RepairResult:
-        """Repair H from one proposal *alpha* that follows from H: whether H changed, the
-        repair's exit (also in its repair-log event), and *alpha* itself when the teacher
-        confirmed it (exit ``CONFIRMED``): this EQ's counterexample, learned in this round."""
+    def repair_from_proposal(self, alpha: GCI, eq: int) -> RepairResult:
+        """Repair H from one proposal *alpha* that follows from H (the pipeline in the module
+        docstring): whether H changed, the repair's exit (also in its repair-log event), and
+        *alpha* itself when the teacher confirmed it (exit ``CONFIRMED``): this EQ's
+        counterexample, learned in this round.  Both triggers come here: the teacher's call
+        during its EQ (``repair_callback``) and an EQ counterexample H already entails."""
         oracle, H = self._bound()
         if not H.entails(alpha):
             return RepairResult(False, RepairExit.UNCHANGED)
@@ -367,14 +384,8 @@ class HypothesisRepairer:
 
     def repair_callback(self, eq: int) -> Optional[Callable[[GCI], RepairResult]]:
         """The callback passed with EQ number *eq* (``Oracle.EQ``'s *repair*): the teacher
-        calls it on a proposal that already follows from H, and it repairs H from it."""
-        return lambda proposal: self.repair_one(proposal, eq)
-
-    def repair_entailed(self, alpha: GCI, eq: int) -> tuple[bool, Optional[GCI]]:
-        """Try to repair H when *alpha* already follows from H.
-        Returns ``(h_changed, confirmed_proposal_or_None)``."""
-        result = self.repair_one(alpha, eq)
-        return result.changed, result.confirmed
+        calls it on a proposal that already follows from H (``repair_from_proposal``)."""
+        return lambda proposal: self.repair_from_proposal(proposal, eq)
 
 
 class Repairer(Protocol):
@@ -387,7 +398,7 @@ class Repairer(Protocol):
     def prepare_round(self, eq: int) -> bool: ...
     def repair_callback(self, eq: int) -> Optional[Callable[[GCI], RepairResult]]: ...
     def filter_counterexample(self, gci: GCI, eq: int) -> Optional[GCI]: ...
-    def repair_entailed(self, alpha: GCI, eq: int) -> tuple[bool, Optional[GCI]]: ...
+    def repair_from_proposal(self, alpha: GCI, eq: int) -> RepairResult: ...
 
 
 class NoOpRepairer:
@@ -409,8 +420,8 @@ class NoOpRepairer:
     def filter_counterexample(self, gci: GCI, eq: int) -> Optional[GCI]:
         return gci
 
-    def repair_entailed(self, alpha: GCI, eq: int) -> tuple[bool, Optional[GCI]]:
-        return False, None
+    def repair_from_proposal(self, alpha: GCI, eq: int) -> RepairResult:
+        return RepairResult(False, RepairExit.UNCHANGED)       # no repair: H stays as it is
 
 
 NO_OP_REPAIRER = NoOpRepairer()

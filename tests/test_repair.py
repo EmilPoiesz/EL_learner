@@ -101,7 +101,7 @@ def test_56_repair_refutes_the_denied_part_and_weakens_H():
     O = {GCI(_BIRD, _ANIMAL)}
     oracle = _BeliefOracle(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird"})
     H = {GCI(_BIRD, ELConcept(frozenset({"Animal", "Backbone"})))}
-    result = bound_repairer(oracle, H).repair_one(GCI(_BIRD, _ANIMAL), 1)
+    result = bound_repairer(oracle, H).repair_from_proposal(GCI(_BIRD, _ANIMAL), 1)
     assert result.changed and result.confirmed is None     # H still implies the proposal
     assert oracle.refuted == [GCI(_BIRD, _BACKBONE)]
     assert H == {GCI(_BIRD, _ANIMAL)}
@@ -116,7 +116,7 @@ def test_57_repair_refutes_a_filler_part_by_part():
     oracle = _BeliefOracle(O, {GCI(_BIRD, lays(ELConcept(frozenset({"Animal", "Egg"}))))},
                            {"Animal", "Bird", "Egg"})
     H = {GCI(_BIRD, lays(ELConcept(frozenset({"Animal", "Egg"}))))}
-    result = bound_repairer(oracle, H).repair_one(GCI(_BIRD, lays(_EGG)), 1)
+    result = bound_repairer(oracle, H).repair_from_proposal(GCI(_BIRD, lays(_EGG)), 1)
     # Only the part denied on its own is refuted: it blocks every filler holding Animal.
     assert oracle.refuted == [GCI(_BIRD, lays(_ANIMAL))]
     assert H == set()
@@ -142,7 +142,7 @@ def test_59_repair_skips_a_proposal_true_of_anything():
     oracle = _BeliefOracle(O, set(), {"Animal", "Bird"})
     H = {GCI(_BIRD, _ANIMAL)}
     asked = oracle.mq_count
-    assert not bound_repairer(oracle, H).repair_one(GCI(_BIRD, ELConcept()), 1).changed
+    assert not bound_repairer(oracle, H).repair_from_proposal(GCI(_BIRD, ELConcept()), 1).changed
     assert oracle.mq_count == asked and H == {GCI(_BIRD, _ANIMAL)}
     assert oracle.repair_log[0]["outcome"] == "follows from the empty H, skipped"
 
@@ -305,13 +305,13 @@ def test_69_repair_exits():
 
     oracle = Denies({alpha}, set(), {"Animal", "Bird", "Egg"})
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
-    result = bound_repairer(oracle, H).repair_one(alpha, 1)
+    result = bound_repairer(oracle, H).repair_from_proposal(alpha, 1)
     assert result.changed and result.confirmed is None and result.exit == RepairExit.DENIED
     assert oracle.repair_log[-1]["exit"] == RepairExit.DENIED
     # Every part confirmed: nothing refuted, H unchanged.
     oracle = _BeliefOracle({alpha}, set(), {"Animal", "Bird", "Egg"})
     H = {alpha}
-    result = bound_repairer(oracle, H).repair_one(alpha, 1)
+    result = bound_repairer(oracle, H).repair_from_proposal(alpha, 1)
     assert not result.changed and result.exit == RepairExit.UNCHANGED
     assert oracle.repair_log[-1]["exit"] == RepairExit.UNCHANGED
 

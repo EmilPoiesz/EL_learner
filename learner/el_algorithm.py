@@ -293,8 +293,10 @@ class _LoopControl:
                 continue
 
             if self.H.entails(counterexample):
-                repaired, replacement = self.repairer.repair_entailed(counterexample, self.iteration)
-                if not repaired:
+                # The EQ's counterexample already follows from H (a teacher that does not hand
+                # such proposals to the repair during its EQ): the same repair, from here.
+                result = self.repairer.repair_from_proposal(counterexample, self.iteration)
+                if not result.changed:
                     self._stop(EventKind.STOPPED, "counterexample already entailed by H, and no repair changed H",
                                logging.WARNING,
                                "Counterexample %s is already entailed by H; it cannot refine H. "
@@ -302,10 +304,10 @@ class _LoopControl:
                                counterexample, self.iteration - 1)
                     return None
                 self.unproductive_counterexample = None
-                if replacement is None:
+                if result.confirmed is None:
                     self._emit(EventKind.REPAIRED)
                     continue
-                counterexample = replacement
+                counterexample = result.confirmed
                 logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
                             self.iteration, counterexample)
 
