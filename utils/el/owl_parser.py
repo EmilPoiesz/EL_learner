@@ -28,9 +28,9 @@ _ROLE_CHARACTERISTICS = (OWL.FunctionalProperty, OWL.InverseFunctionalProperty, 
                          OWL.IrreflexiveProperty)
 
 
-def extract_ontology(path: str, skipped: list[str] | None = None) -> tuple[set[str], set[GCI]]:
+def extract_ontology(path: str, skipped: list[str] | None = None) -> set[GCI]:
     """
-    The signature and the EL GCIs of the ontology file at *path*.
+    Parse the EL GCIs of the ontology file at *path*.
 
     Axioms that are not EL GCIs (e.g. definitions with owl:hasValue nominals,
     role domains and ranges) are left out, with a warning; when *skipped* is a
@@ -43,14 +43,13 @@ def extract_ontology(path: str, skipped: list[str] | None = None) -> tuple[set[s
     if skipped is None:
         skipped = []
 
-    sig: set[str] = set()
     gcis: set[GCI] = set()
 
     # owl:subClassOf translates directly to a GCI
     for subj, _, obj in g.triples((None, RDFS.subClassOf, None)):
         try:
-            lhs = parse_concept(g, subj, sig)
-            rhs = parse_concept(g, obj, sig)
+            lhs = parse_concept(g, subj)
+            rhs = parse_concept(g, obj)
             gcis.add(GCI(lhs=lhs, rhs=rhs))
         except ValueError as exc:
             skipped.append(f"SubClassOf of {_describe(subj)}: {exc}")
@@ -60,8 +59,8 @@ def extract_ontology(path: str, skipped: list[str] | None = None) -> tuple[set[s
     # owl:equivalentClass expands to two GCIs in both directions
     for subj, _, obj in g.triples((None, OWL.equivalentClass, None)):
         try:
-            a = parse_concept(g, subj, sig)
-            b = parse_concept(g, obj, sig)
+            a = parse_concept(g, subj)
+            b = parse_concept(g, obj)
             gcis.add(GCI(lhs=a, rhs=b))
             gcis.add(GCI(lhs=b, rhs=a))
         except ValueError as exc:
@@ -78,7 +77,7 @@ def extract_ontology(path: str, skipped: list[str] | None = None) -> tuple[set[s
         logger.warning("%d role axiom(s) left out of the parsed GCIs (the reasoners still "
                        "read them from the file): %s", len(role_axioms), ", ".join(sorted(role_axioms)))
 
-    return sig, gcis
+    return gcis
 
 
 def _describe(node) -> str:
@@ -111,14 +110,11 @@ def local_name(uri: URIRef) -> str:
     return uri_str.split("/")[-1]
 
 
-def parse_concept(g: Graph, node, sig: set[str] | None = None) -> ELConcept:
+def parse_concept(g: Graph, node) -> ELConcept:
     if isinstance(node, URIRef):
         if node == OWL.Thing:
             return ELConcept()
-        name = local_name(node)
-        if sig is not None:
-            sig.add(name)
-        return ELConcept(atoms=frozenset({name}))
+        return ELConcept(atoms=frozenset({local_name(node)}))
 
     if not isinstance(node, BNode):
         raise ValueError(f"Unexpected node type: {type(node)} for {node}")
@@ -129,7 +125,7 @@ def parse_concept(g: Graph, node, sig: set[str] | None = None) -> ELConcept:
         if role_node is None or filler_node is None:
             raise ValueError(f"Malformed owl:Restriction at {node}")
         role   = local_name(role_node)
-        filler = parse_concept(g, filler_node, sig)
+        filler = parse_concept(g, filler_node)
         return ELConcept(existentials=frozenset({(role, filler)}))
 
     list_head = g.value(node, OWL.intersectionOf)
@@ -138,7 +134,7 @@ def parse_concept(g: Graph, node, sig: set[str] | None = None) -> ELConcept:
         combined_atoms: set[str] = set()
         combined_existentials: set[tuple] = set()
         for member in members:
-            part = parse_concept(g, member, sig)
+            part = parse_concept(g, member)
             combined_atoms        |= part.atoms
             combined_existentials |= part.existentials
         return ELConcept(

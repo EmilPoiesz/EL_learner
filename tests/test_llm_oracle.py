@@ -1321,3 +1321,39 @@ def test_80_mq_natural_language_and_desaturate(tmp_path):
     oracle._sig = {"Dog", "Mammal", "Cat"}
     assert oracle.MQ(GCI(E("Dog", "Mammal"), E("Cat"))) is True
     assert oracle._pipe.prompts == ["Can Dog be considered a subcategory of 'Cat'?"]
+
+
+def test_83_close_does_not_close_borrowed_h_reasoner(tmp_path):
+    class BorrowedReasoner:
+        def __init__(self):
+            self.closed = False
+
+        def __call__(self, gci):
+            return False
+
+        def close(self):
+            self.closed = True
+
+    borrowed = BorrowedReasoner()
+    oracle = _oracle(tmp_path, ["True"], h_reasoner=borrowed)
+    oracle.close()
+    assert not borrowed.closed
+
+
+def test_84_cache_store_prompts_writes_json(tmp_path):
+    import json
+    import sqlite3
+    from utils.llm.cache.cache import LLMCache
+
+    db_path = str(tmp_path / "prompts.db")
+    cache = LLMCache(enabled=True, db_path=db_path, store_prompts=True)
+    messages = [{"role": "system", "content": "Answer"}, {"role": "user", "content": "Bird ⊑ Animal"}]
+    try:
+        cache.set("stub", messages, "True")
+    finally:
+        cache.close()
+
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute("SELECT prompt FROM prompts").fetchone()
+    assert row is not None
+    assert json.loads(row[0]) == messages

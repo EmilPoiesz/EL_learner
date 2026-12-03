@@ -28,12 +28,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Callable, Iterable
 
 from learner.el_types import GCI, all_statements, rhs_conjuncts
 
+logger = logging.getLogger(__name__)
 _PROJECT_ROOT = str(Path(__file__).resolve().parents[2])
 
 
@@ -157,14 +159,15 @@ def score_against_reference(
     ref_abs = _resolve(reference_path, project_root)
     firm_abs = _resolve(firm_path, project_root) if firm_path else None
 
-    reviewed: set[str] = set()
+    reviewed: set[str] | None = None
     if reviewed_statements_path:
         rev_abs = _resolve(reviewed_statements_path, project_root)
         if os.path.isfile(rev_abs):
             with open(rev_abs, encoding="utf-8") as f:
                 data = json.load(f)
-            if isinstance(data, list):
-                reviewed = {str(x) for x in data}
+            reviewed = {str(x) for x in data} if isinstance(data, list) else set()
+        else:
+            logger.warning("Reviewed statements file not found: %s", rev_abs)
 
     cp = build_classpath(os.path.join(project_root, "java"))
     excluded: set[GCI] = set()
@@ -185,8 +188,9 @@ def score_against_reference(
         for c in rhs_conjuncts(g.rhs)
         if not O_MQ(part := GCI(g.lhs, c))
     }
-    unreviewed = sorted(str(g) for g in extra_conj if str(g) not in reviewed)
-    ref_hash = reference_fingerprint(ref_abs, firm_abs, reviewed if reviewed_statements_path else None)
+    reviewed_set = reviewed or set()
+    unreviewed = sorted(str(g) for g in extra_conj if str(g) not in reviewed_set)
+    ref_hash = reference_fingerprint(ref_abs, firm_abs, reviewed)
     return {
         "reference": reference_path,
         "firm": firm_path,

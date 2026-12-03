@@ -117,3 +117,74 @@ def test_6_exclude_and_reference_fingerprint(tmp_path):
     assert reference_fingerprint(str(f1), str(f2), {"A ⊑ B"}) != h1
     f1.write_text("ref-v1")
     assert reference_fingerprint(str(f1), str(f2), {"A ⊑ B", "B ⊑ A"}) != h1
+
+
+def test_7_encode_is_deterministic():
+    from utils.reasoning.java_utils import encode
+
+    c = ELConcept(
+        atoms={"Zebra", "Animal", "Bird"},
+        existentials={
+            ("s", ELConcept({"B", "A"})),
+            ("r", ELConcept({"D", "C"})),
+        },
+    )
+    assert encode(c) == "AND:(Animal),(Bird),(Zebra),(SOME:r:(AND:(C),(D))),(SOME:s:(AND:(A),(B)))"
+
+
+def test_8_java_cleanup_kills_hung_process():
+    import io
+    import subprocess
+    from utils.reasoning.elk_reasoner import ELKReasoner
+    from utils.reasoning.java_utils import start_gateway
+
+    class HungProc:
+        def __init__(self, stderr_text: bytes = b"boom"):
+            self.stdout = io.BytesIO(b"")
+            self.stderr = io.BytesIO(stderr_text)
+            self.terminated = False
+            self.killed = False
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            if not self.killed:
+                raise subprocess.TimeoutExpired("java", timeout)
+            return 0
+
+        def kill(self):
+            self.killed = True
+
+    proc = HungProc(b"startup failed")
+    with pytest.raises(RuntimeError, match="startup failed"):
+        start_gateway(proc, timeout=0.1)
+    assert proc.terminated and proc.killed
+
+    reasoner = ELKReasoner.__new__(ELKReasoner)
+    proc2 = HungProc()
+    reasoner._java_proc = proc2
+    reasoner.close()
+    assert proc2.terminated and proc2.killed
+
+
+def test_9_missing_reviewed_statements_warns(tmp_path, caplog):
+    from utils.el.owl_parser import save_ontology
+    from utils.experiment.evaluation import reference_fingerprint, score_against_reference
+
+    A, B = ELConcept({"A"}), ELConcept({"B"})
+    ref_path = tmp_path / "ref.owl"
+    save_ontology({GCI(A, B)}, str(ref_path))
+    missing_rev = tmp_path / "does_not_exist.json"
+
+    with caplog.at_level("WARNING", logger="utils.experiment.evaluation"):
+        res = score_against_reference(
+            {GCI(A, B)},
+            lambda g: g == GCI(A, B),
+            lambda g: False,
+            str(ref_path),
+            reviewed_statements_path=str(missing_rev),
+        )
+    assert "Reviewed statements file not found" in caplog.text
+    assert res["reference_hash"] == reference_fingerprint(str(ref_path), None, None)
+    assert res["unreviewed"] == [str(GCI(A, B))]

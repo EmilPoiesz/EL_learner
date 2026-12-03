@@ -114,6 +114,14 @@ class LearnerSettings:
     saturation: str = "paper"
     repair: RepairSpec = False
 
+    def __post_init__(self) -> None:
+        if self.max_eqs < 0:
+            raise ValueError(f"max_eqs must be at least 0, not {self.max_eqs}")
+        if self.max_failed_eqs < 0:
+            raise ValueError(f"max_failed_eqs must be at least 0, not {self.max_failed_eqs}")
+        if self.saturation not in ("paper", "hierarchy"):
+            raise ValueError(f"saturation must be 'paper' or 'hierarchy', not {self.saturation!r}")
+
 
 def learn_el_terminology(
     oracle: Oracle,

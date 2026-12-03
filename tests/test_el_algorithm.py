@@ -435,3 +435,13 @@ def test_74_learned_event_reports_only_what_was_added(monkeypatch):
     assert first["added"] is None and first["links"] == [str(CAT_LINK)]
     later = [r for r in rows if r["event"] == "learned"][1:]
     assert later and all(r["added"] is not None and r["links"] == [] for r in later)
+
+
+def test_75_learner_settings_validation():
+    with pytest.raises(ValueError, match="max_eqs"):
+        LearnerSettings(max_eqs=-1)
+    with pytest.raises(ValueError, match="max_failed_eqs"):
+        LearnerSettings(max_failed_eqs=-1)
+    with pytest.raises(ValueError, match="saturation"):
+        LearnerSettings(saturation="invalid")
+    assert LearnerSettings(max_eqs=0, max_failed_eqs=0, saturation="hierarchy").saturation == "hierarchy"

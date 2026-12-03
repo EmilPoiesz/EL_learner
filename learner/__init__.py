@@ -37,6 +37,6 @@ proposal  what an LLM teacher names at an EQ, before its own check (an MQ) accep
           as the counterexample
 refuted   a statement the repair step found the teacher denies when asked on its own;
           later MQs answer no to every GCI that implies it
-judge     ELK over O (and over reviewed references), used only to score H after a
-          run (``run.py``); never asked during learning
+o_reasoner  ELK over O (and over reviewed references), used only to score H after a
+            run (``run.py``); never asked during learning
 """

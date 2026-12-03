@@ -1,3 +1,4 @@
+import json
 from typing import Optional
 
 from .hashing import stable_hash
@@ -51,7 +52,7 @@ class LLMCache:
 
         prompt_str = None
         if self.store_prompts:
-            prompt_str = str(messages)
+            prompt_str = json.dumps(messages, ensure_ascii=False)
 
         self.backend.set(key, value, prompt=prompt_str)
 

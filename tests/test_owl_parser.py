@@ -48,7 +48,7 @@ H = {
 def test_1_round_trip(tmp_path, ext):
     path = str(tmp_path / f"h.{ext}")
     save_ontology(H, path)
-    _, back = extract_ontology(path)
+    back = extract_ontology(path)
     assert back == H
 
 
@@ -57,7 +57,7 @@ def test_2_saves_do_not_accumulate(tmp_path, ext):
     first, second = {GCI(C("Cat"), C("Animal"))}, {GCI(C("Fish"), C("Animal"))}
     save_ontology(first, str(tmp_path / f"1.{ext}"))
     save_ontology(second, str(tmp_path / f"2.{ext}"))
-    assert extract_ontology(str(tmp_path / f"2.{ext}"))[1] == second
+    assert extract_ontology(str(tmp_path / f"2.{ext}")) == second
 
 
 @pytest.mark.parametrize("ext", FORMATS)
@@ -98,7 +98,7 @@ def test_5_owl_api_entails_saved_gcis(tmp_path, ext):
 
 def test_6_skipped_axioms():
     skipped: list[str] = []
-    _, gcis = extract_ontology(os.path.join(_ROOT, "ontologies", "generations.owl"), skipped)
+    gcis = extract_ontology(os.path.join(_ROOT, "ontologies", "generations.owl"), skipped)
     assert len(gcis) == 9
     assert sum(x.startswith("EquivalentClasses") for x in skipped) == 13
     assert sorted(x for x in skipped if not x.startswith("EquivalentClasses")) == [

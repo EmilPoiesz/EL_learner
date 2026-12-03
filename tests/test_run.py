@@ -49,7 +49,7 @@ def test_1_learned_h_tags(monkeypatch, capsys):
         h_reasoner=lambda gci: gci in H,
     )
     entailed = {axiom, derivable}
-    run.run_and_report(oracle, verbose=False, judge=lambda gci: gci in entailed)
+    run.run_and_report(oracle, verbose=False, o_reasoner=lambda gci: gci in entailed)
     out = capsys.readouterr().out
     assert f"      {axiom}\n" in out
     assert f"    * {derivable}\n" in out
@@ -98,7 +98,7 @@ def test_4_cut_off_count_reported(monkeypatch, capsys):
         mq_count=0, eq_count=0, axioms=set(), signature={"A"},
         h_reasoner=lambda gci: False, truncated=3,
     )
-    run.run_and_report(llm, verbose=False, judge=lambda gci: True)
+    run.run_and_report(llm, verbose=False, o_reasoner=lambda gci: True)
     assert "cut off while reasoning: 3" in capsys.readouterr().out
 
 
@@ -287,3 +287,44 @@ def test_8_cli_main_dispatch_and_exit_codes(monkeypatch):
 
     with pytest.raises(SystemExit):
         run.main(["--oracle", "signature"])  # missing --model
+
+
+def test_9_run_llm_closes_h_reasoner_on_model_load_error(monkeypatch, tmp_path):
+    import utils.reasoning.elk_reasoner as elk_mod
+    import utils.reasoning.java_utils as java_mod
+    import learner.oracles.llm_oracle as llm_mod
+    from learner.oracles.llm_oracle import QuerySettings
+    from utils.el.owl_parser import save_ontology
+
+    onto = tmp_path / "tiny.owl"
+    save_ontology({GCI(A, B)}, str(onto))
+
+    created = []
+
+    class FakeReasoner:
+        def __init__(self, classpath):
+            self.closed = False
+            created.append(self)
+
+        def load_ontology(self, path):
+            return java_mod.OntologyInfo(classes=frozenset({"A", "B"}), roles=frozenset(), top=False, size=1)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.closed = True
+
+    def failing_oracle(*args, **kwargs):
+        raise RuntimeError("model failed to load")
+
+    monkeypatch.setattr(java_mod, "build_classpath", lambda _: "cp")
+    monkeypatch.setattr(elk_mod, "ELKReasoner", FakeReasoner)
+    monkeypatch.setattr(llm_mod, "LLMOracle", failing_oracle)
+
+    parser = run.build_parser()
+    args = parser.parse_args(["--oracle", "signature", "--ontology", str(onto), "--model", "stub"])
+    ok = run.run_llm(args, QuerySettings(), output=None, run_meta={})
+    assert ok is False
+    assert len(created) == 2
+    assert all(r.closed for r in created)

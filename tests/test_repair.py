@@ -469,3 +469,23 @@ def test_77_h_entailed_counterexample_returned_directly_triggers_repair():
     assert entails(H, alpha) and not entails(H, GCI(_BIRD, _lays("Animal")))
     assert GCI(_BIRD, _lays("Animal")) in oracle.refuted
     assert oracle.eq_count == 2                   # EQ 1 repaired + learned α; EQ 2 complete
+
+
+def test_78_repairer_session_detaches_on_exit():
+    from learner.hypothesis import Hypothesis
+    from learner.repair import HypothesisRepairer
+
+    oracle = _BeliefOracle(set(), set(), {"A", "B"})
+    H = Hypothesis(set(), oracle.h_reasoner)
+    repairer = HypothesisRepairer()
+
+    with repairer.session(oracle, H):
+        assert repairer.oracle is oracle and repairer.H is H
+        repairer.queue.append(GCI(_BIRD, _ANIMAL))
+    assert repairer.oracle is None and repairer.H is None and repairer.queue == []
+
+    with pytest.raises(RuntimeError, match="boom"):
+        with repairer.session(oracle, H):
+            repairer.queue.append(GCI(_BIRD, _ANIMAL))
+            raise RuntimeError("boom")
+    assert repairer.oracle is None and repairer.H is None and repairer.queue == []

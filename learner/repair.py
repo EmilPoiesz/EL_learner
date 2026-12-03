@@ -140,7 +140,12 @@ class HypothesisRepairer:
     def session(self, oracle: Oracle, H: Hypothesis) -> Iterator[None]:
         """Context manager binding this repairer for the duration of a learning run."""
         self.attach(oracle, H)
-        yield
+        try:
+            yield
+        finally:
+            self.oracle = None
+            self.H = None
+            self.queue = []
 
     def handler(self, eq: int) -> Callable[[], RepairResult]:
         """The repair handler the learner passes to EQ *eq* (``Oracle.EQ(H, repair=...)``):

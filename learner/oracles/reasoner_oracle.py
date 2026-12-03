@@ -55,7 +55,7 @@ class ReasonerOracle(Oracle):
         # Axioms of the file the parsed GCIs leave out (not EL GCIs); O-reasoning
         # still uses them, since the O-reasoner reads the file itself.
         self.skipped_axioms: list[str] = []
-        self._sig, self._O = extract_ontology(path, self.skipped_axioms)
+        self._O = extract_ontology(path, self.skipped_axioms)
         # O in a fixed order: set iteration order changes per process, and the
         # first unentailed axiom of O is the base counterexample.
         self._O_sorted: list[GCI] = sorted(self._O, key=str)
@@ -259,11 +259,10 @@ class ReasonerOracle(Oracle):
                     base = statement
                     break
 
-        # Direction 2: H ⊄ O — find a GCI in H not entailed by O
+        # ReasonerOracle models a sound teacher (perfect-oracle baseline), so H is
+        # always sound (H ⊆ O) and learn_el_terminology only consumes positive
+        # counterexamples (O ⊄ H).  We therefore do not check H ⊄ O here.
         if base is None:
-            for h_gci in sorted(hypothesis, key=str):
-                if not self._o_reasoner.entails(h_gci):
-                    return h_gci
             return None
 
         ce = base

@@ -342,3 +342,11 @@ def test_20_backend_default_vllm_and_hf_override(tmp_path):
     assert args.backend == "hf"
     default_args = run.parse_args(run.build_parser(), ["--oracle", "signature"])
     assert default_args.backend == "vllm"
+
+
+def test_21_cli_get_requires_key(tmp_path, capsys):
+    path = _write(tmp_path, STANDARD)
+    assert config_schema.main([path, "get"]) == 2
+    assert "usage" in capsys.readouterr().err
+    assert config_schema.main([path, "get", "model", "extra"]) == 2
+    assert "usage" in capsys.readouterr().err

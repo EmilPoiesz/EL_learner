@@ -36,7 +36,7 @@ from functools import cache
 
 import owlready2
 
-from learner.el_types import ELConcept
+from learner.el_types import ELConcept, existential_key
 
 logger = logging.getLogger(__name__)
 
@@ -58,8 +58,8 @@ def encode(concept: ELConcept) -> str:
     """
     if not concept.atoms and not concept.existentials:
         return "TOP"
-    parts = list(concept.atoms)
-    for role, filler in concept.existentials:
+    parts = sorted(concept.atoms)
+    for role, filler in sorted(concept.existentials, key=existential_key):
         parts.append(f"SOME:{role}:({encode(filler)})")
     if len(parts) == 1:
         return parts[0]
@@ -249,7 +249,17 @@ def start_gateway(proc: subprocess.Popen, timeout: float = 10.0) -> int:
 
     proc.terminate()
     try:
-        _, stderr_bytes = proc.communicate(timeout=3)
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            proc.wait(timeout=2)
+        except Exception:
+            pass
+    except Exception:
+        pass
+    try:
+        stderr_bytes = proc.stderr.read() if proc.stderr is not None else b""
     except Exception:
         stderr_bytes = b""
     stderr_str = stderr_bytes.decode(errors="replace").strip()

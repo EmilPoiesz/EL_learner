@@ -583,12 +583,10 @@ class LLMOracle(Oracle):
     # ------------------------------------------------------------------
 
     def close(self) -> None:
+        """Release resources owned by this oracle (backend engine and cache).
+        The caller owns the lifecycle of any borrowed ``h_reasoner`` / ``truth``."""
         if self._engine is not None:
             self._engine.close()
-        try:
-            self._h_reasoner.close()
-        except Exception:
-            logger.debug("Error closing H-reasoner", exc_info=True)
         try:
             self._cache.close()
         except Exception:

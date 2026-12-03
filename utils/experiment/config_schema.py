@@ -85,10 +85,6 @@ class Option:
     invert: bool = False            # bool whose False sets the flag (phase1 -> --no-phase1)
     aliases: tuple[tuple[str, str], ...] = ()   # (old name, canonical choice)
     minimum: int = 0                # for int
-    above: float = 0.0              # for float: >= above (or > above when open_range)
-    below: float | None = None      # for float: < below
-    open_range: bool = False        # for float: strictly > above
-    multi: bool = False             # choice that may also be a list (one run per value)
 
 
 OPTIONS: tuple[Option, ...] = (
@@ -165,12 +161,6 @@ class ConfigError(ValueError):
     pass
 
 
-def float_range(opt: Option) -> str:
-    """Human-readable float constraint: '≥ 0', '> 0', '> 0 and < 1'."""
-    text = f"{'>' if opt.open_range else '≥'} {opt.above:g}"
-    return text + (f" and < {opt.below:g}" if opt.below is not None else "")
-
-
 def _check_value(opt: Option, val: Any) -> None:
     where = f"{opt.key}: "
     if val is None:
@@ -179,12 +169,8 @@ def _check_value(opt: Option, val: Any) -> None:
         raise ConfigError(where + "may not be null")
     if opt.kind == "choice":
         allowed = list(opt.choices)
-        values = val if opt.multi and isinstance(val, list) else [val]
-        if not values:
-            raise ConfigError(where + "expected at least one choice")
-        for v in values:
-            if v not in allowed:
-                raise ConfigError(where + f"{v!r} is not one of {', '.join(map(str, allowed))}")
+        if val not in allowed:
+            raise ConfigError(where + f"{val!r} is not one of {', '.join(map(str, allowed))}")
     elif opt.kind == "bool":
         if not isinstance(val, bool):
             raise ConfigError(where + f"expected true or false, not {val!r}")
@@ -192,13 +178,8 @@ def _check_value(opt: Option, val: Any) -> None:
         if isinstance(val, bool) or not isinstance(val, int) or val < opt.minimum:
             raise ConfigError(where + f"expected a whole number ≥ {opt.minimum}, not {val!r}")
     elif opt.kind == "float":
-        number = isinstance(val, (int, float)) and not isinstance(val, bool)
-        if (
-            not number
-            or not (val > opt.above if opt.open_range else val >= opt.above)
-            or (opt.below is not None and val >= opt.below)
-        ):
-            raise ConfigError(where + f"expected a number {float_range(opt)}, not {val!r}")
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or val < 0:
+            raise ConfigError(where + f"expected a number ≥ 0, not {val!r}")
     elif opt.kind == "str":
         if not isinstance(val, str) or not val:
             raise ConfigError(where + f"expected a name, not {val!r}")
@@ -314,10 +295,6 @@ def to_argv(config: dict) -> list[str]:
         if opt.key not in flat or flat[opt.key] is None:
             continue
         v = flat[opt.key]
-        if opt.multi and isinstance(v, list):
-            if len(v) != 1:
-                continue                 # several: the caller picks one (check_run)
-            v = v[0]
         if opt.key == "ontologies":
             if len(v) == 1:
                 argv += ["--ontology", ontology_path(v[0])]
@@ -347,15 +324,12 @@ def check_run(config: dict, ontology: str, seed: int, argv: list[str]) -> None:
 
     def given(flag: str) -> bool:
         return any(a == flag or a.startswith(flag + "=") for a in argv)
+
     names = flat.get("ontologies", [])
     if len(names) > 1 and not given("--ontology"):
         raise ConfigError(f"ontologies: the config names {', '.join(names)}; pick one with --ontology")
     if names and ontology not in {ontology_path(n) for n in names} | set(names):
         raise ConfigError(f"ontologies: {ontology} is not in the config ({', '.join(names)})")
-    for opt in OPTIONS:
-        v = flat.get(opt.key)
-        if opt.multi and isinstance(v, list) and len(v) > 1 and not given(opt.flag):
-            raise ConfigError(f"{opt.key}: the config names {', '.join(map(str, v))}; pick one with {opt.flag}")
     seeds = flat.get("seeds")
     if seeds and len(seeds) > 1 and not given("--seed"):
         raise ConfigError(f"seeds: the config names {seeds}; pick one with --seed")
@@ -371,6 +345,9 @@ def main(argv: list[str]) -> int:
     try:
         config = load(argv[0])
         if argv[1:2] == ["get"]:
+            if len(argv) != 3:
+                print("usage: config_schema FILE get KEY", file=sys.stderr)
+                return 2
             v = value(config, argv[2])
             print(" ".join(map(str, v)) if isinstance(v, list) else ("" if v is None else v))
         elif argv[1:] == ["resolve"]:

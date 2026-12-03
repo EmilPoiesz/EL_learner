@@ -76,7 +76,7 @@ def _score_run(
     *,
     elapsed: float,
     ended,
-    judge: Callable[[GCI], bool] | None,
+    o_reasoner: Callable[[GCI], bool] | None,
     info: OntologyInfo | None,
     target_axioms: set[GCI] | None,
     score_reference: str | None,
@@ -93,7 +93,7 @@ def _score_run(
 
     target_O = target_axioms if target_axioms is not None else oracle.axioms
     H_MQ = oracle.h_reasoner                         # holds the learned H
-    O_MQ = judge or oracle.MQ
+    O_MQ = o_reasoner or oracle.MQ
     extra = [g for g in H if not O_MQ(g)]            # soundness:    O ⊨ H
     missing = [g for g in target_O if not H_MQ(g)]   # completeness: H ⊨ O
     # Not an axiom of O, but O entails it.  Only these are derivable: an LLM oracle
@@ -145,7 +145,7 @@ def run_and_report(
     *,
     verbose: bool = False,
     output: str | None = None,
-    judge: Callable[[GCI], bool] | None = None,
+    o_reasoner: Callable[[GCI], bool] | None = None,
     info: OntologyInfo | None = None,
     target_axioms: set[GCI] | None = None,
     skipped_axioms: list[str] | None = None,
@@ -181,7 +181,7 @@ def run_and_report(
         H,
         elapsed=elapsed,
         ended=result.ended,
-        judge=judge,
+        o_reasoner=o_reasoner,
         info=info,
         target_axioms=target_axioms,
         score_reference=score_reference,
@@ -332,19 +332,17 @@ def run_llm(
     _print_llm_header(args, query_settings, thinking=thinking)
 
     classpath = build_classpath(java_dir)
-    print("\n  Starting ELK H-reasoner …")
-    h_reasoner = ELKReasoner(classpath)
-    print("  H-reasoner ready.")
-
     skipped_axioms: list[str] = []
-    _, target_O = extract_ontology(ontology_path, skipped_axioms)
+    target_O = extract_ontology(ontology_path, skipped_axioms)
 
-    print(f"\n  Loading model '{args.model}' …")
+    print("\n  Starting ELK reasoners …")
     try:
-        # The judge reasons over the ontology file as the OWL API reads it, which is
-        # also where the signature and roles come from.
-        with ELKReasoner(classpath) as judge:
-            info = judge.load_ontology(ontology_path)
+        # The O-reasoner reasons over the ontology file as the OWL API reads it, which is
+        # also where the signature and roles come from; never seen by the learner.
+        with ELKReasoner(classpath) as h_reasoner, ELKReasoner(classpath) as o_reasoner:
+            print("  ELK reasoners ready.")
+            info = o_reasoner.load_ontology(ontology_path)
+            print(f"\n  Loading model '{args.model}' …")
             with LLMOracle(
                 model_name_or_path=args.model,
                 signature=set(info.classes),
@@ -354,7 +352,7 @@ def run_llm(
                 device=args.device,
                 backend=args.backend,
                 thinking=thinking,
-                truth=judge,   # labels proposals in the log; never used for learning
+                truth=o_reasoner,   # labels proposals in the log; never used for learning
                 verbose=args.verbose,
             ) as oracle:
                 print("  Model loaded.")
@@ -366,7 +364,7 @@ def run_llm(
                     learner_settings(args, repair=args.repair),
                     verbose=args.verbose,
                     output=output,
-                    judge=judge,
+                    o_reasoner=o_reasoner,
                     info=info,
                     target_axioms=target_O,
                     skipped_axioms=skipped_axioms,

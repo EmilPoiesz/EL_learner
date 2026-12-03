@@ -25,7 +25,7 @@ class ELKReasoner:
         whose ``Hypothesis`` keeps it in step with H and asks it.  The oracle may
         ask it too (the LLM oracle's MQs skip what H already implies);
       - the ELK teacher's O-reasoner over the target file (``ReasonerOracle``);
-      - the judge over O and the references when scoring (``run.py``, ``utils.experiment.evaluation``).
+      - the O-reasoner over O and reviewed references when scoring (``run.py``, ``utils.experiment.evaluation``).
     """
 
     def __init__(self, classpath: str):
@@ -86,7 +86,11 @@ class ELKReasoner:
             logger.debug("Error closing py4j gateway", exc_info=True)
         try:
             self._java_proc.terminate()
-            self._java_proc.wait(timeout=5)
+            try:
+                self._java_proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self._java_proc.kill()
+                self._java_proc.wait(timeout=2)
         except Exception:
             logger.debug("Error terminating Java process", exc_info=True)
 
