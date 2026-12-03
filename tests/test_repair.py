@@ -297,7 +297,7 @@ def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
     oracle = AtOnce({proposal}, set(), {"Animal", "Bird", "Egg"})
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
     repairs = []
-    with caplog.at_level(logging.INFO, logger="learner.el_algorithm"):
+    with caplog.at_level(logging.INFO, logger="learner"):
         _learn(oracle, H, LearnerSettings(max_eqs=10, phase1=False, repair=True), repairs=repairs)
     assert entails(H, proposal) and not entails(H, GCI(_BIRD, _lays("Animal")))
     assert oracle.eq_count == 2

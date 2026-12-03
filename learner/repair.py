@@ -14,7 +14,7 @@ Symbols (as in the flow chart; the glossary is in ``learner/__init__.py``):
   𝑅   the refuted list (``Oracle.refuted``): every later MQ answers no to a GCI that
       implies some ρ ∈ 𝑅.
 
-When repair runs (``el_algorithm._LoopControl`` calls the ``Repairer``)
+When repair runs (``loop_control.LoopControl`` calls the ``Repairer``)
 -----------------------------------------------------------------------
 Each entry point takes the current H and the teacher (which keeps 𝑅), makes the two
 consistent, and returns what it did with its event.  The repairer keeps nothing
@@ -111,7 +111,7 @@ class HypothesisRepairer:
         self.enforce_rounds = enforce_rounds
 
     # ------------------------------------------------------------------
-    # Entry points (called by el_algorithm._LoopControl)
+    # Entry points (called by loop_control.LoopControl)
     # ------------------------------------------------------------------
 
     def check_refuted(self, H: Hypothesis, oracle: Oracle, eq: int) -> Optional[RepairEvent]:
@@ -309,7 +309,7 @@ class HypothesisRepairer:
 # ---------------------------------------------------------------------------
 
 class Repairer(Protocol):
-    """What ``el_algorithm._LoopControl`` calls (``HypothesisRepairer``, ``NoOpRepairer``):
+    """What ``loop_control.LoopControl`` calls (``HypothesisRepairer``, ``NoOpRepairer``):
     each entry point takes the current H and the teacher, and returns what it did."""
 
     enabled: bool                       # False: a run without repair (no EQ gets the callback)

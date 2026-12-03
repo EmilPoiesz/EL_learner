@@ -58,30 +58,28 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 .
 ├── learner/                         # Reading order and glossary: learner/__init__.py
 │   ├── el_types.py                  # ELConcept, GCI, and pure structural EL helpers
-│   ├── el_algorithm.py              # Core EL exact learning algorithm (Algorithm 1) and RoundEvent
+│   ├── el_algorithm.py              # Core EL exact learning algorithm (Algorithm 1)
+│   ├── loop_control.py              # LoopControl (EQ budgets, guards, repair hooks, RoundEvent) & settings
 │   ├── essentials.py                # Lines 4–9 of Algorithm 1: normalisation and right/left O-essentials
 │   ├── hypothesis.py                # Hypothesis: H and the reasoner kept in step with it
 │   ├── repair.py                    # Pluggable hypothesis repair for unreliable teachers (HypothesisRepairer)
 │   ├── oracles/
-│   │   ├── base.py                  # Oracle ABC, OracleError, HRepaired, and MQ step tracking
+│   │   ├── base.py                  # Oracle ABC, EQAnswer, OracleError, and MQ step tracking
 │   │   ├── reasoner_oracle.py       # ReasonerOracle — O-oracle backed by OWL API + ELK
 │   │   └── llm_oracle.py            # LLMOracle — O-oracle backed by a local LLM (vLLM/HF); QuerySettings
 │   └── prompts/
-│       └── llm_prompts.py           # Natural-language MQ prompts, EQ counterexample prompts, and retry feedback
+│       ├── llm_prompts.py           # Natural-language MQ prompts, EQ counterexample prompts, and retry feedback
+│       └── counterexample_parser.py # LLM counterexample extraction, conservative Manchester repair, and scope checks
 ├── utils/                           # Around the learner, by role (utils/__init__.py)
 │   ├── el/
-│   │   ├── el_syntax.py             # EL as text: Manchester syntax written and parsed
+│   │   ├── el_syntax.py             # EL as text: Manchester syntax and DL notation
 │   │   └── owl_parser.py            # OWL/Turtle ontology parser and writer (rdflib-based)
 │   ├── reasoning/
 │   │   ├── java_utils.py            # Java and jar discovery, gateway lifecycle, load_ontology (OWL API read)
 │   │   └── elk_reasoner.py          # ELKReasoner — ELK entailment over GCIs or a file, in an OWLGateway process
 │   ├── llm/
 │   │   ├── llm_backend.py           # Local LLM inference backends (vLLM / HuggingFace) and template/sampling helpers
-│   │   └── cache/
-│   │       ├── __init__.py
-│   │       ├── hashing.py           # stable_hash() — deterministic SHA-256 key generation
-│   │       ├── backend.py           # SQLiteCacheBackend — persistent SQLite storage
-│   │       └── cache.py             # LLMCache — two-level cache (in-memory + SQLite)
+│   │   └── llm_cache.py             # LLMCache — two-level deterministic response cache (in-memory + SQLite)
 │   └── experiment/
 │       ├── cli.py                   # CLI argument parser, --config merging, and settings builders
 │       ├── config_schema.py         # JSON run configuration schema, validation, and CLI flag mapping

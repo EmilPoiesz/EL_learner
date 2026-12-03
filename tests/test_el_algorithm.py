@@ -139,7 +139,7 @@ def test_39_progress_guard_stops_on_h_entailed_counterexample(caplog):
         h_reasoner = MembershipReasoner()
 
     oracle = MockOracle()
-    with caplog.at_level("WARNING", logger="learner.el_algorithm"):
+    with caplog.at_level("WARNING", logger="learner"):
         events = []
         result = learn_el_terminology(oracle, LearnerSettings(max_eqs=1000), on_round=events.append)
     H = result.H
@@ -178,7 +178,7 @@ def test_40_progress_guard_skips_unproductive_essential(monkeypatch, caplog, rep
     monkeypatch.setattr(el, "compute_right_essential", lambda **kw: GCI(A, B))
 
     oracle = MockOracle()
-    with caplog.at_level("WARNING", logger="learner.el_algorithm"):
+    with caplog.at_level("WARNING", logger="learner"):
         events = []
         H = el.learn_el_terminology(oracle, LearnerSettings(max_eqs=1000), on_round=events.append).H
     assert H == {GCI(A, B)}
@@ -211,7 +211,7 @@ def test_42_unnormalisable_counterexample_skipped(caplog, repeat, expected_eqs):
         h_reasoner = MembershipReasoner()
 
     oracle = MockOracle()
-    with caplog.at_level("WARNING", logger="learner.el_algorithm"):
+    with caplog.at_level("WARNING", logger="learner"):
         events = []
         H = learn_el_terminology(oracle, LearnerSettings(max_eqs=1000), on_round=events.append).H
     assert H == set()
@@ -242,7 +242,7 @@ def test_43_oracle_error_returns_h_so_far(caplog, where):
 
         h_reasoner = MembershipReasoner()
 
-    with caplog.at_level("WARNING", logger="learner.el_algorithm"):
+    with caplog.at_level("WARNING", logger="learner"):
         result = learn_el_terminology(MockOracle(), LearnerSettings(max_eqs=1000))
     H = result.H
     assert result.ended.event == "stopped" and result.ended.reason
@@ -294,7 +294,7 @@ def test_47_failed_eqs_tolerated(caplog, max_failed_eqs, expected_eqs, expected_
         h_reasoner = MembershipReasoner()
 
     oracle = MockOracle()
-    with caplog.at_level("WARNING", logger="learner.el_algorithm"):
+    with caplog.at_level("WARNING", logger="learner"):
         H = learn_el_terminology(oracle, LearnerSettings(max_eqs=10, phase1=False, max_failed_eqs=max_failed_eqs)).H
     assert oracle.eq_count == expected_eqs
     assert H == expected_h
@@ -372,7 +372,7 @@ def test_52_unproductive_reuse_falls_back_to_eq(monkeypatch, caplog):
     import learner.el_algorithm as el
     monkeypatch.setattr(el, "compute_left_essential", lambda **kw: _PARENT_RULE)
     oracle = _FamilyOracle()
-    with caplog.at_level("WARNING", logger="learner.el_algorithm"):
+    with caplog.at_level("WARNING", logger="learner"):
         H = el.learn_el_terminology(oracle, LearnerSettings(max_eqs=10, phase1=False, reuse_counterexamples=True)).H
     assert H == {_PARENT_RULE}
     assert oracle.eq_count == 2
@@ -395,7 +395,7 @@ def test_52_unproductive_reuse_falls_back_to_eq(monkeypatch, caplog):
 ])
 def test_54_link_added_with_alpha(caplog, reuse, expected_eqs):
     oracle = _FamilyOracle(O=CAT_O, ce=CAT_CE, signature=CAT_SIG)
-    with caplog.at_level("INFO", logger="learner.el_algorithm"):
+    with caplog.at_level("INFO", logger="learner"):
         H = learn_el_terminology(oracle, LearnerSettings(max_eqs=10, phase1=False, reuse_counterexamples=reuse)).H
     assert all(entails(H, ax) for ax in CAT_O)
     assert oracle.eq_count == expected_eqs

@@ -9,15 +9,17 @@ Reading order
 2. ``oracles/base``      the teacher's interface (``Oracle``: MQ, EQ, and what the
                          repair step uses)
 3. ``el_algorithm``      Algorithm 1: ``learn_el_terminology`` and ``_learn``
-                         (Phase 1, then the main refinement loop), plus run settings
-                         and loop control
-4. ``essentials``        Lines 4–9: normalisation, right and left O-essentials, and
+                         (Phase 1, then the main refinement loop)
+4. ``loop_control``      ``LoopControl`` (EQ budget, failed-EQ tolerance, progress
+                         guards, repair hooks, ``RoundEvent`` emission), plus
+                         ``LearnerSettings`` and ``LearningResult``
+5. ``essentials``        Lines 4–9: normalisation, right and left O-essentials, and
                          concept-tree rewriting helpers (``desaturate``, ``in_tree_below``)
-5. ``hypothesis``        H, the reasoner kept in step with it, and ``Hypothesis.minimise``
-6. ``repair``            hypothesis repair for unreliable teachers (not in the paper)
-7. ``oracles/reasoner_oracle``, ``oracles/llm_oracle``
+6. ``hypothesis``        H, the reasoner kept in step with it, and ``Hypothesis.minimise``
+7. ``repair``            hypothesis repair for unreliable teachers (not in the paper)
+8. ``oracles/reasoner_oracle``, ``oracles/llm_oracle``
                          the two teachers: ELK over O, and a local LLM
-8. ``prompts/llm_prompts``, ``prompts/counterexample_parser``
+9. ``prompts/llm_prompts``, ``prompts/counterexample_parser``
                          what the LLM teacher is asked, and how its counterexample
                          replies are extracted and repaired
 
