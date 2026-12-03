@@ -71,8 +71,7 @@ class _BeliefOracle(Oracle):
     def _MQ(self, gci):
         return entails(self.O | self.wrong, gci)           # it believes O ∪ {the wrong belief}
 
-    def MQ_without_H(self, gci):
-        self.count_mq()
+    def _MQ_without_H(self, gci):
         return entails(self.O, gci)
 
     def _EQ(self, H):
@@ -316,8 +315,8 @@ def test_69_repair_exits():
     proposal = GCI(_BIRD, _lays("Egg"))
 
     class Denies(_BeliefOracle):
-        def MQ_without_H(self, gci):
-            return False if gci == proposal else super().MQ_without_H(gci)
+        def _MQ_without_H(self, gci):
+            return False if gci == proposal else super()._MQ_without_H(gci)
 
     oracle = Denies({proposal}, set(), {"Animal", "Bird", "Egg"})
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}

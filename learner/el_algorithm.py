@@ -56,28 +56,15 @@ def learn_el_terminology(
     with a ``STOPPED`` final event (unless ``settings.max_failed_eqs`` tolerates it).
     """
     oracle.start_run()
-    H: set[GCI] = set()
-    repairs: list[RepairEvent] = []
+    cfg = LearnerSettings() if settings is None else settings
+    H = Hypothesis(set(), oracle.h_reasoner)
+    loop = _LoopControl(oracle, H, cfg, on_round=on_round)
     try:
-        ended = _learn(oracle, H, settings, on_round=on_round, repairs=repairs)
+        _run_loop(oracle, H, cfg, loop)
     except OracleError as exc:
-        logger.warning(
-            "Stopping: the oracle could not give a usable answer (%s). "
-            "Returning the %d GCI(s) learned so far; H may not be equivalent to O.",
-            exc, len(H),
-        )
-        ended = RoundEvent(
-            eq=oracle.eq_count,
-            event=EventKind.STOPPED,
-            H=frozenset(H),
-            mq_count=oracle.mq_count,
-            eq_count=oracle.eq_count,
-            reason=str(exc),
-        )
-        if on_round is not None:
-            on_round(ended)
-    assert ended is not None          # every ending sets it: _stop, or the OracleError above
-    return LearningResult(H=Hypothesis.minimise(H), ended=ended, repairs=tuple(repairs))
+        loop.stop_on_error(exc)
+    assert loop.ended is not None          # every ending sets it: _stop, or stop_on_error above
+    return LearningResult(H=Hypothesis.minimise(H.axioms), ended=loop.ended, repairs=tuple(loop.repairs))
 
 
 def _learn(
@@ -88,16 +75,18 @@ def _learn(
     repairs: Optional[list[RepairEvent]] = None,
 ) -> Optional[RoundEvent]:
     """Algorithm 1 (Phase 1 and the refinement loop), mutating *H_axioms* in place and
-    appending the repair step's events to *repairs*, so what was learned survives an
-    ``OracleError`` (tests also start from a given H)."""
+    appending the repair step's events to *repairs*, letting ``OracleError`` propagate
+    (used by tests and simulations that start from a given H)."""
     cfg = LearnerSettings() if settings is None else settings
     H = Hypothesis(H_axioms, oracle.h_reasoner)
     loop = _LoopControl(oracle, H, cfg, on_round=on_round, repairs=repairs)
+    return _run_loop(oracle, H, cfg, loop)
 
-    # Line 1: Initialise H with every atomic subsumption A ⊑ B entailed by O
-    # (when phase1 is off, H starts empty and atomic subsumptions are learned on demand).
+
+def _phase1(oracle: Oracle, H: Hypothesis, enabled: bool) -> None:
+    """Line 1 of Algorithm 1: initialise *H* with every atomic subsumption A ⊑ B entailed by O."""
     logger.info("=== Phase 1: Enumerating atomic subsumptions ===")
-    if cfg.phase1:
+    if enabled:
         logger.info("  Precomputing all atomic subsumptions in Σ_O × Σ_O")
         sigma = sorted(oracle.signature)
         for a_name in sigma:
@@ -113,6 +102,17 @@ def _learn(
     else:
         logger.info("  Enumerating atomic subsumptions in Σ_O × Σ_O on demand")
     logger.info("  |H| after atomic init = %d", len(H))
+
+
+def _run_loop(
+    oracle: Oracle,
+    H: Hypothesis,
+    cfg: LearnerSettings,
+    loop: _LoopControl,
+) -> Optional[RoundEvent]:
+    """Execute Phase 1 and the main iterative refinement loop (Lines 1–11)."""
+    # Line 1: Initialise H with atomic subsumptions (or learn them on demand when phase1 is off).
+    _phase1(oracle, H, cfg.phase1)
 
     # Lines 2–11: Iterative refinement loop
     logger.info("=== Phase 2: Iterative refinement ===")
@@ -300,12 +300,9 @@ class _LoopControl:
                                "Stopping after %d iteration(s); H may not be equivalent to O.",
                                counterexample, self.iteration - 1)
                     return None
-                if result.confirmed is None:
-                    self._emit(EventKind.REPAIRED)
+                counterexample = self._after_repair(result.confirmed)
+                if counterexample is None:
                     continue
-                counterexample = result.confirmed
-                logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
-                            self.iteration, counterexample)
 
             return counterexample
 
@@ -357,6 +354,16 @@ class _LoopControl:
             return None
         return lambda proposal: self._repair(proposal, eq)
 
+    def _after_repair(self, confirmed: Optional[GCI]) -> Optional[GCI]:
+        """Finish a repair that changed H: emit ``REPAIRED`` if nothing was confirmed,
+        else log and return the confirmed proposal to learn in this round."""
+        if confirmed is None:
+            self._emit(EventKind.REPAIRED)
+            return None
+        logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
+                    self.iteration, confirmed)
+        return confirmed
+
     def _record(self, event: Optional[RepairEvent]) -> None:
         if event is not None:
             self.repairs.append(event)
@@ -395,12 +402,7 @@ class _LoopControl:
         self.iteration += 1
         self.failed_eqs = 0
         if answer.kind is EQAnswerKind.REPAIRED:
-            if answer.counterexample is None:
-                self._emit(EventKind.REPAIRED)
-                return None
-            logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
-                        self.iteration, answer.counterexample)
-            return answer.counterexample
+            return self._after_repair(answer.counterexample)
 
         logger.info("Iteration %d | Counterexample: %s", self.iteration, answer.counterexample)
         return answer.counterexample
@@ -478,6 +480,18 @@ class _LoopControl:
             return
         logger.warning(*skip_msg)
         self.unproductive = seen
+
+    def stop_on_error(self, exc: OracleError) -> None:
+        """Stop learning after an unhandled ``OracleError``, emitting the final ``STOPPED`` event."""
+        self._stop(
+            EventKind.STOPPED,
+            str(exc),
+            logging.WARNING,
+            "Stopping: the oracle could not give a usable answer (%s). "
+            "Returning the %d GCI(s) learned so far; H may not be equivalent to O.",
+            exc,
+            len(self.H),
+        )
 
     def _stop(self, event: EventKind, reason: Optional[str], level: int, msg: str, *args) -> None:
         logger.log(level, msg, *args, stacklevel=2)

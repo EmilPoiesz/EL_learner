@@ -148,14 +148,15 @@ class HypothesisRepairer:
 
         J = self.select_culprits(H, proposal)
         event["culprits"] = [str(h) for h in J]
+        version = H.version
         changed = False
         exit_ = RepairExit.UNCHANGED
         with step(Step.REPAIR):
             if self.dispute(J, oracle, event):
                 self.enforce(H, oracle, event)
-                changed = bool(event["weakened"])
-                exit_ = self.resolve_proposal(H, proposal, oracle, event)
-        exit_ = exit_ if changed else RepairExit.UNCHANGED
+                changed = H.version != version
+                if changed:
+                    exit_ = self.resolve_proposal(H, proposal, oracle, event)
         event["exit"] = exit_
         if not event["refuted"]:
             event["outcome"] = "nothing denied"
@@ -235,10 +236,9 @@ class HypothesisRepairer:
         return not oracle.MQ_without_H(q)
 
     def record_refutation(self, q: GCI, oracle: Oracle, event: RepairEvent) -> bool:
-        """3. Record *q* as refuted (``oracle.refuted``).  Returns True iff *q* was newly added."""
-        if q in oracle.refuted:
+        """3. Record *q* as refuted (``oracle.refute``).  Returns True iff *q* was newly added."""
+        if not oracle.refute(q):
             return False
-        oracle.refuted.append(q)
         event["refuted"].append(str(q))
         return True
 

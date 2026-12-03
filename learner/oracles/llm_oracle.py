@@ -220,16 +220,7 @@ class LLMOracle(Oracle):
         self._verbose = verbose
         self._model_name = model_name_or_path
         self._eq_system_msg = EQ_SYSTEM_PROMPT
-
-        self.truncated = 0
-        self.eq_outcomes: Counter = Counter()
-        self.eq_proposals: list[dict] = []
-        self.query_stats: dict = {}
-        self._rejected: tuple[str, ...] = ()
-        self._failed: tuple[str, ...] = ()
-        self._failed_eqs = 0
-        self._accepted = 0
-        self._mask_accepted = 0
+        self._init_run_state()
 
         self._engine = engine or create_backend(
             backend,
@@ -261,29 +252,31 @@ class LLMOracle(Oracle):
     def h_reasoner(self) -> ELKReasoner:
         return self._h_reasoner
 
+    def _init_run_state(self) -> None:
+        """Initialise (or reset) per-run counters, feedback memory, and query telemetry."""
+        self.truncated = 0
+        self.eq_outcomes: Counter = Counter()
+        self.eq_proposals: list[dict] = []
+        self.query_stats: dict = {}
+        self._rejected: tuple[str, ...] = ()
+        self._clear_failed_eq()
+        self._accepted = 0
+        self._mask_accepted = 0
+
     def start_run(self) -> None:
         """Reset per-run state while keeping the loaded model, RNG state, and answer cache
         (H and its reasoner start afresh with the learner's ``Hypothesis``)."""
         super().start_run()
-        self._rejected = ()
-        self._clear_failed_eq()
-        self._accepted = self._mask_accepted = 0
-        self.eq_outcomes = Counter()
-        self.eq_proposals = []
-        self.query_stats = {}
-        self.truncated = 0
+        self._init_run_state()
 
     def _clear_failed_eq(self) -> None:
         """Forget failed-EQ carry-over once an EQ makes progress or ends cleanly."""
         self._failed, self._failed_eqs = (), 0
 
-    def MQ_without_H(self, gci: GCI) -> bool:
+    def _MQ_without_H(self, gci: GCI) -> bool:
         """Ask *gci* on its own, without the H layer (no yes for what H entails, no
         desaturation against H): the repair step's question, sampled afresh at the
         repair temperature when one is set."""
-        self.count_mq()
-        if self.is_refuted(gci):
-            return False
         sampling = self._repair_sampling
         return self._ask_mq(
             gci, label=self._mq_label("repair"), use_H=False,
@@ -387,6 +380,8 @@ class LLMOracle(Oracle):
         system = prompts.mq_system_prompt(self._mq.check_domain, self._sig, self._roles)
         for conjunct in rhs_conjuncts(rhs):
             part = GCI(lhs, conjunct)
+            # Re-check after desaturation: a more general lhs strengthens part, so it
+            # can imply a refuted statement even when the original gci did not.
             if self.is_refuted(part):
                 return False
             if not self._query(

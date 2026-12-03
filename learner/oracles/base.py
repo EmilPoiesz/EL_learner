@@ -120,7 +120,7 @@ class Oracle(ABC):
       _MQ(gci)             does O entail *gci*?  (behind ``MQ``)
       _EQ(H)               a GCI entailed by O but not by H, or None if H ≡ O or a
                            repair during it changed H (behind ``EQ``).
-      and may extend       ``start_run`` (more per-run state), ``MQ_without_H`` (when
+      and may extend       ``start_run`` (more per-run state), ``_MQ_without_H`` (when
                            its MQs consult H).
 
     The learner (``learn_el_terminology``) calls
@@ -135,7 +135,9 @@ class Oracle(ABC):
                            counts the MQs by the step of the algorithm asking (``Step``).
 
     The repair step (``learner/repair.py``) uses
-      MQ_without_H(gci)    the teacher's answer to *gci* on its own, without H.
+      MQ_without_H(gci)    the teacher's answer to *gci* on its own, without H (behind it:
+                           ``_MQ_without_H``, defaulting to ``_MQ``).
+      refute(gci)          record *gci* as refuted in ``refuted`` (returns True if new).
       refuted              the statements it refuted; every later MQ answers no to a
                            GCI that implies one.
 
@@ -204,6 +206,13 @@ class Oracle(ABC):
         """Whether *gci* implies a statement refuted by the repair step."""
         return any(gci_implies(gci, n) for n in self.refuted)
 
+    def refute(self, gci: GCI) -> bool:
+        """Record *gci* as refuted (``self.refuted``).  Returns True iff *gci* was newly added."""
+        if gci in self.refuted:
+            return False
+        self.refuted.append(gci)
+        return True
+
     def MQ(self, gci: GCI) -> bool:
         """
         Membership query: return True iff O entails the given GCI.
@@ -223,9 +232,19 @@ class Oracle(ABC):
         """The teacher's answer to *gci* asked on its own, without anything it knows
         about H (the counterpart of ``H_MQ``, which asks H alone).  The repair step asks
         it: an MQ that consults H answers yes to whatever H entails, so a wrong axiom of
-        H could never be disputed through it.  An oracle whose MQs consult H (the LLM
-        oracle's H layer) overrides this; for the others it is the MQ."""
-        return self.MQ(gci)
+        H could never be disputed through it.
+
+        Counts the query, answers no to what implies a refuted statement, and delegates
+        to ``_MQ_without_H``."""
+        self.count_mq()
+        if self.is_refuted(gci):
+            return False
+        return self._MQ_without_H(gci)
+
+    def _MQ_without_H(self, gci: GCI) -> bool:
+        """Oracle-specific MQ without H; defaults to ``_MQ`` for teachers whose MQs do
+        not consult H.  An oracle whose MQs consult H (the LLM oracle) overrides this."""
+        return self._MQ(gci)
 
     @property
     def repairing(self) -> bool:
