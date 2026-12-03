@@ -380,10 +380,10 @@ class HypothesisRepairer:
     # High-level EQ hooks consumed by el_algorithm._LoopControl
     # ------------------------------------------------------------------
 
-    def prepare_round(self, eq: int, *, pending: Optional[GCI]) -> tuple[bool, Optional[GCI]]:
-        """Start-of-round check that H entails no refuted statement (``check_refuted``);
-        the loop's *pending* counterexample is handed back as it came."""
-        return self.check_refuted(eq), pending
+    def prepare_round(self, eq: int) -> bool:
+        """Start-of-round check that H entails no refuted statement (``check_refuted``).
+        Returns whether H changed."""
+        return self.check_refuted(eq)
 
     def ask_eq(self, oracle: Oracle, H: Hypothesis, eq: int) -> EQOutcome:
         """Ask the oracle one EQ with mid-EQ hypothesis repair."""
@@ -431,7 +431,7 @@ class Repairer(Protocol):
     @contextmanager
     def session(self, oracle: Oracle, H: Hypothesis) -> Iterator[None]: ...
 
-    def prepare_round(self, eq: int, *, pending: Optional[GCI]) -> tuple[bool, Optional[GCI]]: ...
+    def prepare_round(self, eq: int) -> bool: ...
     def ask_eq(self, oracle: Oracle, H: Hypothesis, eq: int) -> EQOutcome: ...
     def filter_counterexample(self, gci: GCI, eq: int) -> Optional[GCI]: ...
     def repair_entailed(self, alpha: GCI, eq: int) -> tuple[bool, Optional[GCI]]: ...
@@ -447,8 +447,8 @@ class NoOpRepairer:
     def session(self, oracle: Oracle, H: Hypothesis) -> Iterator[None]:
         yield
 
-    def prepare_round(self, eq: int, *, pending: Optional[GCI]) -> tuple[bool, Optional[GCI]]:
-        return False, pending
+    def prepare_round(self, eq: int) -> bool:
+        return False
 
     def ask_eq(self, oracle: Oracle, H: Hypothesis, eq: int) -> EQOutcome:
         try:

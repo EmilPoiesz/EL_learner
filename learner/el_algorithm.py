@@ -117,50 +117,59 @@ def _learn(
         # Line 3: Ask the teacher for a positive counterexample C ⊑ D (not entailed by H)
         while (counterexample := loop.next_counterexample()) is not None:
 
-            # Line 4: Normalise so C' or D' is a concept name in Σ_O (Lemma 4)
-            normalised = normalise_counterexample(
-                counterexample=counterexample,
-                signature=oracle.signature,
-                MQ=in_step(Step.NORMALISATION, oracle.MQ),
-                H_MQ=H.entails,
-            )
-            if normalised is None:
-                loop.record_unnormalisable(counterexample)
-                continue
-            logger.info("  Normalised:  %s", normalised)
+            # Lines 4–10 for this counterexample.  With reuse_counterexamples (not in the
+            # paper) they run again, without an EQ, while H still misses it: a round learns
+            # one O-essential, which may cover only part of the counterexample (a complex
+            # left side, or a decomposition that moved to another name), and EQs are costly.
+            while counterexample is not None:
 
-            # Lines 5–9: Compute a right O-essential (if C' is atomic) or left O-essential (if D' is atomic)
-            C_prime, D_prime = normalised.lhs, normalised.rhs
-            links: Optional[list[GCI]] = [] if cfg.reuse_counterexamples else None
-            if C_prime.is_atomic_in(oracle.signature):
-                logger.info("  C' is atomic → computing RIGHT O-essential")
-                alpha = compute_right_essential(
-                    lhs=C_prime,
-                    rhs=D_prime,
-                    hypothesis=H.axioms,
-                    MQ=oracle.MQ,
+                # Line 4: Normalise so C' or D' is a concept name in Σ_O (Lemma 4)
+                normalised = normalise_counterexample(
+                    counterexample=counterexample,
                     signature=oracle.signature,
-                    H_MQ=H.entails,
-                    links=links,
-                    saturation=cfg.saturation,
-                )
-            elif D_prime.is_atomic_in(oracle.signature):
-                logger.info("  D' is atomic → computing LEFT O-essential")
-                alpha = compute_left_essential(
-                    lhs=C_prime,
-                    rhs=D_prime,
-                    MQ=oracle.MQ,
-                    signature=oracle.signature,
+                    MQ=in_step(Step.NORMALISATION, oracle.MQ),
                     H_MQ=H.entails,
                 )
-            else:
-                raise RuntimeError(
-                    f"Normalisation failed: neither side of {normalised!r} is atomic. "
-                    "This is a bug in normalise_counterexample."
-                )
+                if normalised is None:
+                    loop.record_unnormalisable(counterexample)
+                    break
+                logger.info("  Normalised:  %s", normalised)
 
-            # Line 10: Add α (and any new decomposition links) to H
-            loop.commit_round(counterexample, alpha, links)
+                # Lines 5–9: Compute a right O-essential (if C' is atomic) or left O-essential (if D' is atomic)
+                C_prime, D_prime = normalised.lhs, normalised.rhs
+                links: Optional[list[GCI]] = [] if cfg.reuse_counterexamples else None
+                if C_prime.is_atomic_in(oracle.signature):
+                    logger.info("  C' is atomic → computing RIGHT O-essential")
+                    alpha = compute_right_essential(
+                        lhs=C_prime,
+                        rhs=D_prime,
+                        hypothesis=H.axioms,
+                        MQ=oracle.MQ,
+                        signature=oracle.signature,
+                        H_MQ=H.entails,
+                        links=links,
+                        saturation=cfg.saturation,
+                    )
+                elif D_prime.is_atomic_in(oracle.signature):
+                    logger.info("  D' is atomic → computing LEFT O-essential")
+                    alpha = compute_left_essential(
+                        lhs=C_prime,
+                        rhs=D_prime,
+                        MQ=oracle.MQ,
+                        signature=oracle.signature,
+                        H_MQ=H.entails,
+                    )
+                else:
+                    raise RuntimeError(
+                        f"Normalisation failed: neither side of {normalised!r} is atomic. "
+                        "This is a bug in normalise_counterexample."
+                    )
+
+                # Line 10: Add α (and any new decomposition links) to H
+                extended = loop.commit_round(counterexample, alpha, links)
+
+                # Reuse: the same counterexample again while H misses it, else back to Line 3
+                counterexample = loop.reuse(counterexample) if extended and cfg.reuse_counterexamples else None
 
     return loop.ended
 
@@ -211,7 +220,7 @@ class LearnerSettings:
     max_eqs: int = 50
     phase1: bool = True
     max_failed_eqs: int = 0
-    reuse_counterexamples: bool = False
+    reuse_counterexamples: bool = False   # Lines 4–10 again while H misses the counterexample (not in the paper)
     saturation: str = "paper"
     repair: RepairSpec = False
 
@@ -246,7 +255,6 @@ class _LoopControl:
 
         self.iteration = 0                                     # EQs asked so far
         self.failed_eqs = 0                                    # EQs in a row without a usable answer
-        self.pending: Optional[GCI] = None                     # taken again next round, without an EQ
         self.unproductive_counterexample: Optional[GCI] = None  # for the progress guards
         self.stopped = False                                   # set when learning ends (_stop)
         self.ended: Optional[RoundEvent] = None                # the final event (_stop)
@@ -266,22 +274,14 @@ class _LoopControl:
         if self.stopped:
             return None
         while True:
-            h_changed, self.pending = self.repairer.prepare_round(self.iteration, pending=self.pending)
-            if h_changed:
-                self.unproductive_counterexample = None
+            self._start_round()
+            counterexample = self._poll_eq()
+            if self.stopped:
+                return None
+            if counterexample is None:
+                continue
 
-            skip_if_entailed = self.pending is not None
-            if self.pending is not None:
-                counterexample, self.pending = self.pending, None
-                logger.info("Iteration %d, reused | Counterexample: %s (H still misses it)",
-                            self.iteration, counterexample)
-            else:
-                counterexample = self._poll_eq()
-                if self.stopped:
-                    return None
-                if counterexample is None:
-                    continue
-
+            skip_if_entailed = False
             weaker = self.repairer.filter_counterexample(counterexample, self.iteration)
             if weaker is None:
                 continue
@@ -310,6 +310,29 @@ class _LoopControl:
                             self.iteration, counterexample)
 
             return counterexample
+
+    def reuse(self, counterexample: GCI) -> Optional[GCI]:
+        """*counterexample* once more, for a round without an EQ, while H still misses it
+        (``reuse_counterexamples``): after the round-start check, and weakened as a new one
+        is; None when H entails it (then the next round asks an EQ)."""
+        if self.stopped or self.H.entails(counterexample):
+            return None
+        self._start_round()
+        logger.info("Iteration %d, reused | Counterexample: %s (H still misses it)",
+                    self.iteration, counterexample)
+        weaker = self.repairer.filter_counterexample(counterexample, self.iteration)
+        if weaker is None:
+            return None
+        if self.H.entails(weaker):
+            logger.info("Counterexample %s already follows from H; skipped.", weaker)
+            return None
+        return weaker
+
+    def _start_round(self) -> None:
+        """Before each round: the repair's check that H entails no refuted statement (a
+        change to H resets the progress guard)."""
+        if self.repairer.prepare_round(self.iteration):
+            self.unproductive_counterexample = None
 
     def _poll_eq(self) -> Optional[GCI]:
         """Ask one fresh EQ, enforcing ``max_eqs`` and ``max_failed_eqs``."""
@@ -372,9 +395,9 @@ class _LoopControl:
             ),
         )
 
-    def commit_round(self, counterexample: GCI, alpha: GCI, links: Optional[list[GCI]]) -> None:
-        """Add α and any new decomposition links to H, apply the progress guard, emit the
-        round event, and schedule counterexample reuse when enabled."""
+    def commit_round(self, counterexample: GCI, alpha: GCI, links: Optional[list[GCI]]) -> bool:
+        """Add α and any new decomposition links to H, apply the progress guard and emit the
+        round event.  Returns whether H was extended (False: an unproductive round)."""
         new_links = []
         for link in links or ():
             if not self.H.entails(link):
@@ -397,7 +420,7 @@ class _LoopControl:
                     alpha, counterexample,
                 ),
             )
-            return
+            return False
         self.unproductive_counterexample = None
 
         alpha_added = not self.H.entails(alpha)
@@ -406,9 +429,7 @@ class _LoopControl:
             self.H.add(alpha)
         logger.info("  |H| = %d", len(self.H))
         self._emit(EventKind.LEARNED, cex=counterexample, added=alpha if alpha_added else None, links=new_links)
-
-        if self.settings.reuse_counterexamples and not self.H.entails(counterexample):
-            self.pending = counterexample
+        return True
 
     def _handle_unproductive(
         self,
