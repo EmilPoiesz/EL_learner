@@ -148,12 +148,9 @@ CAT_CE = GCI(CAT, some("eats", MEAT))                               # Cat âŠ‘ âˆ
 CAT_SIG = {"Carnivore", "Cat", "Meat"}
 
 
-def bound_repairer(oracle, H, queue=None, repairer=None):
+def bound_repairer(oracle, H, repairer=None):
     """*repairer* (default a new ``HypothesisRepairer``) bound to *oracle* and the axioms
-    *H* (changed in place), as a learning run binds it; *queue*: the list that confirmed
-    proposals go to."""
+    *H* (changed in place), as a learning run binds it."""
     r = repairer if repairer is not None else HypothesisRepairer()
     r.attach(oracle, Hypothesis(H, oracle.h_reasoner))
-    if queue is not None:
-        r.queue = queue
     return r

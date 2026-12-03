@@ -13,18 +13,15 @@ Run with:
 Test catalogue
 --------------
 56  repair                  — a proposal that follows from H: the denied part is refuted, H weakened, later MQs say no
-57  repair                  — a wrong filler is refuted part by part; the proposal is queued as a counterexample
+57  repair                  — a wrong filler is refuted part by part; the proposal comes back confirmed, to be learned
 58  learn_el_terminology    — repair: one wrong belief, learning with repair ends with H ≡ O, without it does not
 59  repair                  — a proposal true of anything (⊤ on the right) is skipped: no axiom is disputed
-60  learn_el_terminology    — repair: a failed EQ whose proposals repair H is no failed EQ, for the oracle too
 61  repair                  — when the round cap is reached with a refuted statement still entailed, the log says so
-62  learn_el_terminology    — repair: a queued proposal H already entails is skipped, learning goes on
 63  learn_el_terminology    — repair: the no-progress guard forgets a counterexample once the repair changed H
 64  learn_el_terminology    — repair: a counterexample's part refuted in the same EQ never enters H
 66  learn_el_terminology    — repair: an EQ whose proposal repaired H ends immediately; learning goes on, H right
 68  learn_el_terminology    — repair: a proposal the repair confirms (H now misses it) is that EQ's counterexample, learned in the same round
 69  repair                  — each repair's exit is recorded: α confirmed, H changed (H still implies α / the model denies α), H unchanged
-72  repair                  — proposals after one that weakened H are still asked, queued and logged
 73  learn_el_terminology    — a second run on the same oracle goes as on a fresh one: no refutations, repair log or counts carried over
 75  learn_el_terminology    — the oracle records proposals that follow from H only in a run with repair
 76  learn_el_terminology    — a custom HypothesisRepairer subclass plugs into learning and reporting without touching the loop
@@ -104,8 +101,8 @@ def test_56_repair_refutes_the_denied_part_and_weakens_H():
     O = {GCI(_BIRD, _ANIMAL)}
     oracle = _BeliefOracle(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird"})
     H = {GCI(_BIRD, ELConcept(frozenset({"Animal", "Backbone"})))}
-    queue = []
-    assert bound_repairer(oracle, H, queue).repair_one(GCI(_BIRD, _ANIMAL), 1)
+    result = bound_repairer(oracle, H).repair_one(GCI(_BIRD, _ANIMAL), 1)
+    assert result.changed and result.confirmed is None     # H still implies the proposal
     assert oracle.refuted == [GCI(_BIRD, _BACKBONE)]
     assert H == {GCI(_BIRD, _ANIMAL)}
     # The wrong belief still holds for the teacher's MQs, but the refutation comes first.
@@ -119,12 +116,11 @@ def test_57_repair_refutes_a_filler_part_by_part():
     oracle = _BeliefOracle(O, {GCI(_BIRD, lays(ELConcept(frozenset({"Animal", "Egg"}))))},
                            {"Animal", "Bird", "Egg"})
     H = {GCI(_BIRD, lays(ELConcept(frozenset({"Animal", "Egg"}))))}
-    queue = []
-    bound_repairer(oracle, H, queue).repair_one(GCI(_BIRD, lays(_EGG)), 1)
+    result = bound_repairer(oracle, H).repair_one(GCI(_BIRD, lays(_EGG)), 1)
     # Only the part denied on its own is refuted: it blocks every filler holding Animal.
     assert oracle.refuted == [GCI(_BIRD, lays(_ANIMAL))]
     assert H == set()
-    assert queue == [GCI(_BIRD, lays(_EGG))]          # the proposal, confirmed, comes next
+    assert result.confirmed == GCI(_BIRD, lays(_EGG))    # the proposal, confirmed, is learned next
     assert oracle.MQ(GCI(_BIRD, lays(ELConcept(frozenset({"Animal", "Bird", "Egg"}))))) is False
 
 
@@ -146,7 +142,7 @@ def test_59_repair_skips_a_proposal_true_of_anything():
     oracle = _BeliefOracle(O, set(), {"Animal", "Bird"})
     H = {GCI(_BIRD, _ANIMAL)}
     asked = oracle.mq_count
-    assert not bound_repairer(oracle, H, []).repair_one(GCI(_BIRD, ELConcept()), 1)
+    assert not bound_repairer(oracle, H).repair_one(GCI(_BIRD, ELConcept()), 1).changed
     assert oracle.mq_count == asked and H == {GCI(_BIRD, _ANIMAL)}
     assert oracle.repair_log[0]["outcome"] == "follows from the empty H, skipped"
 
@@ -169,24 +165,6 @@ def test_61_round_cap_reported():
 
 def _lays(*names):
     return ELConcept(existentials=frozenset({("lays", ELConcept(frozenset(names)))}))
-
-
-def test_62_queued_proposal_already_entailed_is_skipped():
-    # A queued proposal already covered by H when its turn comes is skipped rather than
-    # stopping learning before Fish ⊑ Swims.
-    flies_egg = ELConcept(frozenset({"Flies"}), frozenset({("lays", _EGG)}))
-    O = {GCI(_BIRD, flies_egg), GCI(ELConcept(frozenset({"Fish"})), ELConcept(frozenset({"Swims"})))}
-
-    class QueuingRepairer(HypothesisRepairer):
-        def attach(self, oracle, H):
-            super().attach(oracle, H)
-            self.queue = [GCI(_BIRD, _lays("Egg"))]  # already entailed once flies_egg is in H
-
-    oracle = _BeliefOracle(O, set(), {"Bird", "Egg", "Fish", "Flies", "Swims"})
-    H = {GCI(_BIRD, flies_egg)}
-    from learner.el_algorithm import LearnerSettings, _learn
-    _learn(oracle, H, LearnerSettings(max_eqs=20, phase1=False, repair=QueuingRepairer()))
-    assert all(entails(H, ax) for ax in O)
 
 
 def test_63_progress_guard_forgets_after_a_repair(monkeypatch):
@@ -286,7 +264,7 @@ def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
     # H holds the wrong Bird ⊑ ∃lays.(Animal ⊓ Egg).  EQ 1 proposes its correct core,
     # Bird ⊑ ∃lays.Egg; the repair refutes Bird ⊑ ∃lays.Animal, which drops the whole
     # filler, and confirms the proposal.  It is EQ 1's counterexample: learned in the same
-    # round, not queued for a round of its own.  EQ 2 then finds H complete.
+    # round, not left for a later one.  EQ 2 then finds H complete.
     import logging
     from learner.el_algorithm import LearnerSettings, _learn
     alpha = GCI(_BIRD, _lays("Egg"))
@@ -309,7 +287,7 @@ def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
     assert entails(H, alpha) and not entails(H, GCI(_BIRD, _lays("Animal")))
     assert oracle.eq_count == 2
     assert "(the proposal the repair confirmed)" in caplog.text
-    assert "reused" not in caplog.text                                  # never through the queue
+    assert "reused" not in caplog.text                                  # learned in its own EQ's round
     assert [ev.get("queued") for ev in oracle.repair_log] == [True]
     assert [ev["exit"] for ev in oracle.repair_log] == [RepairExit.CONFIRMED]
 
@@ -327,13 +305,14 @@ def test_69_repair_exits():
 
     oracle = Denies({alpha}, set(), {"Animal", "Bird", "Egg"})
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
-    queue = []
-    assert bound_repairer(oracle, H, queue).repair_one(alpha, 1)
-    assert queue == [] and oracle.repair_log[-1]["exit"] == RepairExit.DENIED
+    result = bound_repairer(oracle, H).repair_one(alpha, 1)
+    assert result.changed and result.confirmed is None and result.exit == RepairExit.DENIED
+    assert oracle.repair_log[-1]["exit"] == RepairExit.DENIED
     # Every part confirmed: nothing refuted, H unchanged.
     oracle = _BeliefOracle({alpha}, set(), {"Animal", "Bird", "Egg"})
     H = {alpha}
-    assert not bound_repairer(oracle, H, []).repair_one(alpha, 1)
+    result = bound_repairer(oracle, H).repair_one(alpha, 1)
+    assert not result.changed and result.exit == RepairExit.UNCHANGED
     assert oracle.repair_log[-1]["exit"] == RepairExit.UNCHANGED
 
 
@@ -437,11 +416,9 @@ def test_78_repairer_session_detaches_on_exit():
 
     with repairer.session(oracle, H):
         assert repairer.oracle is oracle and repairer.H is H
-        repairer.queue.append(GCI(_BIRD, _ANIMAL))
-    assert repairer.oracle is None and repairer.H is None and repairer.queue == []
+    assert repairer.oracle is None and repairer.H is None
 
     with pytest.raises(RuntimeError, match="boom"):
         with repairer.session(oracle, H):
-            repairer.queue.append(GCI(_BIRD, _ANIMAL))
             raise RuntimeError("boom")
-    assert repairer.oracle is None and repairer.H is None and repairer.queue == []
+    assert repairer.oracle is None and repairer.H is None

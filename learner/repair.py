@@ -20,7 +20,8 @@ Default repair pipeline (``HypothesisRepairer``):
      imply a refuted statement and dispute remaining justifications until H
      entails no refuted statement (also checked at every EQ via ``check_refuted``).
   5. **Resolve proposal** (``resolve_proposal``): if H now misses the proposal
-     and the teacher confirms it on its own, queue it as a counterexample.
+     and the teacher confirms it on its own, hand it back (``RepairResult.confirmed``):
+     it is this EQ's counterexample, learned in the same round.
 
 Extensibility
 -------------
@@ -44,7 +45,7 @@ import logging
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Callable, Iterator, Optional, Protocol, TypedDict
+from typing import Iterator, Optional, Protocol, TypedDict
 
 from learner.el_types import (
     ELConcept,
@@ -71,11 +72,13 @@ class RepairExit(StrEnum):
 
 @dataclass(frozen=True)
 class RepairResult:
-    """What a repair during an EQ did (``Oracle.repair_proposal``): whether H changed,
-    and how the repair left (a ``RepairExit``)."""
+    """What one repair did (``HypothesisRepairer.repair_one``; a teacher gets it from
+    ``Oracle.repair_proposal``): whether H changed, how the repair left (a ``RepairExit``),
+    and, when the exit is ``CONFIRMED``, the proposal to learn in this round."""
 
     changed: bool
-    exit: str
+    exit: RepairExit
+    confirmed: Optional[GCI] = None
 
 
 class EQStatus(StrEnum):
@@ -107,7 +110,7 @@ class RepairEvent(TypedDict, total=False):
     refuted: list[str]
     weakened: list[str]
     still_entailed: list[str]
-    queued: bool
+    queued: bool                  # the proposal was confirmed (the key's name is from when it was queued)
     outcome: str
     exit: str
     notes: list[tuple[str, str]]
@@ -143,8 +146,6 @@ class HypothesisRepairer:
         self.enforce_rounds = enforce_rounds
         self.oracle: Optional[Oracle] = None
         self.H: Optional[Hypothesis] = None
-        self.queue: list[GCI] = []
-        self._last_exit: Optional[str] = None
 
     # ------------------------------------------------------------------
     # Lifecycle hooks called by el_algorithm._LoopControl
@@ -154,7 +155,6 @@ class HypothesisRepairer:
         """Bind to a learning run's oracle and H."""
         self.oracle = oracle
         self.H = H
-        self.queue = []
 
     @contextmanager
     def session(self, oracle: Oracle, H: Hypothesis) -> Iterator[None]:
@@ -165,11 +165,6 @@ class HypothesisRepairer:
         finally:
             self.oracle = None
             self.H = None
-            self.queue = []
-
-    def pop_queued(self) -> Optional[GCI]:
-        """Pop the next confirmed proposal waiting to be learned, or None."""
-        return self.queue.pop(0) if self.queue else None
 
     # ------------------------------------------------------------------
     # Overridable repair primitives
@@ -299,16 +294,14 @@ class HypothesisRepairer:
             event["still_entailed"] = [str(n) for n in left]
             logger.warning("Repair: H still entails the refuted %s after %d rounds.", left[0], cap)
 
-    def resolve_proposal(self, alpha: GCI, event: RepairEvent) -> str:
-        """Decide the repair exit for *alpha* after weakening H (queueing *alpha*
-        when H misses it and the teacher confirms it on its own)."""
+    def resolve_proposal(self, alpha: GCI, event: RepairEvent) -> RepairExit:
+        """The repair's exit for *alpha* after weakening H: ``CONFIRMED`` when H now misses
+        it and the teacher confirms it on its own (``repair_one`` then hands it back, to
+        be learned in this round)."""
         oracle, H = self._bound()
         if H.entails(alpha):
             return RepairExit.STILL_IMPLIED
-        if alpha in self.queue:
-            return RepairExit.CONFIRMED                      # already waiting to be learned
         if oracle.direct_MQ(alpha):
-            self.queue.append(alpha)
             event["queued"] = True
             return RepairExit.CONFIRMED
         return RepairExit.DENIED
@@ -317,21 +310,22 @@ class HypothesisRepairer:
     # Round-level entry points
     # ------------------------------------------------------------------
 
-    def repair_one(self, alpha: GCI, eq: int) -> bool:
-        """Repair H from one proposal *alpha*.  Returns whether H changed.
-        Records its exit (a ``RepairExit``) in the event and ``_last_exit``."""
+    def repair_one(self, alpha: GCI, eq: int) -> RepairResult:
+        """Repair H from one proposal *alpha* that follows from H: whether H changed, the
+        repair's exit (also in its repair-log event), and *alpha* itself when the teacher
+        confirmed it (exit ``CONFIRMED``): this EQ's counterexample, learned in this round."""
         oracle, H = self._bound()
         if not H.entails(alpha):
-            return False
+            return RepairResult(False, RepairExit.UNCHANGED)
 
         event = _new_event(eq, str(alpha))
         if H.entails_with(set(), alpha):
             # True of anything (e.g. ⊤ on the right): it points at no axiom of H, and
             # any axiom select_culprits() would name is correct for all it shows.
             event["outcome"] = "follows from the empty H, skipped"
-            event["exit"] = self._last_exit = RepairExit.UNCHANGED
+            event["exit"] = RepairExit.UNCHANGED
             oracle.repair_log.append(event)
-            return False
+            return RepairResult(False, RepairExit.UNCHANGED)
 
         J = self.select_culprits(alpha)
         event["culprits"] = [str(h) for h in J]
@@ -342,7 +336,8 @@ class HypothesisRepairer:
                 self.enforce(event)
                 changed = bool(event["weakened"])
                 exit_ = self.resolve_proposal(alpha, event)
-        event["exit"] = self._last_exit = exit_ if changed else RepairExit.UNCHANGED
+        exit_ = exit_ if changed else RepairExit.UNCHANGED
+        event["exit"] = exit_
         if not event["refuted"]:
             event["outcome"] = "nothing denied"
         elif event.get("still_entailed"):
@@ -352,7 +347,7 @@ class HypothesisRepairer:
         logger.info("Repair at EQ %d: %s follows from %s; refuted %s; %s",
                     eq, alpha, event["culprits"], event["refuted"], event["outcome"])
         oracle.repair_log.append(event)
-        return changed
+        return RepairResult(changed, exit_, alpha if exit_ == RepairExit.CONFIRMED else None)
 
     def check_refuted(self, eq: int) -> bool:
         """At every EQ: H must entail no refuted statement.  Returns whether H changed."""
@@ -386,26 +381,22 @@ class HypothesisRepairer:
     # ------------------------------------------------------------------
 
     def prepare_round(self, eq: int, *, pending: Optional[GCI]) -> tuple[bool, Optional[GCI]]:
-        """Start-of-round refutation check and queued-proposal pop."""
-        h_changed = self.check_refuted(eq)
-        if pending is None:
-            pending = self.pop_queued()
-        return h_changed, pending
+        """Start-of-round check that H entails no refuted statement (``check_refuted``);
+        the loop's *pending* counterexample is handed back as it came."""
+        return self.check_refuted(eq), pending
 
     def ask_eq(self, oracle: Oracle, H: Hypothesis, eq: int) -> EQOutcome:
         """Ask the oracle one EQ with mid-EQ hypothesis repair."""
         repaired = False
+        confirmed: Optional[GCI] = None
 
         def on_follows_from_H(proposal: GCI) -> RepairResult:
-            nonlocal repaired
-            self._last_exit = None
-            changed = self.repair_one(proposal, eq)
-            if changed:
-                repaired = True
-            return RepairResult(
-                changed,
-                self._last_exit or ("H changed" if changed else RepairExit.UNCHANGED),
-            )
+            nonlocal repaired, confirmed
+            result = self.repair_one(proposal, eq)
+            repaired = repaired or result.changed
+            if confirmed is None:
+                confirmed = result.confirmed
+            return result
 
         try:
             with step(Step.EQ):
@@ -414,12 +405,11 @@ class HypothesisRepairer:
             return EQOutcome(EQStatus.FAILED_EQ, error=exc)
 
         if repaired:
-            queued = self.pop_queued()
-            if queued is None:
+            if confirmed is None:
                 return EQOutcome(EQStatus.REPAIRED, h_changed=True)
             return EQOutcome(
                 EQStatus.COUNTEREXAMPLE,
-                counterexample=queued,
+                counterexample=confirmed,
                 h_changed=True,
                 from_repair=True,
             )
@@ -429,10 +419,9 @@ class HypothesisRepairer:
 
     def repair_entailed(self, alpha: GCI, eq: int) -> tuple[bool, Optional[GCI]]:
         """Try to repair H when *alpha* already follows from H.
-        Returns ``(h_changed, confirmed_replacement_or_None)``."""
-        if self.repair_one(alpha, eq):
-            return True, self.pop_queued()
-        return False, None
+        Returns ``(h_changed, confirmed_proposal_or_None)``."""
+        result = self.repair_one(alpha, eq)
+        return result.changed, result.confirmed
 
 
 class Repairer(Protocol):
