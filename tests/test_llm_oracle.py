@@ -53,7 +53,7 @@ import re
 
 import pytest
 
-from utils.llm.cache.cache import LLMCache
+from utils.llm.llm_cache import LLMCache
 from utils.llm.llm_backend import (
     HFBackend, OLLAMA_SAMPLING, model_defaults_off, sampling_params, template_keeps_system,
 )
@@ -1356,7 +1356,7 @@ def test_83_close_does_not_close_borrowed_h_reasoner(tmp_path):
 def test_84_cache_store_prompts_writes_json(tmp_path):
     import json
     import sqlite3
-    from utils.llm.cache.cache import LLMCache
+    from utils.llm.llm_cache import LLMCache
 
     db_path = str(tmp_path / "prompts.db")
     cache = LLMCache(enabled=True, db_path=db_path, store_prompts=True)

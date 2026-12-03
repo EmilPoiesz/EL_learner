@@ -145,7 +145,7 @@ class ReasonerOracle(Oracle):
 
     def _is_counterexample(self, gci: GCI) -> bool:
         """True iff O |= gci and H ⊭ gci."""
-        return self._o_reasoner.entails(gci) and not self._h_reasoner.entails(gci)
+        return self._MQ(gci) and not self._h_reasoner.entails(gci)
 
     def _saturate_left(self, gci: GCI) -> GCI:
         """

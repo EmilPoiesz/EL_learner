@@ -25,7 +25,7 @@ import shutil
 
 import pytest
 
-from utils.llm.cache.cache import LLMCache
+from utils.llm.llm_cache import LLMCache
 
 
 # ---------------------------------------------------------------------------

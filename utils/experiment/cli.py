@@ -124,12 +124,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="With --repair: 0 (default) replays cached MQs; above 0 samples repair MQs afresh at this temperature.",
     )
     llm_grp.add_argument(
-        "--no-thinking", action="store_true",
-        help="Pass enable_thinking=False to the chat template to switch hybrid reasoning off.",
-    )
-    llm_grp.add_argument(
-        "--thinking", dest="no_thinking", action="store_false",
-        help="Thinking on after all, when a config (or an earlier flag) turns it off.",
+        "--thinking", action=argparse.BooleanOptionalAction, default=True,
+        help="Enable hybrid reasoning in the chat template (default: on; --no-thinking passes enable_thinking=False).",
     )
     llm_grp.add_argument(
         "--reasoning-effort", choices=["low", "medium", "high"], default=None,

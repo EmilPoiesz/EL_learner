@@ -110,7 +110,7 @@ def format_round_event(event: RoundEvent) -> dict:
     return rec
 
 
-def make_events_writer(path: str, start: float) -> Callable[[RoundEvent | dict], None]:
+def make_events_writer(path: str, start: float) -> Callable[[RoundEvent], None]:
     """Create a JSONL callback that flushes one line per round event with elapsed time."""
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
@@ -118,9 +118,8 @@ def make_events_writer(path: str, start: float) -> Callable[[RoundEvent | dict],
     with open(path, "w", encoding="utf-8"):
         pass
 
-    def write(record: RoundEvent | dict) -> None:
-        payload = format_round_event(record) if isinstance(record, RoundEvent) else record
-        row = {**payload, "elapsed_seconds": round(time.perf_counter() - start, 2)}
+    def write(event: RoundEvent) -> None:
+        row = {**format_round_event(event), "elapsed_seconds": round(time.perf_counter() - start, 2)}
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
             f.flush()
@@ -292,9 +291,8 @@ def print_result_report(
     )
     if ended is not None:
         print(f"  Ended: {ended.event}" + (f" ({ended.reason})" if ended.reason else ""))
-    outcomes = outcome.eq_outcomes if outcome.eq_outcomes is not None else stats.eq_outcomes
-    if outcomes:
-        print("  " + format_outcomes(outcomes))
+    if outcome.eq_outcomes:
+        print("  " + format_outcomes(outcome.eq_outcomes))
     for line in queries:
         print("  " + line)
 
@@ -351,8 +349,6 @@ def build_result_payload(
     stats = outcome.stats
     repairs = outcome.repairs
     refuted_list = refuted_statements(stats.refuted, repairs)
-    outcomes = outcome.eq_outcomes if outcome.eq_outcomes is not None else stats.eq_outcomes
-    proposals = outcome.eq_proposals if outcome.eq_proposals is not None else stats.eq_proposals
     sorted_H = sorted(outcome.H, key=str)
     return {
         **_base_payload("completed", project_root, run_meta),
@@ -372,8 +368,8 @@ def build_result_payload(
         },
         "score_O": outcome.score.to_dict(),
         **({"score_reviewed": outcome.ref_score} if outcome.ref_score is not None else {}),
-        "eq_outcomes": dict(outcomes) if outcomes else {},
-        **({"eq_proposals": list(proposals)} if proposals is not None else {}),
+        "eq_outcomes": dict(outcome.eq_outcomes) if outcome.eq_outcomes else {},
+        **({"eq_proposals": list(outcome.eq_proposals)} if outcome.eq_proposals is not None else {}),
         "repairs": {
             "count": len(repairs),
             "refuted": refuted_list,

@@ -289,7 +289,7 @@ def test_8_cli_main_dispatch_and_exit_codes(monkeypatch):
     rc_llm = run.main(["--oracle", "signature", "--model", "/models/Qwen3-14B/", "--no-thinking", "--repair"])
     assert rc_llm == 1
     args, query_settings, spec = seen["llm"]
-    assert args.oracle == "signature" and args.no_thinking and query_settings.max_new_tokens == 1024
+    assert args.oracle == "signature" and not args.thinking and query_settings.max_new_tokens == 1024
     assert args.repair and spec.run_meta["model"] == "Qwen3-14B" and spec.run_meta["backend"] == "vllm"
 
     with pytest.raises(SystemExit):

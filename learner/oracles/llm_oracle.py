@@ -2,6 +2,10 @@
 LLMOracle: an Oracle whose membership and equivalence queries are answered by
 a local language model (vLLM or HuggingFace via ``utils/llm/llm_backend.py``), with
 H-entailment delegated to ``ELKReasoner`` (ELK).
+
+Reading order: ``LLMOracle`` (init, MQ, EQ, cleanup) first, followed by its
+configuration dataclasses (``MQSettings``, ``EQSettings``, ``QuerySettings``)
+and internal ``_EQView``.
 """
 
 from __future__ import annotations
@@ -23,12 +27,12 @@ from learner.oracles.base import Oracle, OracleError, current_step
 from learner.prompts import llm_prompts as prompts
 from learner.prompts.counterexample_parser import parse_counterexample
 from learner.prompts.llm_prompts import CHECK_DOMAINS, EQ_SYSTEM_PROMPT
-from utils.llm.cache.cache import LLMCache
 from utils.el.el_syntax import gci_names, gci_to_manchester
-from utils.reasoning.elk_reasoner import ELKReasoner
 from utils.llm.llm_backend import (
     BACKENDS, LLMBackend, create_backend, sampling_params,
 )
+from utils.llm.llm_cache import LLMCache
+from utils.reasoning.elk_reasoner import ELKReasoner
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +40,7 @@ T = TypeVar("T")
 
 EQ_MIN_NEW_TOKENS = 128
 QUERY_STATS = ("asked", "cached", "generated", "prompt_tokens", "new_tokens", "seconds")
+
 
 def _trivial(gci: GCI) -> bool:
     """Whether *gci* holds tautologically regardless of H."""
@@ -47,139 +52,6 @@ def query_kind(label: str) -> str:
     ``'MQ (check, names domain)'`` -> ``'MQ (check)'`` and ``'MQ (names domain)'`` -> ``'MQ'``."""
     stripped = re.sub(r",[^()]*\)$", ")", label)
     return re.sub(r"\s*\([^()]*domain\)$", "", stripped)
-
-
-# ------------------------------------------------------------------
-# Query configuration
-# ------------------------------------------------------------------
-
-@dataclass(frozen=True)
-class MQSettings:
-    """Configuration for how ``LLMOracle`` asks membership queries.
-
-    Attributes
-    ----------
-    check_domain : str
-        Optional domain-vocabulary note in the MQ system prompt (``"off"`` or ``"names"``).
-    repair_temperature : float
-        Sampling temperature for fresh uncached repair MQs (0 replays the normal cache).
-    """
-
-    check_domain: str = "off"
-    repair_temperature: float = 0.0
-
-    def __post_init__(self):
-        if self.check_domain not in CHECK_DOMAINS:
-            raise ValueError(f"check_domain must be one of {CHECK_DOMAINS}, not {self.check_domain!r}")
-        if self.repair_temperature < 0:
-            raise ValueError(f"repair_temperature must be at least 0, not {self.repair_temperature}")
-
-    def describe(self) -> str:
-        """Human-readable summary of MQ settings for run headers."""
-        domain = f", {self.check_domain} domain" if self.check_domain != "off" else ""
-        return f"natural language{domain}"
-
-
-@dataclass(frozen=True)
-class EQSettings:
-    """Configuration for how ``LLMOracle`` conducts equivalence queries.
-
-    Attributes
-    ----------
-    memory : bool
-        Include counterexamples rejected in earlier EQs in subsequent EQ prompts.
-    explain : bool
-        Add corrective guidance to retry lines explaining how to fix failed answers.
-    el_rules : bool
-        State the EL grammar restrictions (``SubClassOf`` / ``and`` / ``some`` only)
-        upfront in the counterexample prompt.
-    mask : int
-        Number of accepted counterexamples in the initial masked phase (0 disables it).
-    none : bool
-        Allow the one-word answer ``"none"`` in the counterexample prompt to end learning.
-    temperature : float
-        Sampling temperature for counterexample prompts only (0 inherits oracle temperature).
-    attempts : int
-        Maximum counterexample attempts per EQ.
-    max_new_tokens : int or None
-        Minimum generation token budget for counterexample prompts (effective budget is
-        ``max(settings.max_new_tokens, eq.max_new_tokens or 0, EQ_MIN_NEW_TOKENS)`` so
-        raising ``oracle.max_new_tokens`` automatically propagates to EQs).
-    """
-
-    memory: bool = False
-    explain: bool = False
-    el_rules: bool = False
-    mask: int = 0
-    none: bool = True
-    temperature: float = 0.0
-    attempts: int = 3
-    max_new_tokens: int | None = None
-
-    def __post_init__(self):
-        if self.mask < 0:
-            raise ValueError(f"mask must be at least 0, not {self.mask}")
-        if self.attempts < 1:
-            raise ValueError(f"attempts must be at least 1, not {self.attempts}")
-        if self.temperature < 0:
-            raise ValueError(f"temperature must be at least 0, not {self.temperature}")
-        if self.max_new_tokens is not None and self.max_new_tokens < 1:
-            raise ValueError(f"max_new_tokens must be at least 1, not {self.max_new_tokens}")
-
-    def describe(self, seed: int = 0) -> str:
-        """Human-readable summary of non-default settings for run headers."""
-        parts = ["counterexample"]
-        if self.memory:
-            parts.append("rejections remembered across EQs")
-        if self.explain:
-            parts.append("failed answers explained")
-        if self.el_rules:
-            parts.append("EL syntax rules stated")
-        if self.mask:
-            parts.append(f"masked phase of {self.mask} counterexamples after the first")
-        if not self.none:
-            parts.append("'none' disabled")
-        if self.temperature > 0:
-            parts.append(f"counterexamples sampled at temperature {self.temperature}, seed {seed}")
-        if self.attempts != 3:
-            parts.append(f"{self.attempts} attempts per EQ")
-        if self.max_new_tokens:
-            parts.append(f"{self.max_new_tokens} tokens per counterexample")
-        return ", ".join(parts)
-
-
-@dataclass(frozen=True)
-class QuerySettings:
-    """Bundled query configuration for ``LLMOracle`` (shared generation defaults + MQ/EQ)."""
-
-    mq: MQSettings = MQSettings()
-    eq: EQSettings = EQSettings()
-    temperature: float = 0.0
-    max_new_tokens: int = 1024
-    seed: int = 0
-
-    def __post_init__(self):
-        if self.temperature < 0:
-            raise ValueError(f"temperature must be at least 0, not {self.temperature}")
-        if self.max_new_tokens < 1:
-            raise ValueError(f"max_new_tokens must be at least 1, not {self.max_new_tokens}")
-
-
-@dataclass(frozen=True)
-class _EQView:
-    """What the model sees during one equivalence query.
-
-    Outside the masked phase this is the full hypothesis *H*, full signature, and
-    all earlier feedback.  During the masked phase, *H* is shown empty, concepts
-    already covered on the left of *H* are hidden from scope, ``"none"`` is
-    withheld, and earlier feedback mentioning hidden concepts is filtered out.
-    """
-
-    shown: set[GCI]
-    sig: set[str]
-    masked: set[str]
-    allow_none: bool
-    earlier: list[str]
 
 
 # ------------------------------------------------------------------
@@ -196,7 +68,7 @@ class LLMOracle(Oracle):
         h_reasoner: ELKReasoner,
         *,
         roles: set[str] | None = None,
-        settings: QuerySettings = QuerySettings(),
+        settings: QuerySettings | None = None,
         device: str | int = "cpu",
         backend: str = "vllm",
         thinking: bool = True,
@@ -208,15 +80,16 @@ class LLMOracle(Oracle):
         super().__init__()
         if engine is None and backend not in BACKENDS:
             raise ValueError(f"backend must be one of {BACKENDS}, not {backend!r}")
+        cfg = QuerySettings() if settings is None else settings
 
         self._sig = set(signature)
         self._roles = set(roles or ())
-        self._mq = settings.mq
-        self._eq = settings.eq
-        self._max_new_tokens = settings.max_new_tokens
-        self._seed = settings.seed
-        self._sampling = sampling_params(settings.temperature, settings.seed)
-        self._repair_sampling = sampling_params(settings.mq.repair_temperature, settings.seed)
+        self._mq = cfg.mq
+        self._eq = cfg.eq
+        self._max_new_tokens = cfg.max_new_tokens
+        self._seed = cfg.seed
+        self._sampling = sampling_params(cfg.temperature, cfg.seed)
+        self._repair_sampling = sampling_params(cfg.mq.repair_temperature, cfg.seed)
         self._h_reasoner = h_reasoner
         self._verbose = verbose
         self._model_name = model_name_or_path
@@ -226,13 +99,13 @@ class LLMOracle(Oracle):
         self._engine = engine or create_backend(
             backend,
             model_name_or_path,
-            max_new_tokens=settings.max_new_tokens,
-            eq_max_new_tokens=settings.eq.max_new_tokens,
+            max_new_tokens=cfg.max_new_tokens,
+            eq_max_new_tokens=cfg.eq.max_new_tokens,
             device=device,
-            seed=settings.seed,
+            seed=cfg.seed,
             thinking=thinking,
             reasoning_effort=reasoning_effort,
-            seeded=bool(self._sampling or settings.eq.temperature > 0),
+            seeded=bool(self._sampling or cfg.eq.temperature > 0),
         )
         self._cache = cache if cache is not None else LLMCache(
             enabled=os.getenv("LLM_CACHE_ENABLED", "1") != "0",
@@ -589,3 +462,136 @@ class LLMOracle(Oracle):
 
     def __exit__(self, *args):
         self.close()
+
+
+# ------------------------------------------------------------------
+# Query configuration and internal EQ view
+# ------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class MQSettings:
+    """Configuration for how ``LLMOracle`` asks membership queries.
+
+    Attributes
+    ----------
+    check_domain : str
+        Optional domain-vocabulary note in the MQ system prompt (``"off"`` or ``"names"``).
+    repair_temperature : float
+        Sampling temperature for fresh uncached repair MQs (0 replays the normal cache).
+    """
+
+    check_domain: str = "off"
+    repair_temperature: float = 0.0
+
+    def __post_init__(self):
+        if self.check_domain not in CHECK_DOMAINS:
+            raise ValueError(f"check_domain must be one of {CHECK_DOMAINS}, not {self.check_domain!r}")
+        if self.repair_temperature < 0:
+            raise ValueError(f"repair_temperature must be at least 0, not {self.repair_temperature}")
+
+    def describe(self) -> str:
+        """Human-readable summary of MQ settings for run headers."""
+        domain = f", {self.check_domain} domain" if self.check_domain != "off" else ""
+        return f"natural language{domain}"
+
+
+@dataclass(frozen=True)
+class EQSettings:
+    """Configuration for how ``LLMOracle`` conducts equivalence queries.
+
+    Attributes
+    ----------
+    memory : bool
+        Include counterexamples rejected in earlier EQs in subsequent EQ prompts.
+    explain : bool
+        Add corrective guidance to retry lines explaining how to fix failed answers.
+    el_rules : bool
+        State the EL grammar restrictions (``SubClassOf`` / ``and`` / ``some`` only)
+        upfront in the counterexample prompt.
+    mask : int
+        Number of accepted counterexamples in the initial masked phase (0 disables it).
+    none : bool
+        Allow the one-word answer ``"none"`` in the counterexample prompt to end learning.
+    temperature : float
+        Sampling temperature for counterexample prompts only (0 inherits oracle temperature).
+    attempts : int
+        Maximum counterexample attempts per EQ.
+    max_new_tokens : int or None
+        Minimum generation token budget for counterexample prompts (effective budget is
+        ``max(settings.max_new_tokens, eq.max_new_tokens or 0, EQ_MIN_NEW_TOKENS)`` so
+        raising ``oracle.max_new_tokens`` automatically propagates to EQs).
+    """
+
+    memory: bool = False
+    explain: bool = False
+    el_rules: bool = False
+    mask: int = 0
+    none: bool = True
+    temperature: float = 0.0
+    attempts: int = 3
+    max_new_tokens: int | None = None
+
+    def __post_init__(self):
+        if self.mask < 0:
+            raise ValueError(f"mask must be at least 0, not {self.mask}")
+        if self.attempts < 1:
+            raise ValueError(f"attempts must be at least 1, not {self.attempts}")
+        if self.temperature < 0:
+            raise ValueError(f"temperature must be at least 0, not {self.temperature}")
+        if self.max_new_tokens is not None and self.max_new_tokens < 1:
+            raise ValueError(f"max_new_tokens must be at least 1, not {self.max_new_tokens}")
+
+    def describe(self, seed: int = 0) -> str:
+        """Human-readable summary of non-default settings for run headers."""
+        parts = ["counterexample"]
+        if self.memory:
+            parts.append("rejections remembered across EQs")
+        if self.explain:
+            parts.append("failed answers explained")
+        if self.el_rules:
+            parts.append("EL syntax rules stated")
+        if self.mask:
+            parts.append(f"masked phase of {self.mask} counterexamples after the first")
+        if not self.none:
+            parts.append("'none' disabled")
+        if self.temperature > 0:
+            parts.append(f"counterexamples sampled at temperature {self.temperature}, seed {seed}")
+        if self.attempts != 3:
+            parts.append(f"{self.attempts} attempts per EQ")
+        if self.max_new_tokens:
+            parts.append(f"{self.max_new_tokens} tokens per counterexample")
+        return ", ".join(parts)
+
+
+@dataclass(frozen=True)
+class QuerySettings:
+    """Bundled query configuration for ``LLMOracle`` (shared generation defaults + MQ/EQ)."""
+
+    mq: MQSettings = MQSettings()
+    eq: EQSettings = EQSettings()
+    temperature: float = 0.0
+    max_new_tokens: int = 1024
+    seed: int = 0
+
+    def __post_init__(self):
+        if self.temperature < 0:
+            raise ValueError(f"temperature must be at least 0, not {self.temperature}")
+        if self.max_new_tokens < 1:
+            raise ValueError(f"max_new_tokens must be at least 1, not {self.max_new_tokens}")
+
+
+@dataclass(frozen=True)
+class _EQView:
+    """What the model sees during one equivalence query.
+
+    Outside the masked phase this is the full hypothesis *H*, full signature, and
+    all earlier feedback.  During the masked phase, *H* is shown empty, concepts
+    already covered on the left of *H* are hidden from scope, ``"none"`` is
+    withheld, and earlier feedback mentioning hidden concepts is filtered out.
+    """
+
+    shown: set[GCI]
+    sig: set[str]
+    masked: set[str]
+    allow_none: bool
+    earlier: list[str]

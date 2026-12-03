@@ -241,9 +241,9 @@ def test_13_command_line_undoes_config_bools(tmp_path):
     parser = cli.build_parser()
     pick = ["--config", path, "--ontology", "ontologies/animals.owl", "--seed", "0"]
     args = cli.parse_args(parser, pick)
-    assert args.repair and args.no_thinking
+    assert args.repair and not args.thinking
     args = cli.parse_args(parser, pick + ["--no-repair", "--thinking"])
-    assert not args.repair and not args.no_thinking
+    assert not args.repair and args.thinking
     # Every bool option of the catalogue has a flag for each value.
     flags = {s for a in parser._actions for s in a.option_strings}
     for opt in config_schema.OPTIONS:

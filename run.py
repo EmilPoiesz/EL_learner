@@ -138,7 +138,7 @@ def run_llm(
 
     ontology_path = resolve_path(args.ontology, PROJECT_ROOT)
     java_dir = os.path.join(PROJECT_ROOT, "java")
-    thinking = not args.no_thinking
+    thinking = args.thinking
     settings = learner_settings(args)
     print_llm_header(args, query_settings, settings, thinking=thinking)
 

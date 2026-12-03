@@ -116,7 +116,7 @@ OPTIONS: tuple[Option, ...] = (
     Option("oracle.backend", "choice", "Local LLM inference backend.",
            flag="--backend", default="vllm", choices=("vllm", "hf")),
     Option("oracle.thinking", "bool", "Enable hybrid-model reasoning (<think>) in the chat template.",
-           flag="--no-thinking", default=True, invert=True),
+           flag="--thinking", default=True),
     Option("oracle.reasoning_effort", "choice",
            "Reasoning level passed to the chat template (gpt-oss); null: the template's default.",
            flag="--reasoning-effort", choices=("low", "medium", "high"), nullable=True),
