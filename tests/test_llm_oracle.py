@@ -62,9 +62,10 @@ from learner.essentials import desaturate
 from learner.oracles.base import EQAnswerKind, OracleError, Step, step
 from learner.repair import RepairResult
 from learner.prompts import llm_prompts as prompts
-from utils.el.el_syntax import (
-    CounterexampleParseError, ParseFailure, parse_counterexample, parse_manchester_gci,
+from learner.prompts.counterexample_parser import (
+    CounterexampleParseError, ParseFailure, parse_counterexample,
 )
+from utils.el.el_syntax import parse_manchester_gci
 from learner.oracles.llm_oracle import (
     EQ_MIN_NEW_TOKENS, EQSettings, LLMOracle, MQSettings, QuerySettings, query_kind,
 )

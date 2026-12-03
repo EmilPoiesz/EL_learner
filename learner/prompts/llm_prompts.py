@@ -9,7 +9,8 @@ import re
 from typing import Sequence
 
 from learner.el_types import ELConcept, GCI, rhs_conjuncts
-from utils.el.el_syntax import CounterexampleParseError, ParseFailure, hypothesis_to_manchester
+from learner.prompts.counterexample_parser import CounterexampleParseError, ParseFailure
+from utils.el.el_syntax import hypothesis_to_manchester
 
 
 def _scope(sig: set[str] | Sequence[str], roles: set[str]) -> tuple[str, str]:

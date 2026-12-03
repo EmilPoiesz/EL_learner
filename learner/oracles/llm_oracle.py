@@ -21,9 +21,10 @@ from learner.el_types import (
 from learner.essentials import desaturate
 from learner.oracles.base import Oracle, OracleError, current_step
 from learner.prompts import llm_prompts as prompts
+from learner.prompts.counterexample_parser import parse_counterexample
 from learner.prompts.llm_prompts import CHECK_DOMAINS, EQ_SYSTEM_PROMPT
 from utils.llm.cache.cache import LLMCache
-from utils.el.el_syntax import gci_names, gci_to_manchester, parse_counterexample
+from utils.el.el_syntax import gci_names, gci_to_manchester
 from utils.reasoning.elk_reasoner import ELKReasoner
 from utils.llm.llm_backend import (
     BACKENDS, LLMBackend, create_backend, sampling_params,
