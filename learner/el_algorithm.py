@@ -183,12 +183,16 @@ def _learn(
 # Run configuration, events, and operational loop control (not in the paper)
 # ---------------------------------------------------------------------------
 
+CHECK_REASON = "the round-start check: H entailed a refuted statement"
+
+
 class EventKind(StrEnum):
     """What a ``RoundEvent`` reports: a round's outcome, or how learning ended (a run's
     last event is ``COMPLETE``, ``MAX_EQS`` or ``STOPPED``)."""
 
     LEARNED = "learned"                 # a round added α (or decomposition links) to H
-    REPAIRED = "repaired"               # the repair step changed H; the next round asks again
+    REPAIRED = "repaired"               # the repair step changed H (from a proposal; or with reason
+                                        # CHECK_REASON, the check at a round's start)
     FAILED_EQ = "failed_eq"             # an EQ gave no usable answer, tolerated (max_failed_eqs)
     COMPLETE = "complete"               # the EQ found H complete: learning ends
     MAX_EQS = "max_eqs"                 # the EQ budget is used up: learning ends
@@ -319,8 +323,13 @@ class _LoopControl:
     # --- The repair step's calls (learner.repair), each keeping its event --------------
 
     def _start_round(self) -> None:
-        """Before each round: the repair's check that H entails no refuted statement."""
+        """Before each round: the repair's check that H entails no refuted statement.  When
+        it changes H, a ``REPAIRED`` round event says so (reason ``CHECK_REASON``), as every
+        other change to H has one: the last event's H is what a cut-off run is scored on."""
+        version = self.H.version
         self._record(self.repairer.check_refuted(self.H, self.oracle, self.iteration))
+        if self.H.version != version:
+            self._emit(EventKind.REPAIRED, reason=CHECK_REASON)
 
     def _weaken_counterexample(self, counterexample: GCI) -> Optional[GCI]:
         """*counterexample* without the right-hand conjuncts that imply a refuted statement

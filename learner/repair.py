@@ -117,14 +117,15 @@ class HypothesisRepairer:
     def check_refuted(self, H: Hypothesis, oracle: Oracle, eq: int) -> Optional[RepairEvent]:
         """At each round's start: weaken *H* until it entails no refuted statement.  Returns
         the check's event (its ``weakened`` lists what changed in H), or None when H
-        entailed none."""
+        entailed none.  *eq* is the number of EQs asked so far: the check comes after
+        that EQ's round, before the next round (a new EQ or a reused counterexample)."""
         if not any(H.entails(n) for n in oracle.refuted):
             return None
-        event = _new_event(eq, "(check at the EQ)")
+        event = _new_event(eq, "(check at the next round's start)")
         with step(Step.REPAIR):
             self.enforce(H, oracle, event)
         event["outcome"] = "H still entails a refuted statement" if event.get("still_entailed") else "repaired"
-        logger.info("Repair check at EQ %d: refuted %s; weakened %s", eq, event["refuted"], event["weakened"])
+        logger.info("Repair check after EQ %d: refuted %s; weakened %s", eq, event["refuted"], event["weakened"])
         return event
 
     def repair_from_proposal(self, H: Hypothesis, proposal: GCI, oracle: Oracle, eq: int) -> RepairResult:
@@ -363,9 +364,9 @@ class RepairExit(StrEnum):
     loop chart's three edges out of the repair, with the reason for "H changed".  The
     values are what logs, reports and the result JSON show."""
 
-    CONFIRMED = "α confirmed: H now misses it and the model confirms it, learned in this round"
-    STILL_IMPLIED = "H changed: H still implies α, nothing to learn"
-    DENIED = "H changed: H now misses α, but the model denies it"
+    CONFIRMED = "π confirmed: H now misses it and the model confirms it, learned in this round"
+    STILL_IMPLIED = "H changed: H still implies π, nothing to learn"
+    DENIED = "H changed: H now misses π, but the model denies it"
     UNCHANGED = "H unchanged"
 
 
@@ -386,8 +387,8 @@ class RepairEvent(TypedDict, total=False):
     """What one repair step did, returned with it; the learning loop keeps them in order
     (``LearningResult.repairs``) and the report prints them (``print_repairs``)."""
 
-    eq: int
-    proposal: str
+    eq: int                       # the EQ it belongs to; the round-start check: EQs asked so far
+    proposal: str                 # π, or what else was repaired from, in brackets
     culprits: list[str]
     refuted: list[str]
     weakened: list[str]

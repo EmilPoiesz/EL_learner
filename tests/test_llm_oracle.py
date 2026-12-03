@@ -968,10 +968,10 @@ def test_68_repair_proposal_ends_the_eq_when_h_changed(tmp_path, capsys):
     seen = []
     assert oracle.EQ(
         {other},
-        repair=lambda g: seen.append(g) or RepairResult(True, "α confirmed: …"),
+        repair=lambda g: seen.append(g) or RepairResult(True, "π confirmed: …"),
     ).kind == EQAnswerKind.REPAIRED
     assert seen == [other]
-    assert "repair exit: α confirmed: …; this EQ ends" in capsys.readouterr().out
+    assert "repair exit: π confirmed: …; this EQ ends" in capsys.readouterr().out
     assert oracle._pipe.calls == 1 and oracle.eq_outcomes["repaired H"] == 1
     assert oracle._failed == () and oracle._failed_eqs == 0
     # The repair changed nothing: the attempts go on, as without the option.

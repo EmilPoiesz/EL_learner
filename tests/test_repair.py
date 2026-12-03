@@ -27,6 +27,7 @@ Test catalogue
 76  learn_el_terminology    — a custom HypothesisRepairer subclass plugs into learning and reporting without touching the loop
 77  learn_el_terminology    — an H-entailed counterexample returned directly from EQ triggers repair when repair=True
 78  learn_el_terminology    — the repair events come back with the run, also when an EQ fails; the repairer keeps nothing between runs
+89  learn_el_terminology    — the round-start check that changes H emits a repaired round event, so the last event's H is current
 """
 
 from __future__ import annotations
@@ -445,3 +446,23 @@ def test_78_repair_events_come_back_with_the_run():
                                  LearnerSettings(max_eqs=10, phase1=False, repair=True))
     assert again.repairs == fresh.repairs and again.H == fresh.H
     assert vars(repairer) == {"enforce_rounds": 20}
+
+
+def test_89_round_start_check_reports_its_change_to_h():
+    # H = {A ⊑ B, B ⊑ C} entails the refuted A ⊑ C through two axioms, so the check at the
+    # first round's start disputes them and drops B ⊑ C.  A "repaired" round event says so:
+    # the last event's H, which a cut-off run is scored on, is H as the next EQ sees it.  The
+    # check's repair event is numbered by the EQs asked so far (none yet).
+    from learner.el_algorithm import CHECK_REASON, _learn
+    A_, B_, C_ = (ELConcept(frozenset({n})) for n in "ABC")
+    oracle = _BeliefOracle({GCI(A_, B_)}, set(), {"A", "B", "C"})
+    oracle.refuted = [GCI(A_, C_)]
+    H = {GCI(A_, B_), GCI(B_, C_)}
+    events, repairs = [], []
+    _learn(oracle, H, LearnerSettings(max_eqs=10, phase1=False, repair=True),
+           on_round=events.append, repairs=repairs)
+    assert [(e.event, e.reason) for e in events] == [(EventKind.REPAIRED, CHECK_REASON),
+                                                     (EventKind.COMPLETE, None)]
+    assert events[0].H == frozenset({GCI(A_, B_)}) == frozenset(H)
+    assert [(ev["eq"], ev["proposal"]) for ev in repairs] == [(0, "(check at the next round's start)")]
+
