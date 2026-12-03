@@ -22,7 +22,7 @@ from learner.el_types import (
     ELConcept, GCI, conjoin, rhs_conjuncts,
     subsumed_without_axioms,
 )
-from learner.essentials import desaturate
+from learner.el_o_essentials import desaturate
 from learner.oracles.base import Oracle, OracleError, current_step
 from learner.prompts import llm_prompts as prompts
 from learner.prompts.counterexample_parser import parse_counterexample

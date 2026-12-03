@@ -6,7 +6,7 @@ minimised H), together with its public configuration (``LearnerSettings``) and
 return type (``LearningResult``).
 
 The three subroutines (Lines 4–9: normalisation and right/left O-essentials) live
-in ``learner/essentials.py``; operational loop control and round events live in
+in ``learner/el_o_essentials.py``; operational loop control and round events live in
 ``learner/learning_loop_controller.py``; hypothesis repair lives in ``learner/repair.py``.
 """
 
@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Callable, Iterable, Optional
 
 from learner.el_types import ELConcept, GCI
-from learner.essentials import compute_left_essential, compute_right_essential, normalise_counterexample
+from learner.el_o_essentials import compute_left_essential, compute_right_essential, normalise_counterexample
 from learner.hypothesis import Hypothesis
 from learner.learning_loop_controller import (
     CHECK_REASON,

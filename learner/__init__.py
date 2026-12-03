@@ -13,7 +13,7 @@ Reading order
 4. ``learning_loop_controller``
                          ``LearningLoopController`` (EQ budget, failed-EQ tolerance,
                          progress guards, repair hooks, ``RoundEvent`` emission)
-5. ``essentials``        Lines 4–9: normalisation, right and left O-essentials, and
+5. ``el_o_essentials``   Lines 4–9: normalisation, right and left O-essentials, and
                          concept-tree rewriting helpers (``desaturate``, ``in_tree_below``)
 6. ``hypothesis``        H, the reasoner kept in step with it, and ``Hypothesis.minimise``
 7. ``repair``            hypothesis repair for unreliable teachers (not in the paper)

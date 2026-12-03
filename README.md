@@ -60,7 +60,7 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 │   ├── el_types.py                  # ELConcept, GCI, and pure structural EL helpers
 │   ├── el_algorithm.py              # Core EL exact learning algorithm (Algorithm 1), LearnerSettings, LearningResult
 │   ├── learning_loop_controller.py  # LearningLoopController (EQ budgets, guards, repair hooks, RoundEvent)
-│   ├── essentials.py                # Lines 4–9 of Algorithm 1: normalisation and right/left O-essentials
+│   ├── el_o_essentials.py           # Lines 4–9 of Algorithm 1: normalisation and right/left O-essentials
 │   ├── hypothesis.py                # Hypothesis: H and the reasoner kept in step with it
 │   ├── repair.py                    # Pluggable hypothesis repair for unreliable teachers (HypothesisRepairer)
 │   ├── oracles/
@@ -92,7 +92,7 @@ The `LLMOracle` needs `transformers`, `accelerate` and `torch`, which are runtim
 ├── tests/
 │   ├── conftest.py                  # Pytest fixtures for the ELK reasoner oracles
 │   ├── el_helpers.py                # Concepts, the test ontology and small H-reasoners shared by the tests
-│   ├── test_essentials.py           # Normalisation and right/left O-essentials, function by function
+│   ├── test_el_o_essentials.py      # Normalisation and right/left O-essentials, function by function
 │   ├── test_el_algorithm.py         # The learning loop (Phase 1, progress guards, reuse)
 │   ├── test_repair.py               # The repair step for unreliable teachers
 │   ├── test_cache.py                # Unit tests for the LLMCache layer
@@ -149,11 +149,11 @@ Two oracle implementations are provided:
 
 ### Algorithm internals
 
-The core of the learner is `learn_el_terminology` in `el_algorithm.py`; how it runs is a `LearnerSettings` (the EQ budget, Phase 1, and the options not in the paper: the run configuration's `learner.*` section).  When a counterexample `C ⊑ D` is received from the oracle it is processed by one of two pipelines depending on which side is atomic; both, and the normalisation before them, are in `essentials.py`.
+The core of the learner is `learn_el_terminology` in `el_algorithm.py`; how it runs is a `LearnerSettings` (the EQ budget, Phase 1, and the options not in the paper: the run configuration's `learner.*` section).  When a counterexample `C ⊑ D` is received from the oracle it is processed by one of two pipelines depending on which side is atomic; both, and the normalisation before them, are in `el_o_essentials.py`.
 
 **Right O-essential** (C is atomic):
 
-1. **Concept saturation** (`saturate_concept_rhs`) — close the RHS under O-subsumptions to add all implied atomic names.  *Not in the paper (since 2026-11-16):* a candidate RHS at least as specific as one the MQ already rejected in the same saturation (structurally, with no axioms: `subsumed_without_axioms`) is answered False without an MQ, since O ⊭ lhs ⊑ R and R′ ⊑ R give O ⊭ lhs ⊑ R′.  The paper's rule re-tries every rejected name after each addition; with a correct oracle the learned H is the same (checked on all five ontologies with ELK) and saturation asks about half the MQs (animals 648 → 327, university 144 → 76, football 238 → 111, generations 1030 → 506).  With an LLM it also stops the model from accepting a filler that contains one it rejected.  Tests 48–49 in `tests/test_essentials.py`.
+1. **Concept saturation** (`saturate_concept_rhs`) — close the RHS under O-subsumptions to add all implied atomic names.  *Not in the paper (since 2026-11-16):* a candidate RHS at least as specific as one the MQ already rejected in the same saturation (structurally, with no axioms: `subsumed_without_axioms`) is answered False without an MQ, since O ⊭ lhs ⊑ R and R′ ⊑ R give O ⊭ lhs ⊑ R′.  The paper's rule re-tries every rejected name after each addition; with a correct oracle the learned H is the same (checked on all five ontologies with ELK) and saturation asks about half the MQs (animals 648 → 327, university 144 → 76, football 238 → 111, generations 1030 → 506).  With an LLM it also stops the model from accepting a filler that contains one it rejected.  Tests 48–49 in `tests/test_el_o_essentials.py`.
 2. **Sibling merge** (`sibling_merge`) — merge same-role existentials validated against O.
 3. **RHS decomposition** (`decompose_rhs`) — split off sub-GCIs already known to H.
 

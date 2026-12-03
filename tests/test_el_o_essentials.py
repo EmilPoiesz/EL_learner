@@ -1,7 +1,7 @@
 """
-test_essentials.py
-==================
-Pytest test suite for Lines 4–9 of Algorithm 1 (essentials.py): normalisation
+test_el_o_essentials.py
+=======================
+Pytest test suite for Lines 4–9 of Algorithm 1 (el_o_essentials.py): normalisation
 and the right and left O-essentials.
 
 Each test targets a specific function or branch, using the minimal ontology in
@@ -68,7 +68,7 @@ from __future__ import annotations
 import pytest
 
 from learner.el_types import ELConcept, GCI, subsumed_without_axioms
-from learner.essentials import (
+from learner.el_o_essentials import (
     compute_left_essential,
     compute_right_essential,
     decompose_left,

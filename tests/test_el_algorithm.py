@@ -3,7 +3,7 @@ test_el_algorithm.py
 ====================
 Pytest test suite for the learning loop of Algorithm 1 (el_algorithm.py): Phase 1,
 the progress guards and counterexample reuse, mostly with hand-coded oracles.  The
-steps that turn a counterexample into an O-essential are tested in test_essentials.py,
+steps that turn a counterexample into an O-essential are tested in test_el_o_essentials.py,
 the repair step in test_repair.py; the test numbers run across the files.
 
 Run with:
