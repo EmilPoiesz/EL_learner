@@ -230,15 +230,16 @@ def test_64_refuted_part_of_counterexample_never_enters_h():
 
     oracle = ReturnsBadCE(O, {GCI(_BIRD, _lays("Animal", "Egg"))},
                           {"Animal", "Bird", "Egg", "Flies"})
-    H = {GCI(_BIRD, _lays("Animal", "Egg"))}
-    from learner.el_algorithm import LearnerSettings, _learn
-    repairs = []
-    _learn(oracle, H, LearnerSettings(max_eqs=20, phase1=False, repair=True), repairs=repairs)
+    result = learn_el_terminology(
+        oracle,
+        LearnerSettings(max_eqs=20, phase1=False, repair=True),
+        initial_H={GCI(_BIRD, _lays("Animal", "Egg"))},
+    )
     refuted = GCI(_BIRD, _lays("Animal"))
     assert refuted in oracle.refuted
     assert not any(gci_implies(g, refuted) for g in oracle.h_reasoner.added)   # never added, not even for a round
-    assert any(ev["outcome"] == "counterexample weakened" for ev in repairs)
-    assert all(entails(H, ax) for ax in O)
+    assert any(ev["outcome"] == "counterexample weakened" for ev in result.repairs)
+    assert all(entails(result.H, ax) for ax in O)
 
 
 def test_66_repair_during_eq():
@@ -280,7 +281,6 @@ def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
     # filler, and confirms the proposal.  It is EQ 1's counterexample: learned in the same
     # round, not left for a later one.  EQ 2 then finds H complete.
     import logging
-    from learner.el_algorithm import LearnerSettings, _learn
     proposal = GCI(_BIRD, _lays("Egg"))
 
     class AtOnce(_BeliefOracle):
@@ -295,16 +295,18 @@ def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
             return None
 
     oracle = AtOnce({proposal}, set(), {"Animal", "Bird", "Egg"})
-    H = {GCI(_BIRD, _lays("Animal", "Egg"))}
-    repairs = []
     with caplog.at_level(logging.INFO, logger="learner"):
-        _learn(oracle, H, LearnerSettings(max_eqs=10, phase1=False, repair=True), repairs=repairs)
-    assert entails(H, proposal) and not entails(H, GCI(_BIRD, _lays("Animal")))
+        result = learn_el_terminology(
+            oracle,
+            LearnerSettings(max_eqs=10, phase1=False, repair=True),
+            initial_H={GCI(_BIRD, _lays("Animal", "Egg"))},
+        )
+    assert entails(result.H, proposal) and not entails(result.H, GCI(_BIRD, _lays("Animal")))
     assert oracle.eq_count == 2
     assert "(the proposal the repair confirmed)" in caplog.text
     assert "reused" not in caplog.text                                  # learned in its own EQ's round
-    assert [ev.get("queued") for ev in repairs] == [True]
-    assert [ev["exit"] for ev in repairs] == [RepairExit.CONFIRMED]
+    assert [ev.get("queued") for ev in result.repairs] == [True]
+    assert [ev["exit"] for ev in result.repairs] == [RepairExit.CONFIRMED]
 
 
 def test_69_repair_exits():
@@ -414,10 +416,12 @@ def test_77_h_entailed_counterexample_returned_directly_triggers_repair():
             return None
 
     oracle = DirectReturnOracle({proposal}, set(), {"Animal", "Bird", "Egg"})
-    H = {GCI(_BIRD, _lays("Animal", "Egg"))}
-    from learner.el_algorithm import LearnerSettings, _learn
-    _learn(oracle, H, LearnerSettings(max_eqs=10, phase1=False, repair=True))
-    assert entails(H, proposal) and not entails(H, GCI(_BIRD, _lays("Animal")))
+    result = learn_el_terminology(
+        oracle,
+        LearnerSettings(max_eqs=10, phase1=False, repair=True),
+        initial_H={GCI(_BIRD, _lays("Animal", "Egg"))},
+    )
+    assert entails(result.H, proposal) and not entails(result.H, GCI(_BIRD, _lays("Animal")))
     assert GCI(_BIRD, _lays("Animal")) in oracle.refuted
     assert oracle.eq_count == 2                   # EQ 1 repaired + learned π; EQ 2 complete
 
@@ -452,16 +456,19 @@ def test_89_round_start_check_reports_its_change_to_h():
     # first round's start disputes them and drops B ⊑ C.  A "repaired" round event says so:
     # the last event's H, which a cut-off run is scored on, is H as the next EQ sees it.  The
     # check's repair event is numbered by the EQs asked so far (none yet).
-    from learner.el_algorithm import CHECK_REASON, _learn
+    from learner.el_algorithm import CHECK_REASON
     A_, B_, C_ = (ELConcept(frozenset({n})) for n in "ABC")
     oracle = _BeliefOracle({GCI(A_, B_)}, set(), {"A", "B", "C"})
     oracle.refuted = [GCI(A_, C_)]
-    H = {GCI(A_, B_), GCI(B_, C_)}
-    events, repairs = [], []
-    _learn(oracle, H, LearnerSettings(max_eqs=10, phase1=False, repair=True),
-           on_round=events.append, repairs=repairs)
+    events = []
+    result = learn_el_terminology(
+        oracle,
+        LearnerSettings(max_eqs=10, phase1=False, repair=True),
+        on_round=events.append,
+        initial_H={GCI(A_, B_), GCI(B_, C_)},
+    )
     assert [(e.event, e.reason) for e in events] == [(EventKind.REPAIRED, CHECK_REASON),
                                                      (EventKind.COMPLETE, None)]
-    assert events[0].H == frozenset({GCI(A_, B_)}) == frozenset(H)
-    assert [(ev["eq"], ev["proposal"]) for ev in repairs] == [(0, "(check at the next round's start)")]
+    assert events[0].H == frozenset({GCI(A_, B_)}) == frozenset(result.H)
+    assert [(ev["eq"], ev["proposal"]) for ev in result.repairs] == [(0, "(check at the next round's start)")]
 

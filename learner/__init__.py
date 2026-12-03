@@ -8,7 +8,7 @@ Reading order
                          structural algebra (conjunction, structural subsumption)
 2. ``oracles/base``      the teacher's interface (``Oracle``: MQ, EQ, and what the
                          repair step uses)
-3. ``el_algorithm``      Algorithm 1: ``learn_el_terminology`` and ``_learn``
+3. ``el_algorithm``      Algorithm 1: ``learn_el_terminology``
                          (Phase 1, then the main refinement loop)
 4. ``loop_control``      ``LoopControl`` (EQ budget, failed-EQ tolerance, progress
                          guards, repair hooks, ``RoundEvent`` emission), plus

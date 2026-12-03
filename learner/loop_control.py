@@ -39,13 +39,12 @@ class LoopControl:
         settings: LearnerSettings,
         *,
         on_round: Optional[Callable[[RoundEvent], None]],
-        repairs: Optional[list[RepairEvent]] = None,
     ) -> None:
         self.oracle = oracle
         self.H = H
         self.settings = settings
         self.repairer: Repairer = build_repairer(settings.repair)
-        self.repairs: list[RepairEvent] = repairs if repairs is not None else []   # LearningResult.repairs
+        self.repairs: list[RepairEvent] = []                   # LearningResult.repairs
         self.on_round = on_round
 
         self.iteration = 0                                     # EQs asked so far
@@ -271,6 +270,18 @@ class LoopControl:
         logger.warning(*skip_msg)
         self.unproductive = seen
 
+    def stop_on_error(self, exc: OracleError) -> None:
+        """Stop learning after an unhandled ``OracleError``, emitting the terminal ``STOPPED`` event."""
+        self._stop(
+            EventKind.STOPPED,
+            str(exc),
+            logging.WARNING,
+            "Stopping: the oracle could not give a usable answer (%s). "
+            "Returning the %d GCI(s) learned so far; H may not be equivalent to O.",
+            exc,
+            len(self.H),
+        )
+
     def _stop(self, event: EventKind, reason: Optional[str], level: int, msg: str, *args) -> None:
         logger.log(level, msg, *args, stacklevel=2)
         self.ended = self._emit(event, reason=reason)
@@ -298,31 +309,6 @@ class LoopControl:
         if self.on_round is not None:
             self.on_round(snapshot)
         return snapshot
-
-
-def stop_on_oracle_error(
-    oracle: Oracle,
-    H: set[GCI],
-    exc: OracleError,
-    on_round: Optional[Callable[[RoundEvent], None]],
-) -> RoundEvent:
-    """Log an unhandled ``OracleError`` and emit the terminal ``STOPPED`` event."""
-    logger.warning(
-        "Stopping: the oracle could not give a usable answer (%s). "
-        "Returning the %d GCI(s) learned so far; H may not be equivalent to O.",
-        exc, len(H),
-    )
-    ended = RoundEvent(
-        eq=oracle.eq_count,
-        event=EventKind.STOPPED,
-        H=frozenset(H),
-        mq_count=oracle.mq_count,
-        eq_count=oracle.eq_count,
-        reason=str(exc),
-    )
-    if on_round is not None:
-        on_round(ended)
-    return ended
 
 
 # ---------------------------------------------------------------------------
