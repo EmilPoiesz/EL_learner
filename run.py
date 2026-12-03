@@ -365,6 +365,8 @@ def _print_llm_header(
         print(f"  Repair   : {repair_line}")
     if not thinking:
         print("  Thinking : off (enable_thinking=False in the chat template)")
+    if args.reasoning_effort:
+        print(f"  Reasoning: {args.reasoning_effort} (reasoning_effort in the chat template)")
 
 
 def run_llm(
@@ -404,6 +406,7 @@ def run_llm(
                 device=args.device,
                 backend=args.backend,
                 thinking=thinking,
+                reasoning_effort=args.reasoning_effort,
                 verbose=args.verbose,
             ) as oracle:
                 print("  Model loaded.")
@@ -558,6 +561,11 @@ def build_parser() -> argparse.ArgumentParser:
     llm_grp.add_argument(
         "--thinking", dest="no_thinking", action="store_false",
         help="Thinking on after all, when a config (or an earlier flag) turns it off.",
+    )
+    llm_grp.add_argument(
+        "--reasoning-effort", choices=["low", "medium", "high"], default=None,
+        help="Pass reasoning_effort to the chat template (gpt-oss: low, medium, high); "
+             "unset: the template's default.  Templates without it ignore it.",
     )
 
     # --- Equivalence query options ---

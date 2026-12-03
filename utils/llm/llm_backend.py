@@ -94,6 +94,43 @@ def after_think(text: str) -> str:
     return text.rsplit("</think>", 1)[-1]
 
 
+# OpenAI's harmony format (gpt-oss): the reply is a sequence of messages
+# "<|channel|>NAME<|message|>BODY<|end|><|start|>assistant<|channel|>…", reasoning in
+# the analysis (or commentary) channel, the answer in the final one.
+_HARMONY_CHANNEL = "<|channel|>"
+_HARMONY_ENDS = ("<|end|>", "<|return|>", "<|call|>", "<|start|>")
+
+
+def uses_harmony(tokenizer) -> bool:
+    """Whether *tokenizer* is a harmony model's (it has a ``<|channel|>`` token)."""
+    try:
+        return _HARMONY_CHANNEL in tokenizer.get_vocab()
+    except Exception:
+        return False
+
+
+def harmony_to_think(text: str) -> str:
+    """Rewrite a harmony reply, decoded with its special tokens, in the ``<think>`` shape
+    every reader of an answer expects: ``<think>REASONING</think>`` and the final channel's
+    text.  A reply cut off before the final channel keeps ``<think>`` open, which reads as
+    truncated.  Text without channels is returned unchanged."""
+    if _HARMONY_CHANNEL not in text:
+        return text
+    reasoning, final = [], []
+    for segment in text.split(_HARMONY_CHANNEL)[1:]:
+        header, sep, body = segment.partition("<|message|>")
+        if not sep:
+            continue                    # cut off inside a header
+        for end in _HARMONY_ENDS:
+            body = body.split(end, 1)[0]
+        channel = header.strip().split()[0] if header.strip() else ""
+        (final if channel == "final" else reasoning).append(body.strip())
+    think = "<think>\n" + "\n\n".join(reasoning)
+    if not final:
+        return think
+    return think + "\n</think>\n\n" + "\n\n".join(final)
+
+
 def template_keeps_system(tokenizer, template_kwargs: dict | None = None) -> bool:
     """Whether *tokenizer*'s chat template puts a system message into the prompt.
     Some do not: Phi-4-reasoning's hard-codes its own system prompt and renders only
@@ -142,6 +179,7 @@ class LLMBackend(ABC):
     name: str
     tokenizer = None
     thinks: bool = False
+    harmony: bool = False
     system_dropped: bool = False
     template_kwargs: dict
 
@@ -153,6 +191,8 @@ class LLMBackend(ABC):
             add_generation_prompt=True,
             **template_kwargs,
         ).rstrip().endswith("<think>")
+        # A harmony reply is decoded with its special tokens and rewritten by harmony_to_think.
+        self.harmony = uses_harmony(tokenizer)
         self.system_dropped = not template_keeps_system(tokenizer, template_kwargs)
         if self.system_dropped:
             logger.warning(
@@ -287,6 +327,11 @@ class VLLMBackend(LLMBackend):
             messages, tokenize=False, add_generation_prompt=True, **self.template_kwargs,
         )
         max_tokens = config["max_new_tokens"]
+        # Only a harmony model's text needs its special tokens (the channel markers).
+        decoding = (
+            {"skip_special_tokens": False, "spaces_between_special_tokens": False}
+            if self.harmony else {}
+        )
         if config.get("do_sample"):
             rng = self._repair_rng if fresh else self._main_rng
             call_seed = rng.randrange(0, 2**31 - 1)
@@ -297,11 +342,13 @@ class VLLMBackend(LLMBackend):
                 repetition_penalty=config.get("repetition_penalty", 1.0),
                 max_tokens=max_tokens,
                 seed=call_seed,
+                **decoding,
             )
         else:
-            sp = SamplingParams(temperature=0.0, max_tokens=max_tokens)
+            sp = SamplingParams(temperature=0.0, max_tokens=max_tokens, **decoding)
         outputs = self.llm.generate([prompt], sp, use_tqdm=False)
-        return outputs[0].outputs[0].text.strip()
+        text = outputs[0].outputs[0].text
+        return (harmony_to_think(text) if self.harmony else text).strip()
 
     def close(self) -> None:
         self.llm = None
@@ -354,6 +401,7 @@ class HFBackend(LLMBackend):
         template_kwargs: dict | None = None,
         seed: int = 0,
         thinks: bool = False,
+        harmony: bool = False,
         system_dropped: bool = False,
     ) -> "HFBackend":
         """Wrap an existing pipeline or test stub without loading a model."""
@@ -366,6 +414,7 @@ class HFBackend(LLMBackend):
         obj._seed = seed
         obj._repair_rng = None
         obj.thinks = thinks
+        obj.harmony = harmony
         obj.system_dropped = system_dropped
         return obj
 
@@ -398,11 +447,14 @@ class HFBackend(LLMBackend):
         generation_config = GenerationConfig(**config, pad_token_id=self.pad_token_id)
         template = {"tokenizer_encode_kwargs": self.template_kwargs} if self.template_kwargs else {}
         rng_ctx = self._repair_stream() if (fresh and config.get("do_sample")) else nullcontext()
+        decoding = {"skip_special_tokens": False} if self.harmony else {}
         with rng_ctx:
             outputs = self.pipe(
                 messages, generation_config=generation_config, **self.generate_kwargs, **template,
+                **decoding,
             )
-        return outputs[0]["generated_text"][-1]["content"].strip()
+        text = outputs[0]["generated_text"][-1]["content"]
+        return (harmony_to_think(text) if self.harmony else text).strip()
 
     def count_tokens(self, messages: list[dict], response: str) -> dict:
         if self.tokenizer is None and self.pipe is not None:
@@ -419,12 +471,16 @@ def create_backend(
     device: str | int = "cpu",
     seed: int = 0,
     thinking: bool = True,
+    reasoning_effort: str | None = None,
     seeded: bool = False,
 ) -> LLMBackend:
-    """Create a local LLM inference backend (``"vllm"`` or ``"hf"``)."""
+    """Create a local LLM inference backend (``"vllm"`` or ``"hf"``).  *reasoning_effort*
+    goes to the chat template (gpt-oss reads it; other templates ignore it)."""
     if backend not in BACKENDS:
         raise ValueError(f"backend must be one of {BACKENDS}, not {backend!r}")
     template_kwargs = {} if thinking else {"enable_thinking": False}
+    if reasoning_effort is not None:
+        template_kwargs["reasoning_effort"] = reasoning_effort
     if backend == "vllm":
         return VLLMBackend(
             model_name_or_path,

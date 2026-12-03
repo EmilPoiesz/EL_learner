@@ -199,6 +199,7 @@ class LLMOracle(Oracle):
         device: str | int = "cpu",
         backend: str = "vllm",
         thinking: bool = True,
+        reasoning_effort: str | None = None,
         engine: LLMBackend | None = None,
         cache: LLMCache | None = None,
         verbose: bool = False,
@@ -238,6 +239,7 @@ class LLMOracle(Oracle):
             device=device,
             seed=settings.seed,
             thinking=thinking,
+            reasoning_effort=reasoning_effort,
             seeded=bool(self._sampling or settings.eq.temperature > 0),
         )
         self._cache = cache if cache is not None else LLMCache(

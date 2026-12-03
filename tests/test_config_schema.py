@@ -343,6 +343,14 @@ def test_20_backend_default_vllm_and_hf_override(tmp_path):
     default_args = run.parse_args(run.build_parser(), ["--oracle", "signature"])
     assert default_args.backend == "vllm"
 
+    # reasoning_effort: unset by default (no flag); set, it reaches run.py.
+    assert "--reasoning-effort" not in config_schema.to_argv(STANDARD) and default_args.reasoning_effort is None
+    oss_cfg = json.loads(json.dumps(STANDARD))
+    oss_cfg["oracle"]["reasoning_effort"] = "high"
+    args = run.parse_args(run.build_parser(), ["--config", _write(tmp_path, oss_cfg, "oss.json"),
+                                                 "--ontology", "ontologies/animals.owl", "--seed", "0"])
+    assert args.reasoning_effort == "high"
+
 
 def test_21_cli_get_requires_key(tmp_path, capsys):
     path = _write(tmp_path, STANDARD)

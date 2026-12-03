@@ -43,6 +43,8 @@ is replaced by a stub that returns scripted responses.
 72 start_run: a new run forgets the previous one: feedback, masked phase, records, refutations (H's reasoner: the learner's Hypothesis)
 73 vLLM max_model_len for a hub id: read through AutoConfig; the default cap when unknown
 74 a proposal that follows from H is recorded for the repair only in a run with repair
+85 harmony (gpt-oss) replies are rewritten in the <think> shape: complete, cut off, final only
+86 harmony models are decoded with their special tokens (vLLM and HF); reasoning_effort reaches the template
 """
 
 from __future__ import annotations
@@ -1368,3 +1370,118 @@ def test_84_cache_store_prompts_writes_json(tmp_path):
         row = conn.execute("SELECT prompt FROM prompts").fetchone()
     assert row is not None
     assert json.loads(row[0]) == messages
+
+
+@pytest.mark.parametrize("raw, expected", [
+    # analysis, then final (the end token may or may not be in the decoded text)
+    ("<|channel|>analysis<|message|>Cats are mammals.<|end|><|start|>assistant<|channel|>final<|message|>True<|return|>",
+     "<think>\nCats are mammals.\n</think>\n\nTrue"),
+    ("<|channel|>analysis<|message|>Hm.<|end|><|start|>assistant<|channel|>final<|message|>False",
+     "<think>\nHm.\n</think>\n\nFalse"),
+    # cut off while reasoning, or inside the final channel's header: <think> stays open
+    ("<|channel|>analysis<|message|>Let me think", "<think>\nLet me think"),
+    ("<|channel|>analysis<|message|>Done.<|end|><|start|>assistant<|channel|>fin", "<think>\nDone."),
+    # final only, a constrained final, commentary counted as reasoning, spaces around markers
+    ("<|channel|>final<|message|>True<|return|>", "<think>\n\n</think>\n\nTrue"),
+    ("<|channel|>final <|constrain|>text<|message|>True", "<think>\n\n</think>\n\nTrue"),
+    ("<|channel|>commentary<|message|>a<|end|><|start|>assistant<|channel|>analysis<|message|>b<|end|>"
+     "<|start|>assistant<|channel|>final<|message|>A SubClassOf B",
+     "<think>\na\n\nb\n</think>\n\nA SubClassOf B"),
+    ("<|channel|> analysis <|message|> x <|end|><|start|> assistant <|channel|> final <|message|> True",
+     "<think>\nx\n</think>\n\nTrue"),
+    # no channels: unchanged
+    ("True", "True"),
+])
+def test_85_harmony_to_think(raw, expected):
+    from utils.llm.llm_backend import harmony_to_think
+    out = harmony_to_think(raw)
+    assert out == expected
+    engine = HFBackend.from_pipeline(None)
+    answer, cut_off = engine.extract_answer(out)
+    assert cut_off == (out.startswith("<think>") and "</think>" not in out)
+    if "</think>" in out:
+        assert answer == expected.rsplit("\n\n", 1)[-1]
+
+
+def test_86_harmony_decoding_and_reasoning_effort(monkeypatch):
+    import sys
+    import types
+    import utils.llm.llm_backend as llm_backend_mod
+    from utils.llm.llm_backend import create_backend, uses_harmony
+
+    harmony_reply = ("<|channel|>analysis<|message|>Yes.<|end|><|start|>assistant"
+                     "<|channel|>final<|message|>True<|return|>")
+    sampled = []
+
+    class _Tok:
+        def __init__(self, vocab):
+            self.vocab = vocab
+
+        def get_vocab(self):
+            return self.vocab
+
+        def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True, **kw):
+            return "|".join(m["content"] for m in messages) + f"|{sorted(kw.items())}"
+
+    class _LLM:
+        vocab = {}
+
+        def __init__(self, model, **kw):
+            pass
+
+        def get_tokenizer(self):
+            return _Tok(_LLM.vocab)
+
+        def generate(self, prompts, sp, use_tqdm=False):
+            sampled.append((prompts[0], sp.kw))
+            text = harmony_reply if _LLM.vocab else "True"
+            return [types.SimpleNamespace(outputs=[types.SimpleNamespace(text=text)])]
+
+    class _SP:
+        def __init__(self, **kw):
+            self.kw = kw
+
+    monkeypatch.setitem(sys.modules, "vllm", types.SimpleNamespace(LLM=_LLM, SamplingParams=_SP))
+    monkeypatch.setattr(llm_backend_mod, "_model_native_max_len", lambda name: None)
+    assert not uses_harmony(object()) and uses_harmony(_Tok({"<|channel|>": 200005}))
+
+    # Not a harmony model: the decoding settings and the reply are untouched.
+    plain = create_backend("vllm", "stub", max_new_tokens=32)
+    assert not plain.harmony and plain.template_kwargs == {}
+    assert plain.generate([{"role": "user", "content": "q"}], {"max_new_tokens": 32}) == "True"
+    assert "skip_special_tokens" not in sampled[-1][1]
+
+    # A harmony model, at reasoning effort high: the effort is a template (and cache-key)
+    # argument, the special tokens are kept, and the reply comes back in the <think> shape.
+    _LLM.vocab = {"<|channel|>": 200005}
+    oss = create_backend("vllm", "stub", max_new_tokens=32, reasoning_effort="high")
+    assert oss.harmony and oss.template_kwargs == {"reasoning_effort": "high"}
+    params = oss.cache_params(32, None)
+    assert params["reasoning_effort"] == "high" and "reasoning_effort" not in oss.generation_config(params)
+    reply = oss.generate([{"role": "user", "content": "q"}], {"max_new_tokens": 32})
+    assert reply == "<think>\nYes.\n</think>\n\nTrue"
+    assert oss.extract_answer(reply) == ("True", False)
+    assert "('reasoning_effort', 'high')" in sampled[-1][0]
+    assert sampled[-1][1]["skip_special_tokens"] is False
+    oss.generate([{"role": "user", "content": "q"}], {"max_new_tokens": 32, "do_sample": True,
+                                                      "temperature": 0.8})
+    assert sampled[-1][1]["skip_special_tokens"] is False and sampled[-1][1]["temperature"] == 0.8
+
+    # HF: the pipeline is asked to keep the special tokens too.
+    class _Pipe:
+        tokenizer = None
+
+        def __init__(self):
+            self.kwargs = None
+
+        def __call__(self, messages, **kwargs):
+            self.kwargs = kwargs
+            return [{"generated_text": [*messages, {"role": "assistant", "content": harmony_reply}]}]
+
+    pipe = _Pipe()
+    hf = HFBackend.from_pipeline(pipe, harmony=True)
+    assert hf.generate([{"role": "user", "content": "q"}], {"max_new_tokens": 8}) == reply
+    assert pipe.kwargs["skip_special_tokens"] is False
+    hf_plain = HFBackend.from_pipeline(pipe)
+    hf_plain.generate([{"role": "user", "content": "q"}], {"max_new_tokens": 8})
+    assert "skip_special_tokens" not in pipe.kwargs
