@@ -261,7 +261,7 @@ def query_settings(args: argparse.Namespace) -> QuerySettings:
     """Build ``QuerySettings`` for ``LLMOracle`` from parsed CLI arguments."""
     from learner.oracles.llm_oracle import EQSettings, MQSettings, QuerySettings
 
-    max_new_tokens = 1024 if args.max_new_tokens is None else args.max_new_tokens
+    max_new_tokens = QuerySettings.max_new_tokens if args.max_new_tokens is None else args.max_new_tokens
     return QuerySettings(
         mq=MQSettings(
             check_domain=args.eq_check_domain,

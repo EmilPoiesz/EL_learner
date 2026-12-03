@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Callable, Sequence
 
 from learner.el_algorithm import LearnerSettings, LearningResult
 from learner.el_types import GCI
-from learner.oracles.base import STEPS
+from learner.steps import STEPS
 from utils.experiment.evaluation import OracleSnapshot, RunOutcome, score_run
 from utils.experiment.persistence import (
     build_error_payload,

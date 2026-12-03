@@ -182,6 +182,11 @@ class LLMBackend(ABC):
     harmony: bool = False
     system_dropped: bool = False
     template_kwargs: dict
+    _seed: int = 0
+
+    def __init__(self, *, seed: int = 0, template_kwargs: dict | None = None) -> None:
+        self._seed = seed
+        self.template_kwargs = dict(template_kwargs or {})
 
     def _probe_template(self, tokenizer, template_kwargs: dict, model_name: str) -> None:
         # With thinking off, a hybrid's template ends with an empty <think></think>.
@@ -300,7 +305,7 @@ class VLLMBackend(LLMBackend):
                 "vLLM is not installed; install vllm or pass --backend hf"
             ) from exc
 
-        self.template_kwargs = dict(template_kwargs or {})
+        super().__init__(seed=seed, template_kwargs=template_kwargs)
         gpu_util = float(os.getenv("VLLM_GPU_MEM", "0.85"))
         vllm_kwargs = {
             "model": model_name_or_path,
@@ -315,7 +320,6 @@ class VLLMBackend(LLMBackend):
 
         self.llm = LLM(**vllm_kwargs)
         self.tokenizer = self.llm.get_tokenizer()
-        self._seed = seed
         self._main_rng = random.Random(seed)
         self._repair_rng = random.Random(seed + _REPAIR_SEED_OFFSET)
         self._probe_template(self.tokenizer, self.template_kwargs, model_name_or_path)
@@ -370,8 +374,7 @@ class HFBackend(LLMBackend):
     ):
         from transformers import pipeline, set_seed
 
-        self.template_kwargs = dict(template_kwargs or {})
-        self._seed = seed
+        super().__init__(seed=seed, template_kwargs=template_kwargs)
         self._repair_rng = None
         if seeded:
             set_seed(seed)

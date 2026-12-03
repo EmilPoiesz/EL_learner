@@ -17,7 +17,10 @@ Reading order
 6. ``repair``            hypothesis repair for unreliable teachers (not in the paper)
 7. ``oracles/reasoner_oracle``, ``oracles/llm_oracle``
                          the two teachers: ELK over O, and a local LLM
-8. ``prompts/llm_prompts``  what the LLM teacher is asked
+8. ``prompts/llm_prompts``, ``prompts/counterexample_parser``
+                         what the LLM teacher is asked, and how its counterexample
+                         replies are extracted and repaired
+9. ``steps``             MQ step tracking (``Step``, ``step``, ``in_step``) for logs/reports
 
 Around it, ``utils/`` holds EL as text and OWL files, Java and ELK, LLM inference,
 and the experiment harness (``utils/__init__.py``).

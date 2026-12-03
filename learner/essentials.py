@@ -27,7 +27,7 @@ from learner.el_types import (
     existential_key,
     subsumed_without_axioms,
 )
-from learner.oracles.base import Step, in_step
+from learner.steps import Step, in_step
 
 logger = logging.getLogger(__name__)
 
@@ -201,10 +201,12 @@ def compute_right_essential(
       - is still entailed by O, and
       - cannot be derived from H alone.
 
-    Concretely, we compute:
+    Concretely, we start from:
       rhs_refined = D' ⊓  ⋂{F' | C' ⊑ F' ∈ H}
 
-    and return  C' ⊑ rhs_refined.
+    then apply (1) concept saturation on the right, (2) sibling merge, and
+    (3) exhaustive right decomposition (re-saturating and re-merging after each
+    step), and finally strip the trivial LHS atom from the RHS.
 
     This corresponds to line 6:
       Compute a right O-essential α from C' ⊑ D' ⊓ ⊓_{C'⊑F'∈H} F'

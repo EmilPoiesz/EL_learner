@@ -60,6 +60,17 @@ class ReasonerOracle(Oracle):
         # O in a fixed order: set iteration order changes per process, and the
         # first unentailed axiom of O is the base counterexample.
         self._O_sorted: list[GCI] = sorted(self._O, key=str)
+        # Single-name axioms (sub, sup) in O, precomputed for compose_left/right.
+        self._atomic_axioms: list[tuple[str, str]] = [
+            (next(iter(ax.lhs.atoms)), next(iter(ax.rhs.atoms)))
+            for ax in self._O_sorted
+            if (
+                len(ax.lhs.atoms) == 1
+                and not ax.lhs.existentials
+                and len(ax.rhs.atoms) == 1
+                and not ax.rhs.existentials
+            )
+        ]
         self._rng = random.Random(seed)
 
         # Default gateway_jar_dir: the project's java/ directory,
@@ -176,19 +187,6 @@ class ReasonerOracle(Oracle):
                 current = candidate
         return current
 
-    def _atomic_axioms(self) -> list[tuple[str, str]]:
-        """All single-name axioms ``(sub, sup)`` (``sub ⊑ sup``) in ``self._O_sorted``."""
-        pairs: list[tuple[str, str]] = []
-        for o_ax in self._O_sorted:
-            if (
-                len(o_ax.lhs.atoms) == 1
-                and not o_ax.lhs.existentials
-                and len(o_ax.rhs.atoms) == 1
-                and not o_ax.rhs.existentials
-            ):
-                pairs.append((next(iter(o_ax.lhs.atoms)), next(iter(o_ax.rhs.atoms))))
-        return pairs
-
     @staticmethod
     def _swap_atom(concept: ELConcept, old: str, new: str) -> ELConcept:
         return ELConcept(
@@ -203,7 +201,7 @@ class ReasonerOracle(Oracle):
         If O |= B ⊑ A and the current LHS contains A, swapping A → B gives a
         more specific LHS that is still O-entailed (by transitivity).
         """
-        for sub, sup in self._atomic_axioms():
+        for sub, sup in self._atomic_axioms:
             if sup in gci.lhs.atoms and sub not in gci.lhs.atoms:
                 candidate = GCI(lhs=self._swap_atom(gci.lhs, sup, sub), rhs=gci.rhs)
                 if self._is_counterexample(candidate):
@@ -216,7 +214,7 @@ class ReasonerOracle(Oracle):
 
         Produces a weaker consequent that is still O-entailed by transitivity.
         """
-        for sub, sup in self._atomic_axioms():
+        for sub, sup in self._atomic_axioms:
             if sub in gci.rhs.atoms and sup not in gci.rhs.atoms:
                 candidate = GCI(lhs=gci.lhs, rhs=self._swap_atom(gci.rhs, sub, sup))
                 if self._is_counterexample(candidate):

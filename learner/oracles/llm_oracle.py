@@ -19,7 +19,8 @@ from learner.el_types import (
     subsumed_without_axioms,
 )
 from learner.essentials import desaturate
-from learner.oracles.base import Oracle, OracleError, current_step
+from learner.oracles.base import Oracle, OracleError
+from learner.steps import current_step
 from learner.prompts import llm_prompts as prompts
 from learner.prompts.counterexample_parser import parse_counterexample
 from learner.prompts.llm_prompts import CHECK_DOMAINS, EQ_SYSTEM_PROMPT

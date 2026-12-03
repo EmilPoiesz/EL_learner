@@ -13,7 +13,7 @@ from typing import Callable, Sequence
 
 from learner.el_algorithm import RoundEvent
 from learner.hypothesis import Hypothesis
-from learner.oracles.base import STEPS
+from learner.steps import STEPS
 from utils.experiment.evaluation import OracleSnapshot, RunOutcome
 
 

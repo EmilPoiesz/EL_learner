@@ -26,8 +26,9 @@ from typing import Callable, Optional, Sequence, Tuple
 from learner.el_types import ELConcept, GCI
 from learner.essentials import compute_left_essential, compute_right_essential, normalise_counterexample
 from learner.hypothesis import Hypothesis
-from learner.oracles.base import EQAnswerKind, Oracle, OracleError, Step, in_step, step
+from learner.oracles.base import EQAnswerKind, Oracle, OracleError
 from learner.repair import RepairEvent, RepairResult, RepairSpec, Repairer, build_repairer
+from learner.steps import Step, in_step, step
 
 logger = logging.getLogger(__name__)
 

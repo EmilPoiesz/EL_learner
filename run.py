@@ -58,6 +58,14 @@ if TYPE_CHECKING:
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
+# Default counterexample transformation probabilities for ReasonerOracle runs.
+DEFAULT_ORACLE_SKILLS: dict[str, float] = {
+    "saturate_left": 0.8,
+    "unsaturate_right": 0.5,
+    "compose_left": 0.6,
+    "compose_right": 0.6,
+}
+
 
 # ---------------------------------------------------------------------------
 # Entry point
@@ -102,12 +110,7 @@ def run_reasoner(args: argparse.Namespace, spec: ReportSpec = ReportSpec()) -> b
             path=ontology_path,
             gateway_jar_dir=java_dir,
             seed=args.seed,
-            oracle_skills={
-                "saturate_left": 0.8,
-                "unsaturate_right": 0.5,
-                "compose_left": 0.6,
-                "compose_right": 0.6,
-            },
+            oracle_skills=DEFAULT_ORACLE_SKILLS,
         ) as oracle:
             run_and_report(
                 oracle,

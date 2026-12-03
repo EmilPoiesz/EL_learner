@@ -153,7 +153,7 @@ OPTIONS: tuple[Option, ...] = (
            "Minimum generation token budget for counterexample prompts (never below oracle.max_new_tokens).",
            flag="--eq-max-new-tokens", nullable=True, minimum=1),
     # --- Oracle EQ check ---
-    Option("oracle.eq.check.domain", "choice", "Optional domain-vocabulary note in the check system prompt.",
+    Option("oracle.eq.check.domain", "choice", "Optional domain-vocabulary note in the MQ system prompt.",
            flag="--eq-check-domain", default="off", choices=("off", "names")),
 )
 
