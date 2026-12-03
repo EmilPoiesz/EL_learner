@@ -73,7 +73,12 @@ def _manchester_for_nl(concept: ELConcept, nested: bool = False) -> str:
 
 
 def _rewrite_natural_language(message: str) -> str:
-    """Rewrite a Manchester GCI into the natural-language MQ question."""
+    """Rewrite a Manchester GCI into the natural-language MQ question.
+
+    The string-splitting order (``SubClassOf`` → ``and`` → ``some`` → outer parens)
+    is kept verbatim to preserve exact prompt phrasing and cache-key compatibility
+    with earlier runs.
+    """
     if " SubClassOf " in message:
         lhs, rhs = message.split(" SubClassOf ", 1)
         return (f"Can {_rewrite_natural_language(lhs)} be considered a subcategory of "
@@ -188,21 +193,40 @@ def _names(text: str) -> set[str]:
     return set(re.findall(r"⊥|[\w:]+", text))
 
 
-def _explain_form(error: CounterexampleParseError) -> str:
-    """Guidance for negation symbols, disjointness/Nothing, and inverse roles."""
-    if error.kind == ParseFailure.NOT_A_GCI:
-        answer = error.line
-        if "¬" in answer:
-            return ("EL statements cannot say what is not the case: there is no 'not' and no '¬'. "
-                    "Name something that is true of every member instead.")
-        if _DISJOINT_WORD.search(answer) or _names(answer) & _NOTHING:
-            return _DISJOINT
-        if _INVERSE.search(answer):
-            return ("There are no inverse roles: a role can only be followed forward, from the left "
-                    "side. 'C SubClassOf r some D' says that every C has an r to some D; if what you "
-                    "mean is true of every member of the class on the other side, state it about that class.")
+def _explain_not_a_gci(answer: str) -> str:
+    """Corrective guidance when the answer did not parse as an EL GCI."""
+    if "¬" in answer:
+        return ("EL statements cannot say what is not the case: there is no 'not' and no '¬'. "
+                "Name something that is true of every member instead.")
+    if _DISJOINT_WORD.search(answer) or _names(answer) & _NOTHING:
+        return _DISJOINT
+    if _INVERSE.search(answer):
+        return ("There are no inverse roles: a role can only be followed forward, from the left "
+                "side. 'C SubClassOf r some D' says that every C has an r to some D; if what you "
+                "mean is true of every member of the class on the other side, state it about that class.")
+    words = set(re.findall(r"[A-Za-z]+", answer))
+    if words & {"not", "Not", "NOT", "no", "No", "without"}:
+        return ("EL statements cannot say what is not the case: there is no 'not'. "
+                "Name something that is true of every member instead.")
+    used = [w for w in _NOT_EL if w in words]
+    if used:
+        return (f"'{used[0]}' cannot be used: a statement may only use "
+                "'SubClassOf', 'and' and 'some'.")
+    if not re.search(r"subclassof", answer, flags=re.I):
+        return ("That names a concept, not a statement: a statement has the form "
+                "'C SubClassOf D', saying that every C is a D.")
+    return "A statement has the form 'C SubClassOf D', written as in the examples."
+
+
+def _explain_out_of_scope(error: CounterexampleParseError) -> str:
+    """Corrective guidance when the answer used concepts or roles outside scope."""
     if _NOTHING.intersection(error.unknown_names):
         return _DISJOINT
+    if error.unknown_roles:
+        return ("Use only the object properties listed above. For a relation in the other "
+                "direction than a listed one, use the listed one with the two sides swapped.")
+    if error.unknown_names:
+        return "Use only the concept names listed above; a statement about other names cannot be used."
     return ""
 
 
@@ -219,28 +243,9 @@ def explain_unusable(error: ValueError, allow_none: bool = True) -> str:
             "Your previous response ended before giving an answer (likely cut off while reasoning). "
             f"Keep your reasoning brief and output one line in Manchester syntax{tail}"
         )
-    if extra := _explain_form(error):
-        return extra
     if error.kind == ParseFailure.NOT_A_GCI:
-        answer = error.line
-        words = set(re.findall(r"[A-Za-z]+", answer))
-        if words & {"not", "Not", "NOT", "no", "No", "without"}:
-            return ("EL statements cannot say what is not the case: there is no 'not'. "
-                    "Name something that is true of every member instead.")
-        used = [w for w in _NOT_EL if w in words]
-        if used:
-            return (f"'{used[0]}' cannot be used: a statement may only use "
-                    "'SubClassOf', 'and' and 'some'.")
-        if not re.search(r"subclassof", answer, flags=re.I):
-            return ("That names a concept, not a statement: a statement has the form "
-                    "'C SubClassOf D', saying that every C is a D.")
-        return "A statement has the form 'C SubClassOf D', written as in the examples."
-    if error.unknown_roles:
-        return ("Use only the object properties listed above. For a relation in the other "
-                "direction than a listed one, use the listed one with the two sides swapped.")
-    if error.unknown_names:
-        return "Use only the concept names listed above; a statement about other names cannot be used."
-    return ""
+        return _explain_not_a_gci(error.line)
+    return _explain_out_of_scope(error)
 
 
 def explain_follows(trivial: bool) -> str:

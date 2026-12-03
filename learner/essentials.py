@@ -79,17 +79,14 @@ def normalise_counterexample(
     # Search all of Σ_O for an atomic rhs that gives a positive counterexample
     # (Lemma 4 case b: A ∈ Σ_O s.t. C ⊑ A is entailed by O but not by H)
     for atom in sorted(signature):
-        candidate = GCI(
-            lhs=counterexample.lhs,
-            rhs=ELConcept(atoms=frozenset({atom})),
-        )
+        candidate = GCI(lhs=counterexample.lhs, rhs=ELConcept({atom}))
         if MQ(candidate) and not H_MQ(candidate):
             return candidate
 
     # Lemma 4 cases 1 and 2: the first loop failed, so property (‡) holds and D
     # must have an existential conjunct ∃r.F that is a positive CE.
     for role, filler in sorted(counterexample.rhs.existentials, key=existential_key):
-        existential = ELConcept(existentials=frozenset({(role, filler)}))
+        existential = ELConcept(existentials={(role, filler)})
         ce_existential = GCI(lhs=counterexample.lhs, rhs=existential)
         if not (MQ(ce_existential) and not H_MQ(ce_existential)):
             continue
@@ -100,16 +97,13 @@ def normalise_counterexample(
         for r_prime, filler_prime in sorted(counterexample.lhs.existentials, key=existential_key):
             if r_prime == role:
                 sub_ce = GCI(lhs=filler_prime, rhs=filler)
-                if MQ(sub_ce): # not H_MQ(sub_ce) is logically redundant per the paper's proof of Lemma 4
+                if MQ(sub_ce):  # not H_MQ(sub_ce) is logically redundant per the paper's proof of Lemma 4
                     return normalise_counterexample(sub_ce, signature, MQ, H_MQ)
 
         # Case 2: by Lemma 3, there exists A ∈ Σ_O such that A ⊑ ∃r.F is a
         # positive CE (atomic LHS).
         for atom in sorted(signature):
-            candidate = GCI(
-                lhs=ELConcept(atoms=frozenset({atom})),
-                rhs=existential,
-            )
+            candidate = GCI(lhs=ELConcept({atom}), rhs=existential)
             if MQ(candidate) and not H_MQ(candidate):
                 return candidate
 
@@ -121,8 +115,16 @@ def normalise_counterexample(
 # Lines 5–6: right O-essential (Lemma 5)
 # ---------------------------------------------------------------------------
 
-def compute_right_essential(lhs: ELConcept, rhs: ELConcept, hypothesis: set[GCI], MQ: Callable[[GCI], bool], signature: set[str], H_MQ: Callable[[GCI], bool],
-                            links: Optional[list[GCI]] = None, saturation: str = "paper") -> GCI:
+def compute_right_essential(
+    lhs: ELConcept,
+    rhs: ELConcept,
+    hypothesis: set[GCI],
+    MQ: Callable[[GCI], bool],
+    signature: set[str],
+    H_MQ: Callable[[GCI], bool],
+    links: Optional[list[GCI]] = None,
+    saturation: str = "paper",
+) -> GCI:
     """
     Compute a *right O-essential* α from the GCI  lhs ⊑ rhs
     (used in line 6 of Algorithm 1, when lhs ∈ Σ_O ∩ N_C).
@@ -154,28 +156,25 @@ def compute_right_essential(lhs: ELConcept, rhs: ELConcept, hypothesis: set[GCI]
     does not give H the counterexample back.  The caller decides whether to
     add the links.
     """
-
     # Collect all right-hand sides of H-axioms whose lhs == C' and conjoin with D'
-    rhs_parts_from_H = [ gci.rhs for gci in hypothesis if gci.lhs == lhs ]
+    rhs_parts_from_H = [gci.rhs for gci in hypothesis if gci.lhs == lhs]
     rhs_refined = conjoin([rhs, *rhs_parts_from_H])
 
-    # 1) Concept Saturation
-    saturate, merge = in_step(Step.SATURATION, MQ), in_step(Step.SIBLING_MERGE, MQ)
+    saturate = in_step(Step.SATURATION, MQ)
+    merge = in_step(Step.SIBLING_MERGE, MQ)
     decompose = in_step(Step.DECOMPOSITION, MQ)
     # saturation "hierarchy" (not in the paper): saturation also uses H (saturate_concept_rhs).
-    by_H = {"H_MQ": H_MQ} if saturation == "hierarchy" else {}
-    rhs_saturated = saturate_concept_rhs(rhs_refined, signature, saturate, lhs=lhs, **by_H)
+    sat_H_MQ = H_MQ if saturation == "hierarchy" else None
 
-    # 2) Sibling Merge — each merge step is validated against T via MQ so that
-    #    merging two same-role existentials (e.g. ∃r.D1 and ∃r.D2) is only
-    #    accepted when O actually entails lhs ⊑ ∃r.(D1 ⊓ D2).  This mirrors
-    #    the original ExactLearner's merging() guard:
-    #        T.entailed(cl ⊑ merged_expression)
+    # 1) Concept Saturation, then 2) Sibling Merge — each merge step is validated
+    #    against O via MQ so that merging two same-role existentials (e.g. ∃r.D1
+    #    and ∃r.D2) is only accepted when O entails lhs ⊑ ∃r.(D1 ⊓ D2).
+    rhs_saturated = saturate_concept_rhs(rhs_refined, signature, saturate, lhs=lhs, H_MQ=sat_H_MQ)
     rhs_merged = sibling_merge(rhs_saturated, lhs=lhs, MQ=merge)
 
-    logger.info(f"refined {rhs_refined}")
-    logger.info(f"saturated {rhs_saturated}")
-    logger.info(f"merged {rhs_merged}")
+    logger.info("refined %s", rhs_refined)
+    logger.info("saturated %s", rhs_saturated)
+    logger.info("merged %s", rhs_merged)
 
     # 3) Decomposition — applied exhaustively per Lemma 5.
     # Each step can change the LHS (case a) or shrink the RHS (case b).
@@ -197,10 +196,13 @@ def compute_right_essential(lhs: ELConcept, rhs: ELConcept, hypothesis: set[GCI]
                 "Decomposed candidate %s not confirmed by O; stopping.", candidate
             )
             break
-        logger.info(f"decomposed {candidate}")
+        logger.info("decomposed %s", candidate)
         # Case (a) at the root: the left side moves to a name of the root's label.
-        if links is not None and candidate.lhs != current_lhs and \
-                candidate.lhs.atoms <= current_rhs.atoms and not candidate.lhs.existentials:
+        if (
+            links is not None
+            and candidate.lhs != current_lhs
+            and candidate.lhs.is_atomic_in(current_rhs.atoms)
+        ):
             links.append(GCI(current_lhs, candidate.lhs))
         current_lhs = candidate.lhs
         current_rhs = candidate.rhs
@@ -209,9 +211,9 @@ def compute_right_essential(lhs: ELConcept, rhs: ELConcept, hypothesis: set[GCI]
             break
         visited.add(candidate)
 
-        current_rhs = saturate_concept_rhs(current_rhs, signature, saturate, lhs=current_lhs, **by_H)
+        current_rhs = saturate_concept_rhs(current_rhs, signature, saturate, lhs=current_lhs, H_MQ=sat_H_MQ)
         current_rhs = sibling_merge(current_rhs, lhs=current_lhs, MQ=merge)
-        logger.info(f"re-saturated/merged: {current_lhs} ⊑ {current_rhs}")
+        logger.info("re-saturated/merged: %s ⊑ %s", current_lhs, current_rhs)
 
     # Strip the LHS atom from the RHS — A ⊑ A is always trivially true and adds
     # no information.  compute_right_essential is only called with an atomic LHS,
@@ -219,7 +221,7 @@ def compute_right_essential(lhs: ELConcept, rhs: ELConcept, hypothesis: set[GCI]
     lhs_atom = next(iter(current_lhs.atoms))
     if lhs_atom in current_rhs.atoms:
         current_rhs = ELConcept(
-            atoms=current_rhs.atoms - frozenset({lhs_atom}),
+            atoms=current_rhs.atoms - {lhs_atom},
             existentials=current_rhs.existentials,
         )
 
@@ -231,10 +233,7 @@ def saturate_concept_rhs(
     signature: set[str],
     MQ: Callable[[GCI], bool],
     lhs: ELConcept,
-    _in_tree: InTree = lambda x: x,
-    _rejected: Optional[list[ELConcept]] = None,
     H_MQ: Optional[Callable[[GCI], bool]] = None,
-    _order: Optional[list[str]] = None,
 ) -> ELConcept:
     """
     Saturate the RHS concept tree, per the paper's concept saturation rule:
@@ -243,18 +242,16 @@ def saturate_concept_rhs(
         if O ⊨ A ⊑ C′  (where C′ is the concept with A′ added to that node),
         add A′ to that node.
 
-    The check is always anchored to ``lhs`` (the atomic A of the full GCI).
-    ``_in_tree`` is internal, for the recursion (``learner.el_types.in_tree_below``): it
-    gives the whole RHS for a changed node, so the MQ is always  lhs ⊑ the whole RHS.
-    External callers only pass the first four arguments.
+    The check is always anchored to ``lhs`` (the atomic A of the full GCI), so
+    every MQ asks ``lhs ⊑ the whole RHS``.
 
     Rejected candidates are not asked again (not in the paper)
     ---------------------------------------------------------------------------
     The rule as stated re-tries every name not yet in a node after every change
     (the ``while changed`` loop), so a name rejected once is asked again, about a
     larger tree, after each later addition anywhere in the RHS.  This function
-    keeps every full RHS the MQ rejected in ``_rejected`` (one list per top-level
-    call, shared with the recursive calls on the fillers) and answers a candidate
+    keeps every full RHS the MQ rejected in ``rejected`` (one list per top-level
+    call, shared across recursive calls on the fillers) and answers a candidate
     False without an MQ when it is at least as specific as a rejected one:
 
         O ⊭ lhs ⊑ R   and   R′ ⊑ R with no axioms (``subsumed_without_axioms``)
@@ -262,7 +259,7 @@ def saturate_concept_rhs(
 
     Saturation only ever adds names, so every later candidate built from a
     rejected one (the same name at the same node, in a larger tree) is caught,
-    whichever node it is at. Candidates are compared with the earlier rejections 
+    whichever node it is at. Candidates are compared with the earlier rejections
     of this call only, not across calls or ``lhs`` values.
 
     With ``H_MQ`` (``learner.saturation = "hierarchy"``, not in the paper)
@@ -281,14 +278,17 @@ def saturate_concept_rhs(
       depend on name order when a role has multiple incomparable fillers), so
       ``"hierarchy"`` always learns the same GCI as ``"paper"`` whenever H is sound.
     """
-    is_root = _rejected is None
-    rejected: list[ELConcept] = [] if is_root else _rejected
-    if is_root and H_MQ is not None and _order is None:
+    rejected: list[ELConcept] = []
+    alpha_names = sorted(signature)
+    if H_MQ is not None:
         def above(name: str) -> int:
-            return sum(1 for other in signature if other != name and H_MQ(GCI(
-                ELConcept(atoms=frozenset({name})), ELConcept(atoms=frozenset({other})))))
-        _order = sorted(signature, key=lambda n: (above(n), n))
-    names = _order if (is_root and _order is not None) else sorted(signature)
+            return sum(
+                1 for other in signature
+                if other != name and H_MQ(GCI(ELConcept({name}), ELConcept({other})))
+            )
+        root_names = sorted(signature, key=lambda n: (above(n), n))
+    else:
+        root_names = alpha_names
 
     def holds(rhs: ELConcept) -> bool:
         """MQ lhs ⊑ rhs, or False without asking when rhs is at least as specific
@@ -302,41 +302,40 @@ def saturate_concept_rhs(
         rejected.append(rhs)
         return False
 
-    atoms = set(concept.atoms)
-    existentials = set(concept.existentials)
+    def _saturate(node: ELConcept, in_tree: InTree, names: list[str]) -> ELConcept:
+        atoms = set(node.atoms)
+        existentials = set(node.existentials)
 
-    changed = True
-    while changed:
-        changed = False
+        changed = True
+        while changed:
+            changed = False
 
-        new_atoms = set(atoms)
-        for atom_prime in names:
-            if atom_prime in new_atoms:
-                continue
-            # New RHS concept with atom_prime added at this node; the rest of the tree is unchanged.
-            candidate = ELConcept(frozenset(new_atoms | {atom_prime}), frozenset(existentials))
-            # Check if O entails lhs ⊑ candidate (where candidate is the full RHS with atom_prime added at this node).
-            if holds(_in_tree(candidate)):
-                new_atoms.add(atom_prime)
-                changed = True
-        atoms = new_atoms
+            new_atoms = set(atoms)
+            for atom_prime in names:
+                if atom_prime in new_atoms:
+                    continue
+                candidate = ELConcept(new_atoms | {atom_prime}, existentials)
+                if holds(in_tree(candidate)):
+                    new_atoms.add(atom_prime)
+                    changed = True
+            atoms = new_atoms
 
-        new_existentials = set()
-        for role, filler in sorted(existentials, key=existential_key):
-            # Saturate the subtree of this r-successor; its MQs ask about the whole RHS.
-            below = in_tree_below(_in_tree, ELConcept(frozenset(atoms), frozenset(existentials)),
-                                  role, filler)
-            saturated_filler = saturate_concept_rhs(filler, signature, MQ, lhs, below, rejected, H_MQ)
-            new_existentials.add((role, saturated_filler))
+            new_existentials = set()
+            current_node = ELConcept(atoms, existentials)
+            for role, filler in sorted(existentials, key=existential_key):
+                below = in_tree_below(in_tree, current_node, role, filler)
+                saturated_filler = _saturate(filler, below, alpha_names)
+                new_existentials.add((role, saturated_filler))
+                if saturated_filler != filler:
+                    changed = True
+            existentials = new_existentials
 
-            if saturated_filler != filler:
-                changed = True
-        existentials = new_existentials
+        return ELConcept(atoms, existentials)
 
-    return ELConcept(frozenset(atoms), frozenset(existentials))
+    return _saturate(concept, lambda x: x, root_names)
 
 
-def sibling_merge(concept: ELConcept, lhs: ELConcept, MQ: Callable) -> ELConcept:
+def sibling_merge(concept: ELConcept, lhs: ELConcept, MQ: Callable[[GCI], bool]) -> ELConcept:
     """
     Repeatedly merge same-role sibling existentials until no more merges apply.
 
@@ -354,12 +353,17 @@ def sibling_merge(concept: ELConcept, lhs: ELConcept, MQ: Callable) -> ELConcept
     return current
 
 
-def _try_merge_in_concept(lhs: ELConcept, MQ: Callable, node: ELConcept, in_tree: InTree) -> tuple[ELConcept, bool]:
+def _try_merge_in_concept(
+    lhs: ELConcept,
+    MQ: Callable[[GCI], bool],
+    node: ELConcept,
+    in_tree: InTree,
+) -> tuple[ELConcept, bool]:
     """
     Attempt ONE valid sibling merge anywhere in the `node` subtree.
 
     ``in_tree`` gives the whole RHS for a replacement of ``node``
-    (``learner.el_types.in_tree_below``), so the T-entailment check is always
+    (``learner.el_types.in_tree_below``), so the O-entailment check is always
     performed against  lhs ⊑ the whole RHS,  mirroring the original ExactLearner's
     ``merging()`` which validates every candidate with
     ``myEngineForT.entailed(cl ⊑ tmp.transformToClassExpression())``.
@@ -368,7 +372,7 @@ def _try_merge_in_concept(lhs: ELConcept, MQ: Callable, node: ELConcept, in_tree
     (in_tree(node), False) when none exists.
     """
     # --- try merging exactly two same-role siblings at this node ---
-    role_map: dict = {}
+    role_map: dict[str, list[ELConcept]] = {}
     for role, sub in sorted(node.existentials, key=existential_key):
         role_map.setdefault(role, []).append(sub)
 
@@ -376,16 +380,12 @@ def _try_merge_in_concept(lhs: ELConcept, MQ: Callable, node: ELConcept, in_tree
         for i in range(len(subs)):
             for j in range(i + 1, len(subs)):
                 sub1, sub2 = subs[i], subs[j]
-                merged_sub = ELConcept(
-                    atoms=sub1.atoms | sub2.atoms,
-                    existentials=sub1.existentials | sub2.existentials,
-                )
-                new_node_exs = frozenset(
+                merged_sub = conjoin((sub1, sub2))
+                new_node_exs = (
                     {(r, s) for r, s in node.existentials if not (r == role and s in (sub1, sub2))}
                     | {(role, merged_sub)}
                 )
-                candidate_node = ELConcept(node.atoms, new_node_exs)
-                candidate_root = in_tree(candidate_node)
+                candidate_root = in_tree(ELConcept(node.atoms, new_node_exs))
                 if MQ(GCI(lhs=lhs, rhs=candidate_root)):
                     return candidate_root, True
 
@@ -399,7 +399,12 @@ def _try_merge_in_concept(lhs: ELConcept, MQ: Callable, node: ELConcept, in_tree
     return in_tree(node), False
 
 
-def decompose_rhs(lhs, concept, MQ, H_MQ):
+def decompose_rhs(
+    lhs: ELConcept,
+    concept: ELConcept,
+    MQ: Callable[[GCI], bool],
+    H_MQ: Callable[[GCI], bool],
+) -> Optional[GCI]:
     """
     Apply ONE step of "Decomposition on the right for O" and return the
     resulting GCI, or None if no decomposition rule fires.
@@ -419,33 +424,30 @@ def decompose_rhs(lhs, concept, MQ, H_MQ):
     while stack:
         path, node = stack.pop()
 
-        is_root = not path
-
-        if is_root:
+        if not path:
             # Exclude A' where A' ≡_O lhs (would not make progress).
             # O-equivalence: O |= A' ⊑ lhs  AND  O |= lhs ⊑ A'.
             valid_atoms = frozenset(
                 A_prime for A_prime in sorted(node.atoms)
                 if not (
-                    MQ(GCI(ELConcept(frozenset({A_prime})), lhs)) and
-                    MQ(GCI(lhs, ELConcept(frozenset({A_prime}))))
+                    MQ(GCI(ELConcept({A_prime}), lhs))
+                    and MQ(GCI(lhs, ELConcept({A_prime})))
                 )
             )
         else:
             valid_atoms = node.atoms
 
         for A_prime in sorted(valid_atoms):
-            A_prime_concept = ELConcept(frozenset({A_prime}))
+            A_prime_concept = ELConcept({A_prime})
             for r, sub in sorted(node.existentials, key=existential_key):
-                candidate_rhs = ELConcept(frozenset(), frozenset({(r, sub)}))
+                candidate_rhs = ELConcept(existentials={(r, sub)})
                 if MQ(GCI(A_prime_concept, candidate_rhs)):
                     if not H_MQ(GCI(A_prime_concept, candidate_rhs)):
                         # Case (a): novel inclusion A' ⊑ ∃r.C_d'
                         return GCI(A_prime_concept, candidate_rhs)
-                    else:
-                        # Case (b): strip the subtree; Lemma 5 guarantees H ⊭ result
-                        new_concept = remove_subtree(concept, path, r, sub)
-                        return GCI(lhs, new_concept)
+                    # Case (b): strip the subtree; Lemma 5 guarantees H ⊭ result
+                    new_concept = remove_subtree(concept, path, r, sub)
+                    return GCI(lhs, new_concept)
 
         for r, sub in sorted(node.existentials, key=existential_key):
             stack.append((path + ((r, sub),), sub))
@@ -457,7 +459,13 @@ def decompose_rhs(lhs, concept, MQ, H_MQ):
 # Lines 7–8: left O-essential (Lemma 6)
 # ---------------------------------------------------------------------------
 
-def compute_left_essential(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], bool], signature: set[str], H_MQ: Callable[[GCI], bool]) -> GCI:
+def compute_left_essential(
+    lhs: ELConcept,
+    rhs: ELConcept,
+    MQ: Callable[[GCI], bool],
+    signature: set[str],
+    H_MQ: Callable[[GCI], bool],
+) -> GCI:
     """
     Compute a *left O-essential* α from the GCI  lhs ⊑ rhs
     (used in line 8 of Algorithm 1, when rhs ∈ Σ_O ∩ N_C but lhs is not atomic).
@@ -467,7 +475,6 @@ def compute_left_essential(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], b
     We want to *weaken* the left-hand side as much as possible while the GCI
     remains entailed by O and cannot be derived from H alone.
     """
-
     # Step 1: H-saturate the LHS before starting decomposition.
     current_lhs = saturate_left(lhs, signature, H_MQ)
     current_rhs = rhs
@@ -478,16 +485,15 @@ def compute_left_essential(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], b
     # each step: the smaller LHS may expose new H-entailments that enable a
     # further decomposition (see paper example: ∃hasChild.∃hasParent.> ⊑ Human
     # can only be decomposed after H-saturation adds Human to ∃hasParent.>).
+    decompose = in_step(Step.LEFT_DECOMPOSITION, MQ)
     while True:
-        candidate = decompose_left(current_lhs, current_rhs, in_step(Step.LEFT_DECOMPOSITION, MQ),
-                                   H_MQ, signature)
+        candidate = decompose_left(current_lhs, current_rhs, decompose, H_MQ, signature)
         if candidate is None:
             break
-        logger.info(f"decomposed left: {candidate}")
-        current_lhs = candidate.lhs
+        logger.info("decomposed left: %s", candidate)
+        current_lhs = saturate_left(candidate.lhs, signature, H_MQ)
         current_rhs = candidate.rhs
-        current_lhs = saturate_left(current_lhs, signature, H_MQ)
-        logger.info(f"re-saturated left: {current_lhs} ⊑ {current_rhs}")
+        logger.info("re-saturated left: %s ⊑ %s", current_lhs, current_rhs)
 
     # Step 3: Desaturate — remove atoms from the LHS that are redundant under O.
     lhs_essential = desaturate_left(current_lhs, current_rhs, in_step(Step.LEFT_DESATURATION, MQ))
@@ -500,23 +506,30 @@ def saturate_left(lhs: ELConcept, signature: set[str], H_MQ: Callable[[GCI], boo
     This must be done recursively for all nested concepts in existentials.
     """
     # 1. Saturate the nested concepts first (bottom-up)
-    new_exs = []
-    for role, nested_concept in sorted(lhs.existentials, key=existential_key):
-        new_exs.append((role, saturate_left(nested_concept, signature, H_MQ)))
+    new_exs = [
+        (role, saturate_left(nested_concept, signature, H_MQ))
+        for role, nested_concept in sorted(lhs.existentials, key=existential_key)
+    ]
 
     # Create a temporary concept with saturated children to check the current node
-    intermediate_C = ELConcept(lhs.atoms, frozenset(new_exs))
+    intermediate_C = ELConcept(lhs.atoms, new_exs)
 
     # 2. Add any concept name from the vocabulary that is implied by H
     new_atoms = set(intermediate_C.atoms)
     for A_prime in sorted(signature):
-        if H_MQ(GCI(intermediate_C, ELConcept(frozenset({A_prime})))):
+        if H_MQ(GCI(intermediate_C, ELConcept({A_prime}))):
             new_atoms.add(A_prime)
 
-    return ELConcept(atoms=frozenset(new_atoms), existentials=frozenset(new_exs))
+    return ELConcept(atoms=new_atoms, existentials=new_exs)
 
 
-def decompose_left(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], bool], H_MQ: Callable[[GCI], bool], signature: set[str]) -> Optional[GCI]:
+def decompose_left(
+    lhs: ELConcept,
+    rhs: ELConcept,
+    MQ: Callable[[GCI], bool],
+    H_MQ: Callable[[GCI], bool],
+    signature: set[str],
+) -> Optional[GCI]:
     """
     Apply ONE step of "Decomposition on the left for O" and return the
     resulting GCI, or None if no decomposition rule fires.
@@ -553,7 +566,7 @@ def decompose_left(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], bool], H_
         for A_prime in sorted(signature):
             if A_prime in node.atoms:
                 continue  # trivially entailed; not informative
-            A_prime_concept = ELConcept(frozenset({A_prime}))
+            A_prime_concept = ELConcept({A_prime})
             if MQ(GCI(node, A_prime_concept)) and not H_MQ(GCI(node, A_prime_concept)):
                 return GCI(node, A_prime_concept)
 

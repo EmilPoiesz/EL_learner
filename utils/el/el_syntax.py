@@ -22,11 +22,11 @@ def concept_to_manchester(concept: ELConcept) -> str:
     for atom in sorted(concept.atoms):
         parts.append(atom)
     
-    # x here is the existential ∃r.A, where the x[0] is r and x[1] is A. We sort
-    # alphabetically by relation r, then alphabetically by concept name.
+    # Sort existentials deterministically by (role, str(filler)).
     for role, filler in sorted(concept.existentials, key=existential_key):
         filler_str = concept_to_manchester(filler)
-        if (len(filler.atoms) + len(filler.existentials)) > 1: filler_str = "(" + filler_str + ")"
+        if (len(filler.atoms) + len(filler.existentials)) > 1:
+            filler_str = f"({filler_str})"
         parts.append(f"({role} some {filler_str})")
     if not parts:
         return "owl:Thing"
@@ -97,10 +97,21 @@ def parse_manchester_gci(s: str) -> GCI:
     return GCI(lhs=lhs, rhs=rhs)
 
 
+# Characters allowed inside concept and role names.
+_NAME_CHAR = r"[\w:.\-]"
+
 # A concept or role name: word characters, with ':', '.' or '-' inside but not at
 # either end (prefixed names such as ex:hasPart, hyphenated ones such as has-part;
 # "B." is the name B and a full stop).
-NAME_PATTERN = r'\w(?:[\w:.\-]*\w)?'
+NAME_PATTERN = rf"\w(?:{_NAME_CHAR}*\w)?"
+
+
+def _strip_outer_parens(text: str) -> str:
+    """Strip matching parentheses enclosing all of *text*; raises ValueError if unmatched."""
+    text = text.strip()
+    while text.startswith("(") and text.endswith(")") and _matching_paren(text, 0) == len(text) - 1:
+        text = text[1:-1].strip()
+    return text
 
 
 def parse_manchester_concept(s: str) -> ELConcept:
@@ -119,25 +130,18 @@ def parse_manchester_concept(s: str) -> ELConcept:
     if s.lower() == "owl:thing":
         return ELConcept()
 
-    parts = _split_top_level_and(s)
+    parts = _split_top_level(s, " and ", ignore_case=True)
 
     atoms: set[str] = set()
     existentials: set[tuple] = set()
 
     for part in parts:
-        part = part.strip()
-        # Strip matching outer parentheses
-        while (
-            part.startswith("(")
-            and part.endswith(")")
-            and _matching_paren(part, 0) == len(part) - 1
-        ):
-            part = part[1:-1].strip()
+        part = _strip_outer_parens(part)
 
         # A bracketed conjunction, "(A and B) and C" or "(A and (r some C))" (Qwen
         # brackets the whole right-hand side): its conjuncts are the
         # concept's, since conjunction is associative.
-        if len(_split_top_level_and(part)) > 1:
+        if len(_split_top_level(part, " and ", ignore_case=True)) > 1:
             inner = parse_manchester_concept(part)
             atoms |= inner.atoms
             existentials |= inner.existentials
@@ -147,12 +151,6 @@ def parse_manchester_concept(s: str) -> ELConcept:
         if some_match:
             role = some_match.group(1)
             filler_str = some_match.group(2).strip()
-            while (
-                filler_str.startswith("(")
-                and filler_str.endswith(")")
-                and _matching_paren(filler_str, 0) == len(filler_str) - 1
-            ):
-                filler_str = filler_str[1:-1].strip()
             existentials.add((role, parse_manchester_concept(filler_str)))
         elif re.match(rf'^{NAME_PATTERN}$', part):
             if part.lower() != "owl:thing":
@@ -176,43 +174,21 @@ def _matching_paren(s: str, open_pos: int) -> int:
     raise ValueError(f"Unmatched parenthesis in: {s!r}")
 
 
-def _split_top_level_and(s: str) -> list[str]:
-    """Split s on ' and ' tokens that are not inside parentheses."""
-    parts: list[str] = []
-    depth = 0
-    current: list[str] = []
-    i = 0
-    while i < len(s):
-        if s[i] == '(':
-            depth += 1
-            current.append(s[i])
-        elif s[i] == ')':
-            depth -= 1
-            current.append(s[i])
-        elif depth == 0 and s[i:i + 5].lower() == ' and ':
-            parts.append(''.join(current))
-            current = []
-            i += 5
-            continue
-        else:
-            current.append(s[i])
-        i += 1
-    parts.append(''.join(current))
-    return parts
-
-
 # ---------------------------------------------------------------------------
 # The learner's own notation (str(GCI)), read back
 # ---------------------------------------------------------------------------
 
-def _split_top_level(s: str, sep: str) -> list[str]:
+def _split_top_level(s: str, sep: str, *, ignore_case: bool = False) -> list[str]:
+    """Split *s* on *sep* occurrences outside parentheses."""
+    haystack = s.lower() if ignore_case else s
+    needle = sep.lower() if ignore_case else sep
     parts, depth, start, i = [], 0, 0, 0
     while i < len(s):
         if s[i] == "(":
             depth += 1
         elif s[i] == ")":
             depth -= 1
-        elif depth == 0 and s.startswith(sep, i):
+        elif depth == 0 and haystack.startswith(needle, i):
             parts.append(s[start:i])
             start = i = i + len(sep)
             continue
@@ -293,11 +269,30 @@ class CounterexampleParseError(ValueError):
         return f"{self.line!r}: " + "; ".join(problems)
 
 
+def _after_think(response: str) -> str:
+    """Return the text after the last ``</think>`` tag (all of *response* if absent)."""
+    return response.rsplit("</think>", 1)[-1]
+
+
+def _is_none_reply(response: str) -> bool:
+    """Whether *response* is a single-line ``"none"`` reply after any ``</think>``."""
+    raw_lines = [ln for ln in _after_think(response).splitlines() if ln.strip()]
+    if len(raw_lines) != 1:
+        return False
+    cleaned = re.sub(r"[*`]", "", raw_lines[0]).strip()
+    cleaned = re.sub(r"^(?:final\s+answer|answer|counterexample)\s*:\s*", "", cleaned, flags=re.IGNORECASE)
+    return cleaned.strip("'\". ").lower() == "none"
+
+
 def answer_lines(response: str) -> list[str]:
     """Candidate answer lines from *response* (after any ``</think>``), last line first,
     unwrapped from list bullets, labels, quotes, backticks, and trailing periods."""
-    text = response.rsplit("</think>", 1)[-1]
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and ln.strip().strip("`")]
+    # Skip blank lines and bare Markdown code-fence lines (e.g. "```").
+    lines = [
+        stripped
+        for raw in _after_think(response).splitlines()
+        if (stripped := raw.strip()) and stripped.strip("`")
+    ]
     if not lines:
         raise CounterexampleParseError(ParseFailure.NO_ANSWER, response)
 
@@ -316,7 +311,7 @@ def repaired_manchester_lines(line: str, roles: set[str]) -> list[str]:
     in scope, unwrapping outer parentheses, and reading 3-tuples ``(C, r, D)``."""
     def add_some(text: str) -> str:
         for role in sorted(roles, key=lambda r: (-len(r), r)):
-            text = re.sub(rf"(?<![\w:.\-]){re.escape(role)}\s+(?!some\b)(?=[\w(])",
+            text = re.sub(rf"(?<!{_NAME_CHAR}){re.escape(role)}\s+(?!some\b)(?=[\w(])",
                           f"{role} some ", text, flags=re.IGNORECASE)
         return text
 
@@ -332,7 +327,7 @@ def repaired_manchester_lines(line: str, roles: set[str]) -> list[str]:
     keywords = "|".join(["subclassof", "and", "some", "is", "that", *map(re.escape, sorted(roles))])
 
     def strip_articles(text: str) -> str:
-        return re.sub(rf"(?<![\w:.\-])(?:a|an|the)\s+(?!(?:{keywords})(?![\w:.\-]))(?=[\w(])",
+        return re.sub(rf"(?<!{_NAME_CHAR})(?:a|an|the)\s+(?!(?:{keywords})(?!{_NAME_CHAR}))(?=[\w(])",
                       "", text, flags=re.IGNORECASE)
 
     def tuple_reading(text: str) -> str | None:
@@ -344,13 +339,12 @@ def repaired_manchester_lines(line: str, roles: set[str]) -> list[str]:
             return f"{subject} SubClassOf {obj}"
         return add_subclass(add_some(f"{subject} {relation} {obj}"))
 
-    candidates = []
+    candidates: list[str | None] = []
     for base in dict.fromkeys([line, without_brackets(line)]):
         stripped = strip_articles(base)
         candidates += [base, stripped, add_subclass(add_some(base)),
                        add_subclass(add_some(stripped)), tuple_reading(base)]
-    return [c for i, c in enumerate(candidates)
-            if c is not None and c != line and c not in candidates[:i]]
+    return list(dict.fromkeys(c for c in candidates if c is not None and c != line))
 
 
 def parse_manchester_in_scope(line: str, concepts: set[str], roles: set[str]) -> GCI:
@@ -392,13 +386,8 @@ def parse_counterexample(
     When *allow_none* is True, a single-line ``"none"`` reply returns ``None``.
     Raises ``CounterexampleParseError`` (why the last line failed) if no line parses.
     """
-    if allow_none:
-        raw_lines = [ln for ln in response.rsplit("</think>", 1)[-1].splitlines() if ln.strip()]
-        if len(raw_lines) == 1:
-            cleaned = re.sub(r"[*`]", "", raw_lines[0]).strip()
-            cleaned = re.sub(r"^(?:final\s+answer|answer|counterexample)\s*:\s*", "", cleaned, flags=re.IGNORECASE)
-            if cleaned.strip("'\". ").lower() == "none":
-                return None
+    if allow_none and _is_none_reply(response):
+        return None
     lines = answer_lines(response)
     try:
         return parse_counterexample_line(lines[0], concepts, roles)

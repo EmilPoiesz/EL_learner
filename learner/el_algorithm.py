@@ -309,36 +309,11 @@ class _LearningRun:
                 logger.info("Iteration %d, reused | Counterexample: %s (H still misses it)",
                             self.iteration, counterexample)
             else:
-                if self.iteration >= self.settings.max_eqs:
-                    self._stop(EventKind.MAX_EQS, None, logging.WARNING,
-                               "Reached max_eqs=%d without convergence. "
-                               "H may not yet be equivalent to O.",
-                               self.settings.max_eqs)
+                counterexample = self._poll_eq()
+                if self.stopped:
                     return None
-                res = self._ask_eq()
-                if res.status == _EQStatus.COMPLETE:
-                    self._stop(EventKind.COMPLETE, None, logging.INFO,
-                               "Oracle confirmed H ≡ O after %d iteration(s).", self.iteration)
-                    return None
-                self.iteration += 1
-                if res.status == _EQStatus.FAILED_EQ:
-                    self.failed_eqs += 1
-                    if self.failed_eqs > self.settings.max_failed_eqs:
-                        assert res.error is not None
-                        raise res.error
-                    logger.warning("EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a "
-                                   "row, asking again.", self.iteration, res.error, self.failed_eqs,
-                                   self.settings.max_failed_eqs)
-                    self._emit(EventKind.FAILED_EQ, reason=str(res.error))
+                if counterexample is None:
                     continue
-                self.failed_eqs = 0
-                if res.h_changed:
-                    self.unproductive_counterexample = None
-                if res.status == _EQStatus.REPAIRED:
-                    self._emit(EventKind.REPAIRED)
-                    continue
-                assert res.counterexample is not None
-                counterexample = res.counterexample
 
             # Drop any right-hand conjuncts that imply a statement refuted during repair.
             weaker = self.repairer.filter_counterexample(counterexample, self.iteration)
@@ -355,31 +330,74 @@ class _LearningRun:
             # one directly (without intercepting it mid-EQ), give the repairer a chance
             # to weaken H from it; only stop when H cannot be repaired (or repair is off).
             if self.H.entails(counterexample):
-                if self.repairer.repair_one(counterexample, self.iteration):
-                    self.unproductive_counterexample = None
-                    queued = self.repairer.pop_queued()
-                    if queued is None:
-                        self._emit(EventKind.REPAIRED)
-                        continue
-                    counterexample = queued
-                    logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
-                                self.iteration, counterexample)
-                else:
-                    self._stop(EventKind.STOPPED, "counterexample already entailed by H, and no repair changed H",
-                               logging.WARNING,
-                               "Counterexample %s is already entailed by H; it cannot refine H. "
-                               "Stopping after %d iteration(s); H may not be equivalent to O.",
-                               counterexample, self.iteration - 1)
+                counterexample = self._repair_entailed_counterexample(counterexample)
+                if self.stopped:
                     return None
+                if counterexample is None:
+                    continue
 
             return counterexample
+
+    def _poll_eq(self) -> Optional[GCI]:
+        """Ask the teacher one fresh EQ, enforcing ``max_eqs`` and ``max_failed_eqs``.
+        Returns a counterexample to process, or None when the loop should retry (failed EQ
+        or repair) or stop (``self.stopped`` is set)."""
+        if self.iteration >= self.settings.max_eqs:
+            self._stop(EventKind.MAX_EQS, None, logging.WARNING,
+                       "Reached max_eqs=%d without convergence. "
+                       "H may not yet be equivalent to O.",
+                       self.settings.max_eqs)
+            return None
+        res = self._ask_eq()
+        if res.status == _EQStatus.COMPLETE:
+            self._stop(EventKind.COMPLETE, None, logging.INFO,
+                       "Oracle confirmed H ≡ O after %d iteration(s).", self.iteration)
+            return None
+        self.iteration += 1
+        if res.status == _EQStatus.FAILED_EQ:
+            self.failed_eqs += 1
+            if self.failed_eqs > self.settings.max_failed_eqs:
+                assert res.error is not None
+                raise res.error
+            logger.warning("EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a "
+                           "row, asking again.", self.iteration, res.error, self.failed_eqs,
+                           self.settings.max_failed_eqs)
+            self._emit(EventKind.FAILED_EQ, reason=str(res.error))
+            return None
+        self.failed_eqs = 0
+        if res.h_changed:
+            self.unproductive_counterexample = None
+        if res.status == _EQStatus.REPAIRED:
+            self._emit(EventKind.REPAIRED)
+            return None
+        assert res.counterexample is not None
+        return res.counterexample
+
+    def _repair_entailed_counterexample(self, counterexample: GCI) -> Optional[GCI]:
+        """Try to repair H when an oracle directly returned a counterexample that H already
+        entails.  Returns a queued replacement counterexample, None to re-poll, or stops."""
+        if self.repairer.repair_one(counterexample, self.iteration):
+            self.unproductive_counterexample = None
+            queued = self.repairer.pop_queued()
+            if queued is None:
+                self._emit(EventKind.REPAIRED)
+                return None
+            logger.info("Iteration %d | Counterexample: %s (the proposal the repair confirmed)",
+                        self.iteration, queued)
+            return queued
+        self._stop(EventKind.STOPPED, "counterexample already entailed by H, and no repair changed H",
+                   logging.WARNING,
+                   "Counterexample %s is already entailed by H; it cannot refine H. "
+                   "Stopping after %d iteration(s); H may not be equivalent to O.",
+                   counterexample, self.iteration - 1)
+        return None
 
     def _ask_eq(self) -> _EQResult:
         """Ask the oracle for the next EQ (number ``iteration + 1``) and dispatch any
         triggered hypothesis repair."""
         eq_num = self.iteration + 1
         try:
-            with step(Step.EQ):   # the EQ's own MQs: the check, PAC sampling
+            with step(Step.EQ):   # the EQ's own MQs (e.g. proposal verification check)
                 counterexample = self.oracle.EQ(self.H.axioms, repair=self.repairer.handler(eq_num))
         except HRepaired:
             # A proposal repaired H during the EQ.
@@ -435,22 +453,23 @@ class _LearningRun:
         # The counterexample is skipped, as in the progress guard (_add), and the
         # same counterexample coming back with H unchanged stops learning.
         if normalised is None:
-            if counterexample == self.unproductive_counterexample:
-                self._stop(EventKind.STOPPED, "counterexample again cannot be normalised (inconsistent answers)",
-                           logging.WARNING,
-                           "Counterexample %s again cannot be normalised: the oracle's answers "
-                           "are inconsistent (see the previous warning), so no progress is "
-                           "possible. Stopping after %d iteration(s); H may not be equivalent to O.",
-                           counterexample, self.iteration)
-                return None
-            logger.warning(
-                "Counterexample %s cannot be normalised (Lemma 4): the oracle accepted it "
-                "but rejected every smaller GCI with a concept name on one side that it "
-                "implies. A consistent oracle (a reasoner) always admits one, so the "
-                "oracle's answers contradict each other, as an LLM's can. Skipped.",
+            self._handle_unproductive(
                 counterexample,
+                stop_reason="counterexample again cannot be normalised (inconsistent answers)",
+                stop_msg=(
+                    "Counterexample %s again cannot be normalised: the oracle's answers "
+                    "are inconsistent (see the previous warning), so no progress is "
+                    "possible. Stopping after %d iteration(s); H may not be equivalent to O.",
+                    counterexample, self.iteration,
+                ),
+                skip_msg=(
+                    "Counterexample %s cannot be normalised (Lemma 4): the oracle accepted it "
+                    "but rejected every smaller GCI with a concept name on one side that it "
+                    "implies. A consistent oracle (a reasoner) always admits one, so the "
+                    "oracle's answers contradict each other, as an LLM's can. Skipped.",
+                    counterexample,
+                ),
             )
-            self.unproductive_counterexample = counterexample
             return None
         logger.info("  Normalised:  %s", normalised)
         return normalised
@@ -515,11 +534,10 @@ class _LearningRun:
         counterexample H still misses for the next round."""
         # Progress guard: with a sound and complete oracle α is never entailed by
         # H (Lemmas 5 and 6), but an inconsistent oracle (an LLM) can lead here.
-        # Adding α would change nothing, so it is skipped.  An oracle that draws
-        # fresh counterexamples (PAC sampling) then simply continues; one that
-        # answers the same H with the same counterexample (a deterministic LLM
-        # judge) would loop, so a second unproductive round on the same
-        # counterexample with H unchanged stops learning.
+        # Adding α would change nothing, so it is skipped.  A sampling oracle can
+        # then propose a different counterexample; a deterministic oracle that
+        # answers the same H with the same counterexample would loop, so a second
+        # unproductive round on the same counterexample with H unchanged stops learning.
         # Not in the paper: the links decomposition confirmed on the way.  Without
         # Phase 1 H may lack A ⊑ A′, and then α (about A′) alone does not give H
         # the counterexample back.  A new link counts as progress.
@@ -531,19 +549,20 @@ class _LearningRun:
                 new_links.append(link)
 
         if self.H.entails(alpha) and not new_links:
-            if counterexample == self.unproductive_counterexample:
-                self._stop(EventKind.STOPPED, "counterexample again yields an O-essential H already entails",
-                           logging.WARNING,
-                           "Counterexample %s again yields O-essential %s, already entailed "
-                           "by H; no progress is possible. Stopping after %d iteration(s); "
-                           "H may not be equivalent to O.",
-                           counterexample, alpha, self.iteration)
-                return
-            logger.warning(
-                "O-essential %s (from counterexample %s) is already entailed by H; skipped.",
-                alpha, counterexample,
+            self._handle_unproductive(
+                counterexample,
+                stop_reason="counterexample again yields an O-essential H already entails",
+                stop_msg=(
+                    "Counterexample %s again yields O-essential %s, already entailed "
+                    "by H; no progress is possible. Stopping after %d iteration(s); "
+                    "H may not be equivalent to O.",
+                    counterexample, alpha, self.iteration,
+                ),
+                skip_msg=(
+                    "O-essential %s (from counterexample %s) is already entailed by H; skipped.",
+                    alpha, counterexample,
+                ),
             )
-            self.unproductive_counterexample = counterexample
             return
         self.unproductive_counterexample = None
 
@@ -565,6 +584,22 @@ class _LearningRun:
     # ------------------------------------------------------------------
     # Events, and how learning ends
     # ------------------------------------------------------------------
+
+    def _handle_unproductive(
+        self,
+        counterexample: GCI,
+        *,
+        stop_reason: str,
+        stop_msg: tuple,
+        skip_msg: tuple,
+    ) -> None:
+        """Skip an unproductive counterexample on the first occurrence; stop if the exact
+        same counterexample comes back while H is unchanged."""
+        if counterexample == self.unproductive_counterexample:
+            self._stop(EventKind.STOPPED, stop_reason, logging.WARNING, *stop_msg)
+            return
+        logger.warning(*skip_msg)
+        self.unproductive_counterexample = counterexample
 
     def _stop(self, event: EventKind, reason: Optional[str], level: int, msg: str, *args) -> None:
         """End learning: log *msg* (at *level*, as from the caller's line), emit the run's

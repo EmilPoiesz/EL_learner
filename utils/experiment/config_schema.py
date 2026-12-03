@@ -4,15 +4,16 @@ JSON run configuration schema, inheritance (``extends``), validation, and CLI fl
 A configuration nests like the setup it describes::
 
     {
-      "model": "Mistral-7B-Instruct-v0.3",
+      "model": "Qwen3-14B",
       "ontologies": ["animals", "university"], "seeds": [0, 1, 2, 3, 4],
-      "learner": {"phase1": false, "max_eqs": 50, "max_failed_eqs": 5},
+      "learner": {"phase1": false, "max_eqs": 50, "max_failed_eqs": 5, "repair": true},
       "oracle": {
         "kind": "signature",
-        "mq": {"prompt": "paper-advanced"},
-        "eq": {"kind": "oracle", "mode": "judge",
-               "counterexample": {"prompt": "g2b", "temperature": 1.0, "memory": true},
-               "check": {"asked_as": "nl", "system": "s1"}}
+        "backend": "vllm",
+        "eq": {
+          "counterexample": {"temperature": 1.0, "memory": true, "none": true},
+          "check": {"domain": "names"}
+        }
       }
     }
 
@@ -61,7 +62,7 @@ GROUP_KEYS: tuple[str, ...] = (
     "",
     "learner",
     "oracle",
-    "oracle.mq",
+    "oracle.mq",        # retained so historical configs with deprecated oracle.mq.* keys load
     "oracle.eq",
     "oracle.eq.counterexample",
     "oracle.eq.check",
@@ -111,6 +112,7 @@ OPTIONS: tuple[Option, ...] = (
     Option("learner.saturation", "choice", "Order and pruning strategy for right-side saturation.",
            flag="--saturation", default="paper", choices=("paper", "hierarchy")),
     # --- Oracle ---
+    # default="reasoner" mirrors run.py's CLI default; required=True forbids omitting it in JSON.
     Option("oracle.kind", "choice", "Oracle backend (signature-only LLM).",
            flag="--oracle", default="reasoner", required=True,
            choices=("signature",),
@@ -325,11 +327,13 @@ def to_argv(config: dict) -> list[str]:
         elif opt.flag is None:
             continue                     # job options: cluster, model
         elif opt.kind == "bool":
-            if v != opt.default and (v is False) == opt.invert:
+            if v == opt.default:
+                continue
+            if (v is False) == opt.invert:
                 argv.append(opt.flag)
-            elif v != opt.default and v is False and not opt.flag.startswith("--no-"):
-                argv.append("--no-" + opt.flag[2:])    # on by default, off here (--no-eq-judge)
-            elif v != opt.default:
+            elif v is False and not opt.flag.startswith("--no-"):
+                argv.append("--no-" + opt.flag[2:])    # on by default, off here (e.g. --no-eq-none)
+            else:
                 raise ConfigError(f"{opt.key}: {v!r} cannot be passed as {opt.flag}")
         else:
             argv += [opt.flag, str(v)]
@@ -340,7 +344,9 @@ def check_run(config: dict, ontology: str, seed: int, argv: list[str]) -> None:
     """Refuse a run outside the config's ontologies or seeds, or one that leaves the choice
     among several of them to the CLI default."""
     flat = flatten(config)
-    given = lambda flag: any(a == flag or a.startswith(flag + "=") for a in argv)
+
+    def given(flag: str) -> bool:
+        return any(a == flag or a.startswith(flag + "=") for a in argv)
     names = flat.get("ontologies", [])
     if len(names) > 1 and not given("--ontology"):
         raise ConfigError(f"ontologies: the config names {', '.join(names)}; pick one with --ontology")

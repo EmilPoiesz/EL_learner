@@ -44,7 +44,7 @@ import logging
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Callable, Iterator, Optional, Protocol
+from typing import Callable, Iterator, Optional, Protocol, TypedDict
 
 from learner.el_types import (
     ELConcept,
@@ -78,7 +78,22 @@ class RepairResult:
     exit: str
 
 
-def _new_event(eq: int, proposal: str) -> dict:
+class RepairEvent(TypedDict, total=False):
+    """Structured record appended to ``oracle.repair_log`` for each repair step."""
+
+    eq: int
+    proposal: str
+    culprits: list[str]
+    refuted: list[str]
+    weakened: list[str]
+    still_entailed: list[str]
+    queued: bool
+    outcome: str
+    exit: str
+    notes: list[tuple[str, str]]
+
+
+def _new_event(eq: int, proposal: str) -> RepairEvent:
     return {
         "eq": eq,
         "proposal": proposal,
@@ -86,6 +101,10 @@ def _new_event(eq: int, proposal: str) -> dict:
         "refuted": [],
         "weakened": [],
     }
+
+
+def _format_weakened(original: GCI, weaker: Optional[GCI]) -> str:
+    return f"{original}  →  {weaker if weaker is not None else 'removed'}"
 
 
 class HypothesisRepairer:
@@ -151,12 +170,25 @@ class HypothesisRepairer:
         oracle, _ = self._bound()
         return oracle.refuted
 
-    def is_denied(self, q: GCI, event: dict) -> bool:
+    def is_denied(self, q: GCI, event: RepairEvent) -> bool:
         """Whether the teacher denies *q* when asked on its own."""
         oracle, _ = self._bound()
         return not oracle.direct_MQ(q)
 
-    def record_refutation(self, q: GCI, event: dict) -> bool:
+    def _is_refuted(self, gci: GCI) -> bool:
+        """Whether *gci* implies any statement already in ``refuted_list()``."""
+        return any(gci_implies(gci, n) for n in self.refuted_list())
+
+    def _drop_refuted_conjuncts(self, gci: GCI) -> tuple[Optional[GCI], bool]:
+        """Return *(weaker_or_None, changed)* after dropping right-hand conjuncts
+        that imply a refuted statement."""
+        parts = rhs_conjuncts(gci.rhs)
+        keep = [c for c in parts if not self._is_refuted(GCI(gci.lhs, c))]
+        if len(keep) == len(parts):
+            return gci, False
+        return (GCI(gci.lhs, conjoin(keep)) if keep else None), True
+
+    def record_refutation(self, q: GCI, event: RepairEvent) -> bool:
         """Record *q* as refuted.  Returns True iff *q* was newly added."""
         refuted = self.refuted_list()
         if q in refuted:
@@ -179,57 +211,57 @@ class HypothesisRepairer:
                 J = rest
         return J
 
-    def dispute(self, culprits: list[GCI], event: dict) -> bool:
+    def _dispute_conjunct(self, lhs: ELConcept, conjunct: ELConcept, event: RepairEvent) -> bool:
+        """Dispute one right-hand conjunct *conjunct* of *lhs*; returns whether anything
+        new was refuted."""
+        q = GCI(lhs, conjunct)
+        if self._is_refuted(q) or not self.is_denied(q, event):
+            return False
+        if conjunct.existentials:
+            (role, filler), = conjunct.existentials
+            parts = rhs_conjuncts(filler)
+            if len(parts) > 1:
+                candidates = [GCI(lhs, ELConcept(existentials={(role, p)})) for p in parts]
+                denied = [pq for pq in candidates if self.is_denied(pq, event)]
+                if denied:
+                    new = False
+                    for pq in denied:
+                        if self.record_refutation(pq, event):
+                            new = True
+                    return new
+        return self.record_refutation(q, event)
+
+    def dispute(self, culprits: list[GCI], event: RepairEvent) -> bool:
         """Ask about each right-hand conjunct of *culprits* on its own; refute
         denied ones (a denied ``∃r.F`` part by part).  Returns whether anything
         new was refuted."""
-        refuted = self.refuted_list()
         new = False
         for h in culprits:
             for c in rhs_conjuncts(h.rhs):
-                q = GCI(h.lhs, c)
-                if any(gci_implies(q, n) for n in refuted) or not self.is_denied(q, event):
-                    continue
-                if c.existentials:
-                    (role, filler), = c.existentials
-                    parts = rhs_conjuncts(filler)
-                    if len(parts) > 1:
-                        denied = [
-                            pq for pq in (
-                                GCI(h.lhs, ELConcept(existentials=frozenset({(role, p)})))
-                                for p in parts
-                            )
-                            if self.is_denied(pq, event)
-                        ]
-                        if denied:
-                            for pq in denied:
-                                new = self.record_refutation(pq, event) or new
-                            continue
-                new = self.record_refutation(q, event) or new
+                if self._dispute_conjunct(h.lhs, c, event):
+                    new = True
         return new
 
-    def weaken(self, event: dict) -> bool:
+    def weaken(self, event: RepairEvent) -> bool:
         """Drop from H every conjunct that implies a refuted statement.
         Returns whether H changed."""
         _, H = self._bound()
-        refuted = self.refuted_list()
         axioms = set(H.axioms)
         changed = False
         for g in sorted(H.axioms, key=str):
-            parts = rhs_conjuncts(g.rhs)
-            keep = [c for c in parts if not any(gci_implies(GCI(g.lhs, c), n) for n in refuted)]
-            if len(keep) < len(parts):
-                axioms.discard(g)
-                weaker = GCI(g.lhs, conjoin(keep)) if keep else None
-                if weaker is not None:
-                    axioms.add(weaker)
-                event["weakened"].append(f"{g}  →  {weaker if weaker is not None else 'removed'}")
-                changed = True
+            weaker, dropped = self._drop_refuted_conjuncts(g)
+            if not dropped:
+                continue
+            axioms.discard(g)
+            if weaker is not None:
+                axioms.add(weaker)
+            event["weakened"].append(_format_weakened(g, weaker))
+            changed = True
         if changed:
             H.replace(axioms)
         return changed
 
-    def enforce(self, event: dict) -> None:
+    def enforce(self, event: RepairEvent) -> None:
         """Weaken H until it entails no refuted statement."""
         _, H = self._bound()
         cap = self.enforce_rounds
@@ -245,15 +277,15 @@ class HypothesisRepairer:
                 logger.warning("Repair: H still entails the refuted %s; nothing in %s was denied.", left[0], J)
                 return
             self.weaken(event)
-        else:
-            # The cap reached: say so, or the outcome would read "repaired".
-            # The check at the next EQ (check_refuted) tries again.
-            left = [n for n in self.refuted_list() if H.entails(n)]
-            if left:
-                event["still_entailed"] = [str(n) for n in left]
-                logger.warning("Repair: H still entails the refuted %s after %d rounds.", left[0], cap)
 
-    def resolve_proposal(self, alpha: GCI, event: dict) -> str:
+        # Cap reached: record remaining refuted entailments so the outcome does not read "repaired".
+        # The check at the next EQ (check_refuted) tries again.
+        left = [n for n in self.refuted_list() if H.entails(n)]
+        if left:
+            event["still_entailed"] = [str(n) for n in left]
+            logger.warning("Repair: H still entails the refuted %s after %d rounds.", left[0], cap)
+
+    def resolve_proposal(self, alpha: GCI, event: RepairEvent) -> str:
         """Decide the repair exit for *alpha* after weakening H (queueing *alpha*
         when H misses it and the teacher confirms it on its own)."""
         oracle, H = self._bound()
@@ -271,23 +303,30 @@ class HypothesisRepairer:
     # Round-level entry points
     # ------------------------------------------------------------------
 
+    def _resolve_already_weakened(self, alpha: GCI, eq: int) -> None:
+        """Handle a proposal *alpha* that H no longer entails (weakened by an earlier
+        proposal in the same call): still check with direct_MQ, queue if confirmed, and log."""
+        oracle, _ = self._bound()
+        event = _new_event(eq, str(alpha))
+        with step(Step.REPAIR):
+            exit_ = self.resolve_proposal(alpha, event)
+        if exit_ == RepairExit.DENIED:
+            event["outcome"] = "H already weakened; denied"
+        elif event.get("queued"):
+            event["outcome"] = "H already weakened; confirmed and queued"
+        else:
+            event["outcome"] = "H already weakened; already queued"
+        event["exit"] = self._last_exit = exit_
+        oracle.repair_log.append(event)
+
     def repair_one(self, alpha: GCI, eq: int) -> bool:
         """Repair H from one proposal *alpha*.  Returns whether H changed.
         Records its exit (a ``RepairExit``) in the event, and for ``repair_now``."""
         oracle, H = self._bound()
-        changed = False
         if not H.entails(alpha):
-            # An earlier proposal's repair in this call already weakened H so it no longer
-            # implies alpha: still check alpha with direct_MQ, queue if confirmed, and log it.
-            event = _new_event(eq, str(alpha))
-            with step(Step.REPAIR):
-                exit_ = self.resolve_proposal(alpha, event)
-            event["outcome"] = ("H already weakened; denied" if exit_ == RepairExit.DENIED
-                                else "H already weakened; confirmed and queued" if event.get("queued")
-                                else "H already weakened; already queued")
-            event["exit"] = self._last_exit = exit_
-            oracle.repair_log.append(event)
+            self._resolve_already_weakened(alpha, eq)
             return False
+
         event = _new_event(eq, str(alpha))
         if H.entails_with(set(), alpha):
             # True of anything (e.g. ⊤ on the right): it points at no axiom of H, and
@@ -296,8 +335,10 @@ class HypothesisRepairer:
             event["exit"] = self._last_exit = RepairExit.UNCHANGED
             oracle.repair_log.append(event)
             return False
+
         J = self.select_culprits(alpha)
         event["culprits"] = [str(h) for h in J]
+        changed = False
         exit_ = RepairExit.UNCHANGED
         with step(Step.REPAIR):
             if self.dispute(J, event):
@@ -305,11 +346,12 @@ class HypothesisRepairer:
                 changed = bool(event["weakened"])
                 exit_ = self.resolve_proposal(alpha, event)
         event["exit"] = self._last_exit = exit_ if changed else RepairExit.UNCHANGED
-        event["outcome"] = (
-            "nothing denied" if not event["refuted"]
-            else "H still entails a refuted statement" if event.get("still_entailed")
-            else "repaired"
-        )
+        if not event["refuted"]:
+            event["outcome"] = "nothing denied"
+        elif event.get("still_entailed"):
+            event["outcome"] = "H still entails a refuted statement"
+        else:
+            event["outcome"] = "repaired"
         logger.info("Repair at EQ %d: %s follows from %s; refuted %s; %s",
                     eq, alpha, event["culprits"], event["refuted"], event["outcome"])
         oracle.repair_log.append(event)
@@ -322,7 +364,8 @@ class HypothesisRepairer:
         changed = False
         self._last_exit = None
         for alpha in dict.fromkeys(oracle.take_followed_from_H()):
-            changed = self.repair_one(alpha, eq) or changed
+            if self.repair_one(alpha, eq):
+                changed = True
         return changed
 
     def check_refuted(self, eq: int) -> bool:
@@ -342,14 +385,11 @@ class HypothesisRepairer:
         """*gci* without right-hand conjuncts that imply a refuted statement, as
         ``weaken`` treats an axiom of H; None when nothing is left."""
         oracle, _ = self._bound()
-        refuted = self.refuted_list()
-        parts = rhs_conjuncts(gci.rhs)
-        keep = [c for c in parts if not any(gci_implies(GCI(gci.lhs, c), n) for n in refuted)]
-        if len(keep) == len(parts):
+        weaker, dropped = self._drop_refuted_conjuncts(gci)
+        if not dropped:
             return gci
-        weaker = GCI(gci.lhs, conjoin(keep)) if keep else None
         event = _new_event(eq, f"(counterexample) {gci}")
-        event["weakened"] = [f"{gci}  →  {weaker if weaker is not None else 'removed'}"]
+        event["weakened"] = [_format_weakened(gci, weaker)]
         event["outcome"] = "counterexample weakened"
         oracle.repair_log.append(event)
         logger.info("Counterexample %s implies a refuted statement; processed as %s.", gci, weaker)

@@ -35,12 +35,9 @@ T = TypeVar("T")
 EQ_MIN_NEW_TOKENS = 128
 QUERY_STATS = ("asked", "cached", "generated", "prompt_tokens", "new_tokens", "seconds")
 
-_subsumed = subsumed_without_axioms
-
-
 def _trivial(gci: GCI) -> bool:
     """Whether *gci* holds tautologically regardless of H."""
-    return _subsumed(gci.lhs, gci.rhs)
+    return subsumed_without_axioms(gci.lhs, gci.rhs)
 
 
 def query_kind(label: str) -> str:
@@ -249,7 +246,7 @@ class LLMOracle(Oracle):
             db_path=os.getenv("LLM_CACHE_DB", "llm_cache.db"),
             store_prompts=os.getenv("LLM_CACHE_STORE_PROMPTS", "0") == "1",
         )
-        self._t0 = time.monotonic()
+        self._loaded_at = time.monotonic()
 
     # ------------------------------------------------------------------
     # Oracle properties and H-entailment
@@ -290,7 +287,7 @@ class LLMOracle(Oracle):
             return False
         sampling = self._repair_sampling
         return self._ask_mq(
-            gci, label=self._mq_label("MQ (repair"), use_H=False,
+            gci, label=self._mq_label("repair"), use_H=False,
             sampling=sampling, fresh=sampling is not None,
         )
 
@@ -315,10 +312,7 @@ class LLMOracle(Oracle):
             logger.warning("Cached %s response was cut off while reasoning; regenerating.", label)
             cached = None
         if cached is not None:
-            if self._verbose:
-                print(f"\n--- {label} (CACHED) ---")
-                print("[PROMPT]\n" + shown)
-                print("[RESPONSE]\n" + cached)
+            self._print_query(label, shown, cached, cached=True)
             try:
                 answer, _ = engine.extract_answer(cached)
                 result = parse(answer)
@@ -332,11 +326,7 @@ class LLMOracle(Oracle):
         response = engine.generate(messages, config, fresh=fresh)
         seconds = time.perf_counter() - start
         self._record(kind, asked=1, generated=1, seconds=seconds, **engine.count_tokens(messages, response))
-
-        if self._verbose:
-            print(f"\n--- {label} ---")
-            print("[PROMPT]\n" + shown)
-            print("[RESPONSE]\n" + response)
+        self._print_query(label, shown, response)
 
         answer, cut_off = engine.extract_answer(response)
         if cut_off:
@@ -348,6 +338,13 @@ class LLMOracle(Oracle):
         if not fresh and not cut_off:
             self._cache.set(self._model_name, messages, response, params)
         return result
+
+    def _print_query(self, label: str, shown: str, response: str, *, cached: bool = False) -> None:
+        if self._verbose:
+            suffix = " (CACHED)" if cached else ""
+            print(f"\n--- {label}{suffix} ---")
+            print("[PROMPT]\n" + shown)
+            print("[RESPONSE]\n" + response)
 
     def _record(self, kind: tuple[str, str], **counts) -> None:
         stats = self.query_stats.setdefault(kind, dict.fromkeys(QUERY_STATS, 0))
@@ -366,14 +363,14 @@ class LLMOracle(Oracle):
     # Membership queries
     # ------------------------------------------------------------------
 
-    def _mq_label(self, base: str) -> str:
-        domain = self._mq.check_domain
-        if "(" in base:
-            return base + (f", {domain} domain)" if domain != "off" else ")")
-        return f"{base} ({domain} domain)" if domain != "off" else base
+    def _mq_label(self, kind: str | None = None) -> str:
+        parts = [kind] if kind else []
+        if self._mq.check_domain != "off":
+            parts.append(f"{self._mq.check_domain} domain")
+        return f"MQ ({', '.join(parts)})" if parts else "MQ"
 
     def _MQ(self, gci: GCI) -> bool:
-        return self._ask_mq(gci, label=self._mq_label("MQ"))
+        return self._ask_mq(gci, label=self._mq_label())
 
     def _ask_mq(self, gci: GCI, *, label: str, use_H: bool = True,
                 sampling: dict | None = None, fresh: bool = False) -> bool:
@@ -410,7 +407,7 @@ class LLMOracle(Oracle):
         self.count_mq()
         if self.is_refuted(gci):
             return False
-        return self._ask_mq(gci, label=self._mq_label("MQ (check"))
+        return self._ask_mq(gci, label=self._mq_label("check"))
 
     # ------------------------------------------------------------------
     # Equivalence queries
@@ -419,7 +416,7 @@ class LLMOracle(Oracle):
     def _EQ(self, hypothesis: set[GCI]) -> Optional[GCI]:
         """Equivalence query: return a verified counterexample GCI, or ``None`` if H is complete."""
         self._eq_log(f"started {time.strftime('%Y-%m-%d %H:%M:%S')}, "
-                     f"{time.monotonic() - self._t0:.0f} s after the model was loaded, |H| = {len(hypothesis)}")
+                     f"{time.monotonic() - self._loaded_at:.0f} s after the model was loaded, |H| = {len(hypothesis)}")
         view = self._build_eq_view(hypothesis)
         attempt_reasons: list[str] = []   # retry feedback within this EQ
         carry_on_failure: list[str] = []  # carried to the next EQ only if every attempt fails
@@ -480,10 +477,12 @@ class LLMOracle(Oracle):
                          f"H shown empty, out of scope: {', '.join(sorted(masked))}")
             shown, sig = set(), self._sig - masked
             names_in = re.compile(r"\b(" + "|".join(map(re.escape, sorted(masked))) + r")\b")
-            visible = lambda line: not names_in.search(line)
+            def visible(line: str) -> bool:
+                return not names_in.search(line)
         else:
             shown, sig, masked = hypothesis, self._sig, set()
-            visible = lambda line: True
+            def visible(line: str) -> bool:
+                return True
 
         earlier = [prompts.repeated_feedback(self._failed_eqs)] if self._failed_eqs else []
         earlier += [prompts.rejected_earlier_feedback(text) for text in self._rejected if visible(text)]

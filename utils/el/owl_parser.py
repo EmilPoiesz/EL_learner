@@ -1,26 +1,19 @@
+"""
+Reading and writing EL ontologies in OWL (RDF/XML and Turtle) via rdflib.
+"""
+
+from __future__ import annotations
+
 import itertools
 import logging
 import warnings
 from typing import Callable
 
-from rdflib import OWL, RDF, RDFS, Graph, Namespace, URIRef, BNode
+from rdflib import BNode, Graph, Namespace, OWL, RDF, RDFS, URIRef
 from rdflib.collection import Collection
-from learner.el_types import ELConcept, GCI
 
-
-def _rdf_list(g: Graph, items: list, new_bnode: Callable[[], BNode] = BNode) -> URIRef | BNode:
-    """Build an RDF list using only rdf:first/rdf:rest, without rdf:type rdf:List.
-
-    Collection() adds rdf:type rdf:List to each list node, an assertion rdflib's
-    pretty-xml serializer drops when it writes the list as
-    rdf:parseType="Collection".  With only rdf:first/rdf:rest nothing is dropped.
-    """
-    if not items:
-        return RDF.nil
-    head = new_bnode()
-    g.add((head, RDF.first, items[0]))
-    g.add((head, RDF.rest, _rdf_list(g, items[1:], new_bnode)))
-    return head
+from learner.el_types import ELConcept, GCI, existential_key
+from utils.el.el_syntax import gci_names
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +149,21 @@ def parse_concept(g: Graph, node, sig: set[str] | None = None) -> ELConcept:
     raise ValueError(f"Unrecognised BNode structure at {node}")
 
 
+def _rdf_list(g: Graph, items: list, new_bnode: Callable[[], BNode] = BNode) -> URIRef | BNode:
+    """Build an RDF list using only rdf:first/rdf:rest, without rdf:type rdf:List.
+
+    Collection() adds rdf:type rdf:List to each list node, an assertion rdflib's
+    pretty-xml serializer drops when it writes the list as
+    rdf:parseType="Collection".  With only rdf:first/rdf:rest nothing is dropped.
+    """
+    if not items:
+        return RDF.nil
+    head = new_bnode()
+    g.add((head, RDF.first, items[0]))
+    g.add((head, RDF.rest, _rdf_list(g, items[1:], new_bnode)))
+    return head
+
+
 def _concept_to_rdf(g: Graph, concept: ELConcept, ns: Namespace,
                     new_bnode: Callable[[], BNode] = BNode):
     if not concept.atoms and not concept.existentials:
@@ -164,7 +172,7 @@ def _concept_to_rdf(g: Graph, concept: ELConcept, ns: Namespace,
     parts = []
     for atom in sorted(concept.atoms):
         parts.append(ns[atom])
-    for role, filler in sorted(concept.existentials, key=lambda x: (x[0], str(x[1]))):
+    for role, filler in sorted(concept.existentials, key=existential_key):
         restriction = new_bnode()
         g.add((restriction, RDF.type, OWL.Restriction))
         g.add((restriction, OWL.onProperty, ns[role]))
@@ -220,23 +228,20 @@ def _ontology_graph(gcis: set[GCI], namespace: str) -> Graph:
 
     concept_names: set[str] = set()
     role_names: set[str] = set()
-
-    def _collect(c: ELConcept) -> None:
-        concept_names.update(c.atoms)
-        for r, f in c.existentials:
-            role_names.add(r)
-            _collect(f)
-
     for gci in gcis:
-        _collect(gci.lhs)
-        _collect(gci.rhs)
+        atoms, roles = gci_names(gci)
+        concept_names.update(atoms)
+        role_names.update(roles)
     for name in sorted(concept_names):
         g.add((ns[name], RDF.type, OWL.Class))
     for role in sorted(role_names):
         g.add((ns[role], RDF.type, OWL.ObjectProperty))
 
     counter = itertools.count(1)
-    new_bnode = lambda: BNode(f"b{next(counter)}")
+
+    def new_bnode() -> BNode:
+        return BNode(f"b{next(counter)}")
+
     for gci in sorted(gcis, key=str):
         lhs = _concept_to_rdf(g, gci.lhs, ns, new_bnode)
         rhs = _concept_to_rdf(g, gci.rhs, ns, new_bnode)

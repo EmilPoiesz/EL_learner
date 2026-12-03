@@ -268,7 +268,7 @@ class OntologyInfo:
     classes : concept names (local names), without owl:Thing
     roles   : object property names
     top     : the file mentions owl:Thing, so upstream counts it among the classes
-    size    : upstream's ontology size, the h of its PAC budget (an equivalence counts once)
+    size    : ontology axiom count as reported by the OWL API (an equivalence counts once)
     """
     classes: frozenset[str]
     roles: frozenset[str]

@@ -4,6 +4,7 @@ Console reporting, event streaming, and structured JSON output for learning runs
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import datetime
 import json
 import os
@@ -50,28 +51,20 @@ def git_provenance(project_root: str) -> dict:
                 return data
         except (OSError, json.JSONDecodeError):
             pass
+    def _git(*args: str) -> str:
+        return subprocess.check_output(
+            ["git", *args],
+            cwd=project_root,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+
     try:
-        sha = subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=project_root,
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
-        branch = subprocess.check_output(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
-            cwd=project_root,
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
-        dirty = bool(
-            subprocess.check_output(
-                ["git", "status", "--porcelain"],
-                cwd=project_root,
-                stderr=subprocess.DEVNULL,
-                text=True,
-            ).strip()
-        )
-        return {"git_sha": sha, "branch": branch, "dirty": dirty}
+        return {
+            "git_sha": _git("rev-parse", "--short", "HEAD"),
+            "branch": _git("rev-parse", "--abbrev-ref", "HEAD"),
+            "dirty": bool(_git("status", "--porcelain")),
+        }
     except (OSError, subprocess.SubprocessError):
         return {}
 
@@ -135,45 +128,85 @@ def format_outcomes(outcomes) -> str:
     return "Counterexample attempts: " + " · ".join(parts) + "  (true/false: in O, by ELK; not seen by the learner)"
 
 
+@dataclass(frozen=True)
+class RunOutcome:
+    """Evaluated results of a completed learning run, shared by console and JSON reporters."""
+
+    oracle: Oracle
+    H: set[GCI]
+    target_O: set[GCI]
+    missing: list[GCI]
+    extra: list[GCI]
+    redundant: list[GCI]
+    score: OntologyScore
+    elapsed: float
+    mq_calls: int
+    eq_calls: int
+    truncated: int
+    ended: RoundEvent | None = None
+    ref_score: dict | None = None
+
+
+def _sorted_query_stats(oracle: Oracle) -> list[tuple[tuple[str, str], dict]]:
+    stats = getattr(oracle, "query_stats", None) or {}
+    rank = {step_name: idx for idx, step_name in enumerate(STEPS)}
+    return sorted(
+        stats.items(),
+        key=lambda item: (rank.get(item[0][0], len(rank)), item[0][1]),
+    )
+
+
+def query_summary(oracle: Oracle, seconds: float) -> dict:
+    """Structured query-usage summary for result JSON and console reports."""
+    by_step = dict(getattr(oracle, "mq_by_step", {}))
+    rows = _sorted_query_stats(oracle)
+    return {
+        "seconds": round(seconds, 1),
+        "mq_by_step": by_step,
+        "model_calls": [
+            {
+                "step": step_name,
+                "query": query_name,
+                **{field: round(val, 2) if isinstance(val, float) else val for field, val in counts.items()},
+            }
+            for (step_name, query_name), counts in rows
+        ],
+    }
+
+
 def query_report(oracle: Oracle, seconds: float) -> list[str]:
     """The report's lines on what learning asked: the MQs by step of the algorithm,
     and for an LLM oracle its model calls by step and kind of query, with tokens and
     time; then one line "QUERIES {json}" with all of it, for scripts."""
-    base = oracle
-    by_step = dict(getattr(base, "mq_by_step", {}))
-    order = [s for s in STEPS if by_step.get(s)]
+    by_step = dict(getattr(oracle, "mq_by_step", {}))
+    order = [step_name for step_name in STEPS if by_step.get(step_name)]
     lines = [
         f"Learning took {seconds:.0f} s.  MQs by step: "
-        + (" · ".join(f"{s} {by_step[s]}" for s in order) or "none")
+        + (" · ".join(f"{step_name} {by_step[step_name]}" for step_name in order) or "none")
     ]
-    stats = getattr(base, "query_stats", None) or {}
-    rank = {s: i for i, s in enumerate(STEPS)}
-    rows = sorted(stats.items(), key=lambda kv: (rank.get(kv[0][0], len(rank)), kv[0][1]))
+    rows = _sorted_query_stats(oracle)
     if rows:
-        total = {k: sum(v[k] for _, v in rows) for k in rows[0][1]}
+        total = {field: sum(counts[field] for _, counts in rows) for field in rows[0][1]}
         head = (
             f"    {'step / query':34} {'asked':>6} {'cached':>6} {'model':>6} "
             f"{'prompt tok':>10} {'new tok':>8} {'seconds':>8} {'s/call':>6}"
         )
         lines += ["Model calls (model = generated; tokens and seconds of the model calls):", head]
-        for name, v in [(f"{s} / {k}", v) for (s, k), v in rows] + [("total", total)]:
-            per = v["seconds"] / v["generated"] if v["generated"] else 0
+        named_rows = [(f"{step_name} / {query_name}", counts) for (step_name, query_name), counts in rows]
+        for label, counts in [*named_rows, ("total", total)]:
+            sec_per_call = counts["seconds"] / counts["generated"] if counts["generated"] else 0
             lines.append(
-                f"    {name:34} {v['asked']:6} {v['cached']:6} {v['generated']:6} "
-                f"{v['prompt_tokens']:10} {v['new_tokens']:8} {v['seconds']:8.1f} {per:6.2f}"
+                f"    {label:34} {counts['asked']:6} {counts['cached']:6} {counts['generated']:6} "
+                f"{counts['prompt_tokens']:10} {counts['new_tokens']:8} "
+                f"{counts['seconds']:8.1f} {sec_per_call:6.2f}"
             )
-    record = {
-        "seconds": round(seconds, 1),
-        "mq_by_step": by_step,
-        "model_calls": [
-            {"step": s, "query": k, **{f: round(x, 2) for f, x in v.items()}}
-            for (s, k), v in rows
-        ],
-    }
+    record = query_summary(oracle, seconds)
     return lines + ["QUERIES " + json.dumps(record, ensure_ascii=False)]
 
 
 def refuted_statements(oracle: Oracle, repairs: list[dict] | None) -> list[str]:
+    """Active refuted statements when repairs occurred (falls back to event logs if
+    ``oracle.refuted`` is empty or unavailable)."""
     if not repairs:
         return []
     active = [str(n) for n in getattr(oracle, "refuted", ())]
@@ -205,33 +238,35 @@ def print_repairs(oracle: Oracle) -> None:
     print(f"\n  REPAIRS {json.dumps({'repairs': len(repairs), 'refuted': refuted}, ensure_ascii=False)}")
 
 
+def _axiom_tag(gci: GCI, extra_set: set[GCI], target_O: set[GCI]) -> str:
+    if gci in extra_set:
+        return "✗ "
+    if gci in target_O:
+        return "  "
+    return "* "
+
+
 def print_result_report(
-    oracle: Oracle,
-    H: set[GCI],
-    target_O: set[GCI],
-    missing: list[GCI],
-    extra: list[GCI],
-    redundant: list[GCI],
-    score: OntologyScore,
+    outcome: RunOutcome,
     queries: list[str],
-    mq_calls: int,
-    eq_calls: int,
-    truncated: int,
-    ref_score: dict | None = None,
+    *,
     score_reference: str | None = None,
     score_firm: str | None = None,
     skipped_axioms: list[str] | None = None,
-    ended: RoundEvent | None = None,
 ) -> None:
+    oracle, H, target_O = outcome.oracle, outcome.H, outcome.target_O
+    missing, extra, redundant = outcome.missing, outcome.extra, outcome.redundant
+    score, ref_score, ended = outcome.score, outcome.ref_score, outcome.ended
+
     section("Result")
     print(f"\n  |H| = {len(H)}  (target |O| = {len(target_O)})")
     print(f"  Redundant axioms (entailed but not primitive): {len(redundant)}")
     if extra:
         print(f"  Unsound axioms (not entailed by O): {len(extra)}")
     print("\n  Learned H:")
+    extra_set = set(extra)
     for gci in sorted(H, key=str):
-        tag = "✗ " if gci in extra else "  " if gci in target_O else "* "
-        print(f"    {tag}{gci}")
+        print(f"    {_axiom_tag(gci, extra_set, target_O)}{gci}")
     print(
         "  (* = derivable from O but not a primitive axiom"
         + ("; ✗ = not entailed by O)" if extra else ")")
@@ -258,8 +293,8 @@ def print_result_report(
             print(f"      extra:   {g}")
 
     print(
-        f"\n  MQ calls: {mq_calls}  |  EQ calls: {eq_calls}"
-        + (f"  |  cut off while reasoning: {truncated}" if truncated else "")
+        f"\n  MQ calls: {outcome.mq_calls}  |  EQ calls: {outcome.eq_calls}"
+        + (f"  |  cut off while reasoning: {outcome.truncated}" if outcome.truncated else "")
     )
     if ended is not None:
         print(f"  Ended: {ended.event}" + (f" ({ended.reason})" if ended.reason else ""))
@@ -293,72 +328,51 @@ def print_result_report(
         )
 
 
-def build_result_payload(
-    *,
-    oracle: Oracle,
-    H: set[GCI],
-    target_O: set[GCI],
-    missing: list[GCI],
-    extra: list[GCI],
-    redundant: list[GCI],
-    score: OntologyScore,
-    queries: list[str],
-    elapsed: float,
-    mq_calls: int,
-    eq_calls: int,
-    truncated: int,
-    project_root: str,
-    run_meta: dict | None = None,
-    ref_score: dict | None = None,
-    ended: RoundEvent | None = None,
-) -> dict:
-    from utils.el.el_syntax import gci_to_manchester
-
-    queries_record = {}
-    for line in queries:
-        if line.startswith("QUERIES "):
-            queries_record = json.loads(line[len("QUERIES "):])
-            break
-    repairs = getattr(oracle, "repair_log", None)
-    refuted_list = refuted_statements(oracle, repairs)
-    outcomes = getattr(oracle, "eq_outcomes", None)
-    proposals = getattr(oracle, "eq_proposals", None)
-    sorted_H = sorted(H, key=str)
+def _base_payload(status: str, project_root: str, run_meta: dict | None, **extra_head) -> dict:
     return {
         "schema_version": 1,
-        "status": "completed",
+        "status": status,
+        **extra_head,
         "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "git": git_provenance(project_root),
         "job_id": os.getenv("SLURM_JOB_ID"),
         "cluster": os.getenv("HPC") or os.getenv("CLUSTER"),
         **(run_meta or {}),
-        "elapsed_seconds": round(elapsed, 2),
-        "mq_calls": mq_calls,
-        "eq_calls": eq_calls,
-        "truncated": truncated,
-        **({"ended": ended_record(ended)} if ended is not None else {}),
+    }
+
+
+def build_result_payload(
+    outcome: RunOutcome,
+    *,
+    project_root: str,
+    run_meta: dict | None = None,
+) -> dict:
+    from utils.el.el_syntax import gci_to_manchester
+
+    oracle = outcome.oracle
+    repairs = getattr(oracle, "repair_log", None)
+    refuted_list = refuted_statements(oracle, repairs)
+    outcomes = getattr(oracle, "eq_outcomes", None)
+    proposals = getattr(oracle, "eq_proposals", None)
+    sorted_H = sorted(outcome.H, key=str)
+    return {
+        **_base_payload("completed", project_root, run_meta),
+        "elapsed_seconds": round(outcome.elapsed, 2),
+        "mq_calls": outcome.mq_calls,
+        "eq_calls": outcome.eq_calls,
+        "truncated": outcome.truncated,
+        **({"ended": ended_record(outcome.ended)} if outcome.ended is not None else {}),
         "learned_H": {
             "size": len(sorted_H),
-            "target_size": len(target_O),
+            "target_size": len(outcome.target_O),
             "dl": [str(g) for g in sorted_H],
             "manchester": [gci_to_manchester(g) for g in sorted_H],
-            "missing": [str(g) for g in sorted(missing, key=str)],
-            "extra": [str(g) for g in sorted(extra, key=str)],
-            "redundant": [str(g) for g in sorted(redundant, key=str)],
+            "missing": [str(g) for g in sorted(outcome.missing, key=str)],
+            "extra": [str(g) for g in sorted(outcome.extra, key=str)],
+            "redundant": [str(g) for g in sorted(outcome.redundant, key=str)],
         },
-        "score_O": {
-            "total": score.total,
-            "entailed_by_O": score.tp + score.fn,
-            "tp": score.tp,
-            "fn": score.fn,
-            "fp": score.fp,
-            "tn": score.tn,
-            "accuracy": round(score.accuracy, 6),
-            "recall": round(score.recall, 6),
-            "precision": round(score.precision, 6),
-            "f1": round(score.f1, 6),
-        },
-        **({"score_reviewed": ref_score} if ref_score is not None else {}),
+        "score_O": outcome.score.to_dict(),
+        **({"score_reviewed": outcome.ref_score} if outcome.ref_score is not None else {}),
         "eq_outcomes": dict(outcomes) if outcomes else {},
         **({"eq_proposals": list(proposals)} if proposals is not None else {}),
         "repairs": {
@@ -366,18 +380,9 @@ def build_result_payload(
             "refuted": refuted_list,
             "events": list(repairs) if repairs else [],
         },
-        "queries": queries_record,
+        "queries": query_summary(oracle, outcome.elapsed),
     }
 
 
 def build_error_payload(exc: Exception, project_root: str, run_meta: dict | None = None) -> dict:
-    return {
-        "schema_version": 1,
-        "status": "error",
-        "error": str(exc),
-        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "git": git_provenance(project_root),
-        "job_id": os.getenv("SLURM_JOB_ID"),
-        "cluster": os.getenv("HPC") or os.getenv("CLUSTER"),
-        **(run_meta or {}),
-    }
+    return _base_payload("error", project_root, run_meta, error=str(exc))

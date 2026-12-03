@@ -4,7 +4,13 @@ import subprocess
 from py4j.java_gateway import JavaGateway, GatewayParameters
 
 from learner.el_types import GCI
-from utils.reasoning.java_utils import OntologyInfo, encode, find_java, load_ontology, start_gateway
+from utils.reasoning.java_utils import (
+    OntologyInfo,
+    encode,
+    find_java,
+    load_ontology as _load_ontology,
+    start_gateway,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +52,7 @@ class ELKReasoner:
     def load_ontology(self, path: str) -> OntologyInfo:
         """Reason over the ontology file at *path* (read by the OWL API) instead of H."""
         self._entailed_cache.clear()
-        return load_ontology(self._owl, path)
+        return _load_ontology(self._owl, path)
 
     def add(self, gci: GCI) -> None:
         self._owl.add_gci(encode(gci.lhs), encode(gci.rhs))

@@ -29,11 +29,12 @@ from dataclasses import dataclass
 import hashlib
 import json
 import os
+from pathlib import Path
 from typing import Callable, Iterable
 
 from learner.el_types import GCI, all_statements, rhs_conjuncts
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_PROJECT_ROOT = str(Path(__file__).resolve().parents[2])
 
 
 @dataclass
@@ -63,6 +64,21 @@ class OntologyScore:
     def f1(self) -> float:
         p, r = self.precision, self.recall
         return 2 * p * r / (p + r) if self.tp else 0.0
+
+    def to_dict(self, *, entailed_key: str = "entailed_by_O") -> dict:
+        """Serialize score metrics to a JSON-friendly dict."""
+        return {
+            "total": self.total,
+            entailed_key: self.tp + self.fn,
+            "tp": self.tp,
+            "fn": self.fn,
+            "fp": self.fp,
+            "tn": self.tn,
+            "accuracy": round(self.accuracy, 6),
+            "recall": round(self.recall, 6),
+            "precision": round(self.precision, 6),
+            "f1": round(self.f1, 6),
+        }
 
 
 def score_ontology(
@@ -163,23 +179,19 @@ def score_against_reference(
                 }
         score = score_ontology(R.entails, H_MQ, ref_info.classes, ref_info.roles, ref_info.top, exclude=excluded)
 
-    extra_conj = {GCI(g.lhs, c) for g in H for c in rhs_conjuncts(g.rhs) if not O_MQ(GCI(g.lhs, c))}
+    extra_conj = {
+        part
+        for g in H
+        for c in rhs_conjuncts(g.rhs)
+        if not O_MQ(part := GCI(g.lhs, c))
+    }
     unreviewed = sorted(str(g) for g in extra_conj if str(g) not in reviewed)
     ref_hash = reference_fingerprint(ref_abs, firm_abs, reviewed if reviewed_statements_path else None)
     return {
         "reference": reference_path,
         "firm": firm_path,
         "reference_hash": ref_hash,
-        "total": score.total,
         "excluded": len(excluded),
-        "entailed_by_ref": score.tp + score.fn,
-        "tp": score.tp,
-        "fn": score.fn,
-        "fp": score.fp,
-        "tn": score.tn,
-        "accuracy": round(score.accuracy, 6),
-        "recall": round(score.recall, 6),
-        "precision": round(score.precision, 6),
-        "f1": round(score.f1, 6),
+        **score.to_dict(entailed_key="entailed_by_ref"),
         "unreviewed": unreviewed,
     }

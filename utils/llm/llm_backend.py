@@ -10,13 +10,12 @@ ontology-querying logic.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import inspect
 import json
 import logging
 import os
 import random
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -24,9 +23,12 @@ logger = logging.getLogger(__name__)
 # "hf" (HuggingFace transformers.pipeline; works on CPU/MPS and matches pre-vLLM runs).
 BACKENDS = ("vllm", "hf")
 
+# Seed offset isolating fresh repair sampling streams from the main sampling stream.
+_REPAIR_SEED_OFFSET = 1_000_003
+
 # Ollama's sampling defaults, which upstream's requests (options: num_predict only)
 # ran under; the temperature is set per oracle.  Its repeat_last_n (64) window has
-# no transformers counterpart: the penalty here covers the whole prompt.
+# no vLLM/transformers counterpart: the penalty here covers the whole prompt.
 OLLAMA_SAMPLING = {"top_k": 40, "top_p": 0.9, "repetition_penalty": 1.1}
 
 
@@ -34,7 +36,7 @@ OLLAMA_SAMPLING = {"top_k": 40, "top_p": 0.9, "repetition_penalty": 1.1}
 # Standalone inference & template helpers
 # ---------------------------------------------------------------------------
 
-def _config_max_len(cfg: dict) -> Optional[int]:
+def _config_max_len(cfg: dict) -> int | None:
     """A model config's max context length (also under a multimodal ``text_config``)."""
     text_cfg = cfg.get("text_config")
     for container in (cfg, text_cfg if isinstance(text_cfg, dict) else {}):
@@ -45,7 +47,7 @@ def _config_max_len(cfg: dict) -> Optional[int]:
     return None
 
 
-def _model_native_max_len(model_name_or_path: str) -> Optional[int]:
+def _model_native_max_len(model_name_or_path: str) -> int | None:
     """A model's max context length: from ``config.json`` in a local model folder, else
     through ``transformers.AutoConfig`` (a hub id, read from the HF cache or the hub, as
     vLLM itself does); None if neither can read it."""
@@ -66,8 +68,8 @@ def _model_native_max_len(model_name_or_path: str) -> Optional[int]:
 def _vllm_max_model_len(
     model_name_or_path: str,
     max_new_tokens: int,
-    eq_max_new_tokens: Optional[int] = None,
-) -> Optional[int]:
+    eq_max_new_tokens: int | None = None,
+) -> int | None:
     """Compute a safe ``max_model_len`` cap for vLLM so 64k-128k models do not OOM
     pre-allocating KV cache on a single GPU, while never exceeding a smaller model's
     native context length (e.g. 4k/8k).  When the native length cannot be read, the
@@ -86,9 +88,9 @@ def _vllm_max_model_len(
 
 
 def after_think(text: str) -> str:
-    """The text after the last </think> (all of *text* without one): the answer of a
-    model that reasons first, whether its chat template opens <think> (``thinks``) or
-    it writes <think>…</think> itself.  The one place this cut is made."""
+    """The text after the last ``</think>`` (all of *text* without one): the answer of a
+    model that reasons first, whether its chat template opens ``<think>`` (``thinks``) or
+    it writes ``<think>…</think>`` itself."""
     return text.rsplit("</think>", 1)[-1]
 
 
@@ -182,6 +184,7 @@ class LLMBackend(ABC):
             **(sampling or {"do_sample": False}),
             **self.template_kwargs,
         }
+        # Omit "backend" for "hf" to preserve cache-key compatibility with pre-vLLM caches.
         if self.name != "hf":
             params["backend"] = self.name
         return params
@@ -246,7 +249,7 @@ class VLLMBackend(LLMBackend):
         model_name_or_path: str,
         *,
         max_new_tokens: int,
-        eq_max_new_tokens: Optional[int] = None,
+        eq_max_new_tokens: int | None = None,
         seed: int = 0,
         template_kwargs: dict | None = None,
     ):
@@ -272,14 +275,9 @@ class VLLMBackend(LLMBackend):
 
         self.llm = LLM(**vllm_kwargs)
         self.tokenizer = self.llm.get_tokenizer()
-        self.pad_token_id = (
-            self.tokenizer.pad_token_id
-            if self.tokenizer.pad_token_id is not None
-            else self.tokenizer.eos_token_id
-        )
         self._seed = seed
-        self._main_rng: random.Random | None = random.Random(seed)
-        self._repair_rng: random.Random | None = random.Random(seed + 1_000_003)
+        self._main_rng = random.Random(seed)
+        self._repair_rng = random.Random(seed + _REPAIR_SEED_OFFSET)
         self._probe_template(self.tokenizer, self.template_kwargs, model_name_or_path)
 
     def generate(self, messages: list[dict], config: dict, *, fresh: bool = False) -> str:
@@ -291,12 +289,6 @@ class VLLMBackend(LLMBackend):
         max_tokens = config["max_new_tokens"]
         if config.get("do_sample"):
             rng = self._repair_rng if fresh else self._main_rng
-            if rng is None:
-                rng = random.Random(self._seed + (1_000_003 if fresh else 0))
-                if fresh:
-                    self._repair_rng = rng
-                else:
-                    self._main_rng = rng
             call_seed = rng.randrange(0, 2**31 - 1)
             sp = SamplingParams(
                 temperature=config["temperature"],
@@ -387,7 +379,7 @@ class HFBackend(LLMBackend):
         cuda = torch.cuda.is_available()
         saved = (torch.get_rng_state(), torch.cuda.get_rng_state_all() if cuda else None)
         if self._repair_rng is None:
-            torch.manual_seed(self._seed + 1_000_003)   # also seeds every CUDA device
+            torch.manual_seed(self._seed + _REPAIR_SEED_OFFSET)   # also seeds every CUDA device
         else:
             torch.set_rng_state(self._repair_rng[0])
             if cuda and self._repair_rng[1] is not None:
@@ -405,12 +397,8 @@ class HFBackend(LLMBackend):
 
         generation_config = GenerationConfig(**config, pad_token_id=self.pad_token_id)
         template = {"tokenizer_encode_kwargs": self.template_kwargs} if self.template_kwargs else {}
-        if fresh and config.get("do_sample"):
-            with self._repair_stream():
-                outputs = self.pipe(
-                    messages, generation_config=generation_config, **self.generate_kwargs, **template,
-                )
-        else:
+        rng_ctx = self._repair_stream() if (fresh and config.get("do_sample")) else nullcontext()
+        with rng_ctx:
             outputs = self.pipe(
                 messages, generation_config=generation_config, **self.generate_kwargs, **template,
             )
@@ -427,7 +415,7 @@ def create_backend(
     model_name_or_path: str,
     *,
     max_new_tokens: int,
-    eq_max_new_tokens: Optional[int] = None,
+    eq_max_new_tokens: int | None = None,
     device: str | int = "cpu",
     seed: int = 0,
     thinking: bool = True,

@@ -36,6 +36,7 @@ from learner.el_types import GCI, role_names
 from learner.oracles.base import Oracle
 from learner.repair import RepairSpec
 from utils.experiment.reporting import (
+    RunOutcome,
     build_error_payload,
     build_result_payload,
     make_events_writer,
@@ -68,6 +69,75 @@ def _resolve_path(path: str) -> str:
 # ---------------------------------------------------------------------------
 # Session execution & oracle wiring
 # ---------------------------------------------------------------------------
+
+def _score_run(
+    oracle: Oracle,
+    H: set[GCI],
+    *,
+    elapsed: float,
+    ended,
+    judge: Callable[[GCI], bool] | None,
+    info: OntologyInfo | None,
+    target_axioms: set[GCI] | None,
+    score_reference: str | None,
+    score_firm: str | None,
+    reviewed_statements_path: str | None,
+) -> RunOutcome:
+    """Evaluate learned *H* against target *O* (and an optional reviewed reference)."""
+    from utils.experiment.evaluation import score_against_reference, score_ontology
+
+    mq_calls = oracle.mq_count
+    eq_calls = oracle.eq_count
+    # A reasoning model cut off before </think> (LLMOracle.truncated): read as no answer.
+    truncated = getattr(oracle, "truncated", 0)
+
+    target_O = target_axioms if target_axioms is not None else oracle.axioms
+    H_MQ = oracle.h_reasoner                         # holds the learned H
+    O_MQ = judge or oracle.MQ
+    extra = [g for g in H if not O_MQ(g)]            # soundness:    O ⊨ H
+    missing = [g for g in target_O if not H_MQ(g)]   # completeness: H ⊨ O
+    # Not an axiom of O, but O entails it.  Only these are derivable: an LLM oracle
+    # can also put GCIs in H that O does not entail (the extra ones).
+    redundant = [g for g in H if g not in target_O and g not in extra]
+
+    # The original ExactLearner-LLM's score: H vs O on every statement of four shapes.
+    if info is not None:
+        score = score_ontology(O_MQ, H_MQ, info.classes, info.roles, info.top)
+    else:
+        score = score_ontology(O_MQ, H_MQ, oracle.signature, role_names(target_O))
+
+    ref_score = None
+    if score_reference:
+        # A bad reference (missing file, malformed reviewed JSON, ELK error) must not turn a
+        # finished run into status "error" and lose H: record the error and carry on.
+        try:
+            ref_score = score_against_reference(
+                H, H_MQ, O_MQ, score_reference, score_firm, reviewed_statements_path,
+                project_root=PROJECT_ROOT,
+            )
+        except Exception as exc:
+            ref_score = {
+                "reference": score_reference,
+                "firm": score_firm,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+
+    return RunOutcome(
+        oracle=oracle,
+        H=H,
+        target_O=target_O,
+        missing=missing,
+        extra=extra,
+        redundant=redundant,
+        score=score,
+        elapsed=elapsed,
+        mq_calls=mq_calls,
+        eq_calls=eq_calls,
+        truncated=truncated,
+        ended=ended,
+        ref_score=ref_score,
+    )
+
 
 def run_and_report(
     oracle: Oracle,
@@ -104,63 +174,27 @@ def run_and_report(
     elapsed = time.perf_counter() - start
     queries = query_report(oracle, elapsed)
 
-    mq_calls = oracle.mq_count
-    eq_calls = oracle.eq_count
-    # A reasoning model cut off before </think> (LLMOracle.truncated): read as no answer.
-    truncated = getattr(oracle, "truncated", 0)
-
-    target_O = target_axioms if target_axioms is not None else oracle.axioms
-    H_MQ = oracle.h_reasoner                         # holds the learned H
-    O_MQ = judge or oracle.MQ
-    extra = [g for g in H if not O_MQ(g)]            # soundness:    O ⊨ H
-    missing = [g for g in target_O if not H_MQ(g)]   # completeness: H ⊨ O
-    # Not an axiom of O, but O entails it.  Only these are derivable: an LLM oracle
-    # can also put GCIs in H that O does not entail (the extra ones).
-    redundant = [g for g in H if g not in target_O and g not in extra]
-
     print_repairs(oracle)
 
-    # The original ExactLearner-LLM's score: H vs O on every statement of four shapes.
-    from utils.experiment.evaluation import score_against_reference, score_ontology
-
-    if info is not None:
-        score = score_ontology(O_MQ, H_MQ, info.classes, info.roles, info.top)
-    else:
-        score = score_ontology(O_MQ, H_MQ, oracle.signature, role_names(target_O))
-
-    ref_score = None
-    if score_reference:
-        # A bad reference (missing file, malformed reviewed JSON, ELK error) must not turn a
-        # finished run into status "error" and lose H: record the error and carry on.
-        try:
-            ref_score = score_against_reference(
-                H, H_MQ, O_MQ, score_reference, score_firm, reviewed_statements_path,
-                project_root=PROJECT_ROOT,
-            )
-        except Exception as exc:
-            ref_score = {
-                "reference": score_reference,
-                "firm": score_firm,
-                "error": f"{type(exc).__name__}: {exc}",
-            }
-
-    print_result_report(
+    outcome = _score_run(
         oracle,
         H,
-        target_O,
-        missing,
-        extra,
-        redundant,
-        score,
+        elapsed=elapsed,
+        ended=result.ended,
+        judge=judge,
+        info=info,
+        target_axioms=target_axioms,
+        score_reference=score_reference,
+        score_firm=score_firm,
+        reviewed_statements_path=reviewed_statements_path,
+    )
+
+    print_result_report(
+        outcome,
         queries,
-        mq_calls,
-        eq_calls,
-        truncated,
-        ref_score=ref_score,
         score_reference=score_reference,
         score_firm=score_firm,
         skipped_axioms=skipped_axioms,
-        ended=result.ended,
     )
 
     if output:
@@ -170,24 +204,7 @@ def run_and_report(
         print(f"\n  Saved learned ontology to: {output}")
 
     if result_json:
-        payload = build_result_payload(
-            oracle=oracle,
-            H=H,
-            target_O=target_O,
-            missing=missing,
-            extra=extra,
-            redundant=redundant,
-            score=score,
-            queries=queries,
-            elapsed=elapsed,
-            mq_calls=mq_calls,
-            eq_calls=eq_calls,
-            truncated=truncated,
-            project_root=PROJECT_ROOT,
-            run_meta=run_meta,
-            ref_score=ref_score,
-            ended=result.ended,
-        )
+        payload = build_result_payload(outcome, project_root=PROJECT_ROOT, run_meta=run_meta)
         write_json_atomic(result_json, payload)
 
     return H
@@ -204,7 +221,7 @@ def learner_settings(args: argparse.Namespace, *, repair: RepairSpec = False) ->
     """The learner's settings from the command line (``learner.*`` in a run configuration);
     without ``--max-eqs``, ``LearnerSettings``'s budget."""
     return LearnerSettings(
-        **({} if args.max_eqs is None else {"max_eqs": args.max_eqs}),
+        max_eqs=LearnerSettings.max_eqs if args.max_eqs is None else args.max_eqs,
         phase1=not args.no_phase1,
         max_failed_eqs=args.max_failed_eqs,
         reuse_counterexamples=args.reuse_counterexamples,
@@ -258,23 +275,13 @@ def run_reasoner(args: argparse.Namespace, output: str | None, run_meta: dict) -
     return True
 
 
-def run_llm(
+def _print_llm_header(
     args: argparse.Namespace,
     query_settings: QuerySettings,
-    output: str | None,
-    run_meta: dict,
-) -> bool:
-    """Run the EL learner backed by a local language model (``LLMOracle``) over an ontology
-    file's signature, scored against the file."""
-    from learner.oracles.llm_oracle import LLMOracle
-    from utils.reasoning.elk_reasoner import ELKReasoner
-    from utils.reasoning.java_utils import build_classpath
-    from utils.el.owl_parser import extract_ontology
-
-    ontology_path = _resolve_path(args.ontology)
-    java_dir = os.path.join(PROJECT_ROOT, "java")
-    thinking = not args.no_thinking
-
+    *,
+    thinking: bool,
+) -> None:
+    """Print the run configuration banner before starting an LLMOracle session."""
     section(f"EL Learner — LLMOracle (signature)  ({args.model})")
     print(f"\n  Ontology : {args.ontology}")
     print(f"  Device   : {args.device}")
@@ -303,6 +310,26 @@ def run_llm(
         print(f"  Repair   : {repair_line}")
     if not thinking:
         print("  Thinking : off (enable_thinking=False in the chat template)")
+
+
+def run_llm(
+    args: argparse.Namespace,
+    query_settings: QuerySettings,
+    output: str | None,
+    run_meta: dict,
+) -> bool:
+    """Run the EL learner backed by a local language model (``LLMOracle``) over an ontology
+    file's signature, scored against the file."""
+    from learner.oracles.llm_oracle import LLMOracle
+    from utils.reasoning.elk_reasoner import ELKReasoner
+    from utils.reasoning.java_utils import build_classpath
+    from utils.el.owl_parser import extract_ontology
+
+    ontology_path = _resolve_path(args.ontology)
+    java_dir = os.path.join(PROJECT_ROOT, "java")
+    thinking = not args.no_thinking
+
+    _print_llm_header(args, query_settings, thinking=thinking)
 
     classpath = build_classpath(java_dir)
     print("\n  Starting ELK H-reasoner …")
@@ -377,104 +404,63 @@ def build_parser() -> argparse.ArgumentParser:
         description="EL ontology learner.  Choose an oracle backend with --oracle.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
+
+    # --- General / Target ---
     parser.add_argument(
         "--oracle", type=_oracle_kind, choices=["reasoner", "signature"], default="reasoner",
         help="Oracle backend: 'reasoner' (Java/ELK) or 'signature' (LLM given only the ontology's "
              "concept and role names, scored against --ontology).  'parametric' is accepted as an alias.",
     )
     parser.add_argument(
-        "--eq-check-domain", choices=["off", "names"], default="off",
-        help="Optional domain-vocabulary note in the MQ system prompt ('off': none; "
-             "'names': list concept and role names in scope).",
+        "--ontology", default="ontologies/animals.owl",
+        help="Path to the target ontology file (.ttl Turtle or .owl RDF/XML).",
     )
     parser.add_argument(
-        "--eq-memory", action=argparse.BooleanOptionalAction, default=False,
-        help="List counterexamples rejected at earlier EQs in subsequent counterexample prompts.",
+        "--seed", type=int, default=0,
+        help="Random seed for sampling (--oracle signature) or oracle skills (--oracle reasoner).",
     )
+    parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument(
-        "--eq-explain", action=argparse.BooleanOptionalAction, default=False,
-        help="Add corrective guidance to retry lines explaining why earlier answers could not be used.",
+        "--config", default=None, metavar="FILE",
+        help="A run configuration (JSON, utils/experiment/config_schema.py): its settings become the "
+             "flags above, and flags given here override them.  With several ontologies or "
+             "seeds in the file, pick one with --ontology / --seed.",
     )
-    parser.add_argument(
-        "--eq-el-rules", action=argparse.BooleanOptionalAction, default=False,
-        help="State the EL grammar restrictions (SubClassOf, and, some only) upfront in the EQ prompt.",
-    )
-    parser.add_argument(
-        "--eq-mask", type=int, default=0, metavar="N",
-        help="After the first accepted counterexample, run a masked phase of N counterexamples "
-             "showing an empty H with H's concepts out of scope (default 0: off).",
-    )
-    parser.add_argument(
-        "--eq-none", action=argparse.BooleanOptionalAction, default=True,
-        help="Allow the one-word answer 'none' in the counterexample prompt to end learning (default: on).",
-    )
-    parser.add_argument(
-        "--eq-temperature", type=float, default=0.0, metavar="T",
-        help="Sample counterexample prompts at T (seeded by --seed); MQs keep --temperature.  0: inherit.",
-    )
-    parser.add_argument(
-        "--eq-max-new-tokens", type=_count, default=None, metavar="N",
-        help="Minimum generation budget for counterexample prompts (never below --max-new-tokens, at least 128).",
-    )
-    parser.add_argument(
+
+    # --- Learner options ---
+    learner_grp = parser.add_argument_group("Learner options")
+    learner_grp.add_argument(
         "--max-eqs", type=int, default=None, metavar="N",
         help="Stop after N equivalence queries (default: 50).",
     )
-    parser.add_argument(
-        "--eq-attempts", type=int, default=3, metavar="N",
-        help="Maximum counterexample attempts per EQ.",
-    )
-    parser.add_argument(
+    learner_grp.add_argument(
         "--max-failed-eqs", type=int, default=0, metavar="N",
         help="Tolerate N EQs in a row without a usable answer before learning stops (default 0: stop at the first); "
              "the next EQ asks again, with the earlier failures in its prompt.  Failed EQs count towards --max-eqs.",
     )
-    parser.add_argument(
-        "--repair", action=argparse.BooleanOptionalAction, default=False,
-        help="When a counterexample proposal already follows from H, ask about the parts of the H axioms "
-             "it follows from, refute denied parts, and weaken H (--oracle signature only).",
+    learner_grp.add_argument(
+        "--no-phase1", "--no-precompute", dest="no_phase1", action="store_true",
+        help="Skip Phase 1 (the MQ for every ordered pair of concept names) so H starts empty.",
     )
-    parser.add_argument(
+    learner_grp.add_argument(
+        "--phase1", "--precompute", dest="no_phase1", action="store_false",
+        help="Run Phase 1 after all, when a config (or an earlier flag) skips it.",
+    )
+    learner_grp.add_argument(
         "--saturation", choices=["paper", "hierarchy"], default="paper",
         help="How the learner saturates a right side.  'paper': every name at every node, in "
              "alphabetical order.  'hierarchy': names general first by H's subclass hierarchy, "
              "skipping candidates ruled out by H.",
     )
-    parser.add_argument(
+    learner_grp.add_argument(
         "--reuse-counterexamples", action=argparse.BooleanOptionalAction, default=False,
         help="After a round that extended H, reprocess the same counterexample without an EQ as long as "
              "H does not entail it.  Reused rounds do not count towards --max-eqs.",
     )
-    parser.add_argument(
-        "--repair-temperature", type=float, default=0.0,
-        help="With --repair: 0 (default) replays cached MQs; above 0 samples repair MQs afresh at this temperature.",
-    )
-    parser.add_argument(
-        "--no-thinking", action="store_true",
-        help="Pass enable_thinking=False to the chat template to switch hybrid reasoning off.",
-    )
-    parser.add_argument(
-        "--thinking", dest="no_thinking", action="store_false",
-        help="Thinking on after all, when a config (or an earlier flag) turns it off.",
-    )
-    parser.add_argument(
-        "--no-phase1", "--no-precompute", dest="no_phase1", action="store_true",
-        help="Skip Phase 1 (the MQ for every ordered pair of concept names) so H starts empty.",
-    )
-    parser.add_argument(
-        "--phase1", "--precompute", dest="no_phase1", action="store_false",
-        help="Run Phase 1 after all, when a config (or an earlier flag) skips it.",
-    )
-
-    # --- ReasonerOracle options ---
-    reasoner_grp = parser.add_argument_group("ReasonerOracle options")
-    reasoner_grp.add_argument(
-        "--seed", type=int, default=0,
-        help="Random seed for sampling (--oracle signature) or oracle skills (--oracle reasoner).",
-    )
-    reasoner_grp.add_argument(
-        "--ontology", default="ontologies/animals.owl",
-        help="Path to the target ontology file (.ttl Turtle or .owl RDF/XML).",
+    learner_grp.add_argument(
+        "--repair", action=argparse.BooleanOptionalAction, default=False,
+        help="When a counterexample proposal already follows from H, ask about the parts of the H axioms "
+             "it follows from, refute denied parts, and weaken H (--oracle signature only).",
     )
 
     # --- LLMOracle options ---
@@ -500,37 +486,84 @@ def build_parser() -> argparse.ArgumentParser:
         "--temperature", type=float, default=0.0, metavar="T",
         help="0 (default): greedy decoding.  Above 0: sample at T with Ollama's defaults, seeded by --seed.",
     )
+    llm_grp.add_argument(
+        "--repair-temperature", type=float, default=0.0,
+        help="With --repair: 0 (default) replays cached MQs; above 0 samples repair MQs afresh at this temperature.",
+    )
+    llm_grp.add_argument(
+        "--no-thinking", action="store_true",
+        help="Pass enable_thinking=False to the chat template to switch hybrid reasoning off.",
+    )
+    llm_grp.add_argument(
+        "--thinking", dest="no_thinking", action="store_false",
+        help="Thinking on after all, when a config (or an earlier flag) turns it off.",
+    )
 
-    # --- Shared ---
-    parser.add_argument("-v", "--verbose", action="store_true")
-    parser.add_argument(
+    # --- Equivalence query options ---
+    eq_grp = parser.add_argument_group("Equivalence query options")
+    eq_grp.add_argument(
+        "--eq-check-domain", choices=["off", "names"], default="off",
+        help="Optional domain-vocabulary note in the MQ system prompt ('off': none; "
+             "'names': list concept and role names in scope).",
+    )
+    eq_grp.add_argument(
+        "--eq-memory", action=argparse.BooleanOptionalAction, default=False,
+        help="List counterexamples rejected at earlier EQs in subsequent counterexample prompts.",
+    )
+    eq_grp.add_argument(
+        "--eq-explain", action=argparse.BooleanOptionalAction, default=False,
+        help="Add corrective guidance to retry lines explaining why earlier answers could not be used.",
+    )
+    eq_grp.add_argument(
+        "--eq-el-rules", action=argparse.BooleanOptionalAction, default=False,
+        help="State the EL grammar restrictions (SubClassOf, and, some only) upfront in the EQ prompt.",
+    )
+    eq_grp.add_argument(
+        "--eq-mask", type=int, default=0, metavar="N",
+        help="After the first accepted counterexample, run a masked phase of N counterexamples "
+             "showing an empty H with H's concepts out of scope (default 0: off).",
+    )
+    eq_grp.add_argument(
+        "--eq-none", action=argparse.BooleanOptionalAction, default=True,
+        help="Allow the one-word answer 'none' in the counterexample prompt to end learning (default: on).",
+    )
+    eq_grp.add_argument(
+        "--eq-temperature", type=float, default=0.0, metavar="T",
+        help="Sample counterexample prompts at T (seeded by --seed); MQs keep --temperature.  0: inherit.",
+    )
+    eq_grp.add_argument(
+        "--eq-max-new-tokens", type=_count, default=None, metavar="N",
+        help="Minimum generation budget for counterexample prompts (never below --max-new-tokens, at least 128).",
+    )
+    eq_grp.add_argument(
+        "--eq-attempts", type=int, default=3, metavar="N",
+        help="Maximum counterexample attempts per EQ.",
+    )
+
+    # --- Output & scoring ---
+    out_grp = parser.add_argument_group("Output and scoring")
+    out_grp.add_argument(
         "--output", default=None, metavar="FILE",
         help="Save the learned ontology to FILE (.ttl for Turtle, .owl/.xml for RDF/XML).",
     )
-    parser.add_argument(
-        "--config", default=None, metavar="FILE",
-        help="A run configuration (JSON, utils/experiment/config_schema.py): its settings become the "
-             "flags above, and flags given here override them.  With several ontologies or "
-             "seeds in the file, pick one with --ontology / --seed.",
-    )
-    parser.add_argument(
+    out_grp.add_argument(
         "--result-json", default=None, metavar="FILE",
         help="Write a structured JSON summary of the completed (or failed) run to FILE.",
     )
-    parser.add_argument(
+    out_grp.add_argument(
         "--events-jsonl", default=None, metavar="FILE",
         help="Flush one structured JSON event line per EQ round (including minimised H) to FILE.",
     )
-    parser.add_argument(
+    out_grp.add_argument(
         "--score-reference", default=None, metavar="FILE",
         help="Optional secondary reference ontology (.owl/.ttl) to score learned H against in-run.",
     )
-    parser.add_argument(
+    out_grp.add_argument(
         "--score-firm", default=None, metavar="FILE",
         help="Optional firm subset of --score-reference; statements entailed by reference but not "
              "firm are excluded from the reference score as debatable.",
     )
-    parser.add_argument(
+    out_grp.add_argument(
         "--reviewed-statements", default=None, metavar="FILE",
         help="Optional JSON list of already-reviewed DL statements (used with --score-reference "
              "to report unreviewed extra statements).",
@@ -542,13 +575,21 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -
     """The command line, with --config's settings placed before the flags given."""
     argv = sys.argv[1:] if argv is None else list(argv)
     known, _ = parser.parse_known_args(argv)
-    args = parser.parse_args(argv) if not known.config else _parse_with_config(parser, known.config, argv)
+    if known.config:
+        args, config_resolved = _parse_with_config(parser, known.config, argv)
+    else:
+        args, config_resolved = parser.parse_args(argv), None
     if args.repair and args.oracle == "reasoner":
         parser.error("--repair needs --oracle signature (ELK never proposes a statement H already implies)")
+    args._config_resolved = config_resolved
     return args
 
 
-def _parse_with_config(parser: argparse.ArgumentParser, path: str, argv: list[str]) -> argparse.Namespace:
+def _parse_with_config(
+    parser: argparse.ArgumentParser,
+    path: str,
+    argv: list[str],
+) -> tuple[argparse.Namespace, dict]:
     """The command line after --config's settings (the flags given win)."""
     from utils.experiment import config_schema
 
@@ -558,7 +599,7 @@ def _parse_with_config(parser: argparse.ArgumentParser, path: str, argv: list[st
         config_schema.check_run(config, args.ontology, args.seed, argv)
     except config_schema.ConfigError as exc:
         parser.error(f"--config {path}: {exc}")
-    return args
+    return args, config
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -569,12 +610,6 @@ def main(argv: list[str] | None = None) -> int:
     if output and os.sep not in output and "/" not in output:
         output = os.path.join(PROJECT_ROOT, "ontologies", "learned", output)
 
-    config_resolved = None
-    if args.config:
-        from utils.experiment import config_schema
-
-        config_resolved = config_schema.load(args.config)
-
     run_meta = {
         "oracle": args.oracle,
         "backend": args.backend if args.oracle == "signature" else None,
@@ -582,7 +617,7 @@ def main(argv: list[str] | None = None) -> int:
         "seed": args.seed,
         "model": os.path.basename(args.model.rstrip("/")) if args.model else None,
         "config_path": args.config,
-        "config_resolved": config_resolved,
+        "config_resolved": getattr(args, "_config_resolved", None),
     }
 
     ok = True

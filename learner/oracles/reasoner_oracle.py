@@ -1,14 +1,15 @@
+from __future__ import annotations
+
 import logging
-import random
 import os
+import random
+from typing import Optional
 
 from learner.el_types import ELConcept, GCI, all_statements
 from learner.oracles.base import Oracle
-from typing import Optional
-
-from utils.reasoning.java_utils import OntologyInfo, build_classpath
-from utils.reasoning.elk_reasoner import ELKReasoner
 from utils.el.owl_parser import extract_ontology
+from utils.reasoning.elk_reasoner import ELKReasoner
+from utils.reasoning.java_utils import OntologyInfo, build_classpath
 
 logger = logging.getLogger(__name__)
 
@@ -60,8 +61,8 @@ class ReasonerOracle(Oracle):
         self._O_sorted: list[GCI] = sorted(self._O, key=str)
         self._rng = random.Random(seed)
 
-        # Default gateway_jar_dir: same directory as this source file,
-        # which is where OWLGateway.class should be compiled.
+        # Default gateway_jar_dir: the project's java/ directory,
+        # where OWLGateway.class and the ELK jar live.
         if gateway_jar_dir is None:
             gateway_jar_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../java")
         logger.info("Using gateway_jar_dir: %s", gateway_jar_dir)
@@ -174,57 +175,52 @@ class ReasonerOracle(Oracle):
                 current = candidate
         return current
 
+    def _atomic_axioms(self) -> list[tuple[str, str]]:
+        """All single-name axioms ``(sub, sup)`` (``sub ⊑ sup``) in ``self._O_sorted``."""
+        pairs: list[tuple[str, str]] = []
+        for o_ax in self._O_sorted:
+            if (
+                len(o_ax.lhs.atoms) == 1
+                and not o_ax.lhs.existentials
+                and len(o_ax.rhs.atoms) == 1
+                and not o_ax.rhs.existentials
+            ):
+                pairs.append((next(iter(o_ax.lhs.atoms)), next(iter(o_ax.rhs.atoms))))
+        return pairs
+
+    @staticmethod
+    def _swap_atom(concept: ELConcept, old: str, new: str) -> ELConcept:
+        return ELConcept(
+            atoms=(concept.atoms - {old}) | {new},
+            existentials=concept.existentials,
+        )
+
     def _compose_left(self, gci: GCI) -> GCI:
         """
-        Replace an LHS atom A with a subclass B using a T-axiom B ⊑ A.
+        Replace an LHS atom A with a subclass B using an O-axiom B ⊑ A.
 
-        If T |= B ⊑ A and the current LHS contains A, swapping A → B gives a
+        If O |= B ⊑ A and the current LHS contains A, swapping A → B gives a
         more specific LHS that is still O-entailed (by transitivity).
         """
-        current = gci
-        for o_ax in self._O_sorted:
-            # Pattern: single named class  B ⊑ A
-            if (len(o_ax.lhs.atoms) == 1 and not o_ax.lhs.existentials
-                    and len(o_ax.rhs.atoms) == 1 and not o_ax.rhs.existentials):
-                a = next(iter(o_ax.rhs.atoms))
-                b = next(iter(o_ax.lhs.atoms))
-                if a in current.lhs.atoms and b not in current.lhs.atoms:
-                    candidate = GCI(
-                        lhs=ELConcept(
-                            atoms=(current.lhs.atoms - frozenset({a})) | frozenset({b}),
-                            existentials=current.lhs.existentials,
-                        ),
-                        rhs=current.rhs,
-                    )
-                    if self._is_counterexample(candidate):
-                        current = candidate
-                        break
-        return current
+        for sub, sup in self._atomic_axioms():
+            if sup in gci.lhs.atoms and sub not in gci.lhs.atoms:
+                candidate = GCI(lhs=self._swap_atom(gci.lhs, sup, sub), rhs=gci.rhs)
+                if self._is_counterexample(candidate):
+                    return candidate
+        return gci
 
     def _compose_right(self, gci: GCI) -> GCI:
         """
-        Replace an RHS atom B with a superclass D using a T-axiom B ⊑ D.
+        Replace an RHS atom B with a superclass D using an O-axiom B ⊑ D.
 
         Produces a weaker consequent that is still O-entailed by transitivity.
         """
-        current = gci
-        for o_ax in self._O_sorted:
-            if (len(o_ax.lhs.atoms) == 1 and not o_ax.lhs.existentials
-                    and len(o_ax.rhs.atoms) == 1 and not o_ax.rhs.existentials):
-                b = next(iter(o_ax.lhs.atoms))
-                d = next(iter(o_ax.rhs.atoms))
-                if b in current.rhs.atoms and d not in current.rhs.atoms:
-                    candidate = GCI(
-                        lhs=current.lhs,
-                        rhs=ELConcept(
-                            atoms=(current.rhs.atoms - frozenset({b})) | frozenset({d}),
-                            existentials=current.rhs.existentials,
-                        ),
-                    )
-                    if self._is_counterexample(candidate):
-                        current = candidate
-                        break
-        return current
+        for sub, sup in self._atomic_axioms():
+            if sub in gci.rhs.atoms and sup not in gci.rhs.atoms:
+                candidate = GCI(lhs=gci.lhs, rhs=self._swap_atom(gci.rhs, sub, sup))
+                if self._is_counterexample(candidate):
+                    return candidate
+        return gci
 
     def _EQ(self, hypothesis: set[GCI]) -> Optional[GCI]:
         """
