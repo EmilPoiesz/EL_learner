@@ -5,8 +5,10 @@ step with it.
 Every change to H during a run goes through ``Hypothesis``: the learning loop adds
 to it (Phase 1, decomposition links, each O-essential α) and the repair step
 replaces it (weakened or removed axioms).  Each change also updates the reasoner
-that answers "H ⊨ α?", so no other code has to keep the two in step.  The reasoner
-is the one the oracle was set up with (``Oracle.h_reasoner``).
+that answers "H ⊨ α?", so no other code has to keep the two in step, and counts in
+``Hypothesis.version``, so whoever needs to can tell whether H changed since it last
+looked (the learning loop's progress guard).  The reasoner is the one the oracle was
+set up with (``Oracle.h_reasoner``).
 """
 
 from __future__ import annotations
@@ -26,22 +28,25 @@ class HReasoner(Protocol):
 
 
 class Hypothesis:
-    """H: its axioms, and a reasoner kept in step with them.
+    """H: its axioms, a reasoner kept in step with them, and how often H changed.
 
     The axioms are the set the caller passed, changed in place, so the caller can
     read H afterwards (``learn_el_terminology`` after an ``OracleError``; tests).
-    The reasoner starts on them: a run starts from the H it is given.
+    The reasoner starts on them: a run starts from the H it is given.  *version*
+    counts the changes since (``add``, ``replace``).
     """
 
     def __init__(self, axioms: set[GCI], reasoner: HReasoner) -> None:
         self.axioms = axioms
         self._reasoner = reasoner
+        self.version = 0
         reasoner.reset(axioms)
 
     def add(self, gci: GCI) -> None:
         """Add *gci* to H."""
         self.axioms.add(gci)
         self._reasoner.add(gci)
+        self.version += 1
 
     def replace(self, axioms: Iterable[GCI]) -> None:
         """Make H exactly *axioms*: the repair step weakened or removed some of its axioms."""
@@ -49,6 +54,7 @@ class Hypothesis:
         self.axioms.clear()
         self.axioms.update(new)
         self._reasoner.reset(self.axioms)
+        self.version += 1
 
     def entails(self, gci: GCI) -> bool:
         """H ⊨ *gci*."""

@@ -261,7 +261,8 @@ class _LoopControl:
 
         self.iteration = 0                                     # EQs asked so far
         self.failed_eqs = 0                                    # EQs in a row without a usable answer
-        self.unproductive_counterexample: Optional[GCI] = None  # for the progress guards
+        self.unproductive: Optional[tuple[GCI, int]] = None    # progress guard: the last unproductive
+                                                               # counterexample, and H.version then
         self.stopped = False                                   # set when learning ends (_stop)
         self.ended: Optional[RoundEvent] = None                # the final event (_stop)
 
@@ -292,7 +293,6 @@ class _LoopControl:
                                "Stopping after %d iteration(s); H may not be equivalent to O.",
                                counterexample, self.iteration - 1)
                     return None
-                self.unproductive_counterexample = None
                 if result.confirmed is None:
                     self._emit(EventKind.REPAIRED)
                     continue
@@ -316,12 +316,8 @@ class _LoopControl:
     # --- The repair step's calls (learner.repair), each keeping its event --------------
 
     def _start_round(self) -> None:
-        """Before each round: the repair's check that H entails no refuted statement (a
-        change to H resets the progress guard)."""
-        event = self.repairer.check_refuted(self.H, self.oracle, self.iteration)
-        self._record(event)
-        if event is not None and event["weakened"]:          # H changed
-            self.unproductive_counterexample = None
+        """Before each round: the repair's check that H entails no refuted statement."""
+        self._record(self.repairer.check_refuted(self.H, self.oracle, self.iteration))
 
     def _filter_counterexample(self, counterexample: GCI) -> Optional[GCI]:
         """*counterexample* without the right-hand conjuncts that imply a refuted statement
@@ -387,7 +383,6 @@ class _LoopControl:
         self.iteration += 1
         self.failed_eqs = 0
         if answer.kind is EQAnswerKind.REPAIRED:
-            self.unproductive_counterexample = None           # H changed
             if answer.counterexample is None:
                 self._emit(EventKind.REPAIRED)
                 return None
@@ -399,7 +394,8 @@ class _LoopControl:
         return answer.counterexample
 
     def record_unnormalisable(self, counterexample: GCI) -> None:
-        """Skip a counterexample whose oracle answers contradicted Lemma 4; stop on repeat."""
+        """Skip a counterexample whose oracle answers contradicted Lemma 4; stop when it comes
+        again with H unchanged (the progress guard)."""
         self._handle_unproductive(
             counterexample,
             stop_reason="counterexample again cannot be normalised (inconsistent answers)",
@@ -444,7 +440,6 @@ class _LoopControl:
                 ),
             )
             return False
-        self.unproductive_counterexample = None
 
         alpha_added = not self.H.entails(alpha)
         if alpha_added:
@@ -462,11 +457,15 @@ class _LoopControl:
         stop_msg: tuple,
         skip_msg: tuple,
     ) -> None:
-        if counterexample == self.unproductive_counterexample:
+        """The progress guard, for a round that taught nothing: stop when the same
+        counterexample already did so with H as it is now (H.version), as nothing can
+        change; else skip it."""
+        seen = (counterexample, self.H.version)
+        if seen == self.unproductive:
             self._stop(EventKind.STOPPED, stop_reason, logging.WARNING, *stop_msg)
             return
         logger.warning(*skip_msg)
-        self.unproductive_counterexample = counterexample
+        self.unproductive = seen
 
     def _stop(self, event: EventKind, reason: Optional[str], level: int, msg: str, *args) -> None:
         logger.log(level, msg, *args, stacklevel=2)

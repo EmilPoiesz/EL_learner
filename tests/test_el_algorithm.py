@@ -30,6 +30,8 @@ Test catalogue
 52  learn_el_terminology    — reuse: a reused round that adds nothing ends the reuse; the next round asks an EQ
 54  learn_el_terminology    — reuse: the link is added with α, so H covers the counterexample after one round
 74  learn_el_terminology    — events: a round that adds only a decomposition link reports the link, not α as added
+87  learn_el_terminology    — progress guard: after a round that changed H, a repeated unproductive counterexample is skipped again
+88  Hypothesis              — version counts each change to H (add, replace), not a look at part of it (entails_with)
 """
 
 from __future__ import annotations
@@ -438,3 +440,45 @@ def test_75_learner_settings_validation():
     with pytest.raises(ValueError, match="saturation"):
         LearnerSettings(saturation="invalid")
     assert LearnerSettings(max_eqs=0, max_failed_eqs=0, saturation="hierarchy").saturation == "hierarchy"
+
+
+def test_87_progress_guard_forgets_after_h_changed(monkeypatch):
+    # The guard stops on a counterexample that is unproductive again with H unchanged.
+    # EQs 1, 3 and 4 give A ⊑ C, whose essential A ⊑ B is in H already; EQ 2 gives B ⊑ C,
+    # which is learned.  H changed after EQ 1, so EQ 3 is skipped once more; EQ 4 stops.
+    import learner.el_algorithm as el
+
+    C = ELConcept(frozenset({"C"}))
+
+    class MockOracle(FakeOracle):
+        signature = {"A", "B", "C"}
+
+        def MQ(self, gci):
+            self.mq_count += 1
+            return gci == GCI(A, B)                     # Phase 1 adds A ⊑ B
+
+        def _EQ(self, H):
+            return GCI(B, C) if self.eq_count == 2 else GCI(A, C)
+
+        h_reasoner = MembershipReasoner()
+
+    monkeypatch.setattr(el, "compute_right_essential",
+                        lambda **kw: GCI(A, B) if kw["lhs"] == A else GCI(B, C))
+    oracle = MockOracle()
+    events = []
+    result = el.learn_el_terminology(oracle, LearnerSettings(max_eqs=1000), on_round=events.append)
+    assert oracle.eq_count == 4
+    assert [e.event for e in events] == ["learned", "stopped"]
+    assert result.H == {GCI(A, B), GCI(B, C)}
+
+
+def test_88_hypothesis_version_counts_changes():
+    from learner.hypothesis import Hypothesis
+
+    H = Hypothesis(set(), MembershipReasoner())
+    assert H.version == 0
+    H.add(GCI(A, B))
+    H.replace({GCI(B, A)})
+    assert H.version == 2
+    assert not H.entails_with(set(), GCI(B, A)) and H.entails(GCI(B, A))
+    assert H.version == 2                               # a look at part of H changes nothing
