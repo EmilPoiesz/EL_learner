@@ -127,7 +127,7 @@ class HypothesisRepairer:
         self._last_exit: Optional[str] = None
 
     # ------------------------------------------------------------------
-    # Lifecycle hooks called by el_algorithm._LearningRun
+    # Lifecycle hooks called by el_algorithm._LearningSession
     # ------------------------------------------------------------------
 
     def attach(self, oracle: Oracle, H: Hypothesis) -> None:
@@ -402,7 +402,7 @@ class HypothesisRepairer:
 
 
 class Repairer(Protocol):
-    """Interface consumed by ``el_algorithm._LearningRun`` (implemented by
+    """Interface consumed by ``el_algorithm._LearningSession`` (implemented by
     ``HypothesisRepairer`` and ``NoOpRepairer``)."""
 
     @contextmanager
