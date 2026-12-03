@@ -55,7 +55,8 @@ from utils.llm.cache.cache import LLMCache
 from utils.llm.llm_backend import (
     HFBackend, OLLAMA_SAMPLING, model_defaults_off, sampling_params, template_keeps_system,
 )
-from learner.el_types import ELConcept, GCI, desaturate
+from learner.el_types import ELConcept, GCI
+from learner.essentials import desaturate
 from learner.oracles.base import OracleError, Step, step
 from learner.repair import RepairResult
 from learner.prompts import llm_prompts as prompts

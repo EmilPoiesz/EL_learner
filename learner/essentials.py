@@ -18,23 +18,85 @@ through the ``MQ`` callable they are given, and ask about H only through ``H_MQ`
 from __future__ import annotations
 
 import logging
-from typing import Callable, Optional
+from typing import Callable, Optional, Tuple
 
 from learner.el_types import (
     ELConcept,
     GCI,
-    InTree,
-    TreePath,
     conjoin,
-    desaturate,
     existential_key,
-    in_tree_below,
-    remove_subtree,
     subsumed_without_axioms,
 )
 from learner.oracles.base import Step, in_step
 
 logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Concept-tree rewriting helpers (used by saturation, merge, decomposition, desaturation)
+# ---------------------------------------------------------------------------
+
+# A position in a concept tree: the (role, filler) steps from the root to a node,
+# () for the root.  Within a node the existentials are a set, so each step is
+# unique and a path names exactly one position, however the tree shares objects.
+TreePath = Tuple[Tuple[str, ELConcept], ...]
+
+# The rules change one node d of a concept's tree and ask the MQ about the whole concept
+# C′ that results.  Our concepts are immutable, so a walk down the tree carries a function
+# ``in_tree``: ``in_tree(d′)`` is C′, the whole concept with the current node replaced
+# by d′ (its nodes up to the root built anew).  At the root it is the identity.
+InTree = Callable[[ELConcept], ELConcept]
+
+
+def remove_subtree(root: ELConcept, path: TreePath, role: str, sub_to_remove: ELConcept) -> ELConcept:
+    """
+    *root* without the conjunct ∃role.sub_to_remove of the node at *path*.  Only
+    that position changes, also when an equal subtree occurs elsewhere in *root*.
+    """
+    if not path:
+        return ELConcept(root.atoms, root.existentials - {(role, sub_to_remove)})
+    head, rest = path[0], path[1:]
+    r, child = head
+    return ELConcept(
+        root.atoms,
+        (root.existentials - {head}) | {(r, remove_subtree(child, rest, role, sub_to_remove))},
+    )
+
+
+def replace_successor(d: ELConcept, role: str, old: ELConcept, new: ELConcept) -> ELConcept:
+    """Node *d* with the subtree of its *role*-successor changed from *old* to *new*: the
+    conjunct ∃role.old of *d* becomes ∃role.new (one conjunct, if *d* already has ∃role.new)."""
+    return ELConcept(d.atoms, (d.existentials - {(role, old)}) | {(role, new)})
+
+
+def in_tree_below(in_tree: InTree, d: ELConcept, role: str, successor: ELConcept) -> InTree:
+    """``in_tree`` for the *role*-successor of node *d* whose subtree is *successor*, from
+    ``in_tree`` for *d*: a new subtree there gives the whole concept."""
+    return lambda new: in_tree(replace_successor(d, role, successor, new))
+
+
+def desaturate(concept: ELConcept, holds: Callable[[ELConcept], bool]) -> ELConcept:
+    """
+    Concept desaturation: try dropping each concept name from each node of *concept*'s
+    tree, root first (names and r-successors in sorted order), and keep it dropped when
+    ``holds`` still accepts the whole concept without it.  Later checks see the earlier
+    drops, and the result is the concept the last accepted check was about.
+
+    Left desaturation (Lemma 6) asks O, ``holds(C) = MQ(C ⊑ rhs)`` (``desaturate_left``);
+    the LLM oracle asks H, to simplify a proposal to an equivalent one.
+    """
+    def _walk(node: ELConcept, in_tree: InTree) -> ELConcept:
+        current = node
+        for name in sorted(node.atoms):
+            candidate = ELConcept(current.atoms - {name}, current.existentials)
+            if holds(in_tree(candidate)):
+                current = candidate
+        for role, successor in sorted(node.existentials, key=existential_key):
+            simplified = _walk(successor, in_tree_below(in_tree, current, role, successor))
+            current = replace_successor(current, role, successor, simplified)
+        return current
+
+    return _walk(concept, lambda c: c)
 
 
 # ---------------------------------------------------------------------------
@@ -363,7 +425,7 @@ def _try_merge_in_concept(
     Attempt ONE valid sibling merge anywhere in the `node` subtree.
 
     ``in_tree`` gives the whole RHS for a replacement of ``node``
-    (``learner.el_types.in_tree_below``), so the O-entailment check is always
+    (``in_tree_below``), so the O-entailment check is always
     performed against  lhs ⊑ the whole RHS,  mirroring the original ExactLearner's
     ``merging()`` which validates every candidate with
     ``myEngineForT.entailed(cl ⊑ tmp.transformToClassExpression())``.
@@ -584,7 +646,7 @@ def desaturate_left(lhs: ELConcept, rhs: ELConcept, MQ: Callable[[GCI], bool]) -
     Mirrors Java ExactLearner.unsaturateLeft(): iterates over every node in the
     LHS concept tree and, for each atomic concept name in the node's label,
     attempts to remove it.  The removal is kept when O still entails the GCI
-    (checked via MQ); otherwise the atom is restored (``learner.el_types.desaturate``).
+    (checked via MQ); otherwise the atom is restored (``desaturate``).
 
     This is applied after decompose_left to minimise the left-hand side.
     """

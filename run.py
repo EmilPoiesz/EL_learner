@@ -32,9 +32,10 @@ import time
 from typing import TYPE_CHECKING, Callable
 
 from learner.el_algorithm import LearnerSettings, learn_el_terminology
-from learner.el_types import GCI, role_names
+from learner.el_types import GCI
 from learner.oracles.base import Oracle
 from learner.repair import RepairSpec
+from utils.el.el_syntax import gci_names
 from utils.experiment.reporting import (
     RunOutcome,
     build_error_payload,
@@ -105,7 +106,8 @@ def _score_run(
     if info is not None:
         score = score_ontology(O_MQ, H_MQ, info.classes, info.roles, info.top)
     else:
-        score = score_ontology(O_MQ, H_MQ, oracle.signature, role_names(target_O))
+        roles = {r for g in target_O for r in gci_names(g)[1]}
+        score = score_ontology(O_MQ, H_MQ, oracle.signature, roles)
 
     ref_score = None
     if score_reference:

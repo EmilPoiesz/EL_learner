@@ -67,13 +67,14 @@ from __future__ import annotations
 
 import pytest
 
-from learner.el_types import ELConcept, GCI, remove_subtree, subsumed_without_axioms
+from learner.el_types import ELConcept, GCI, subsumed_without_axioms
 from learner.essentials import (
     compute_left_essential,
     compute_right_essential,
     decompose_left,
     decompose_rhs,
     normalise_counterexample,
+    remove_subtree,
     saturate_concept_rhs,
     saturate_left,
     sibling_merge,

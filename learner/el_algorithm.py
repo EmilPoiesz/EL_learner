@@ -23,9 +23,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Callable, Optional, Sequence, Tuple
 
-from learner.el_types import ELConcept, GCI, minimise_hypothesis as _minimise
+from learner.el_types import ELConcept, GCI
 from learner.essentials import compute_left_essential, compute_right_essential, normalise_counterexample
-from learner.hypothesis import Hypothesis
+from learner.hypothesis import Hypothesis, minimise_hypothesis as _minimise
 from learner.oracles.base import Oracle, OracleError, Step, in_step, step
 from learner.repair import EQStatus, RepairSpec, Repairer, build_repairer
 

@@ -4,16 +4,16 @@ learns an EL terminology from a teacher, here also from an unreliable one (an LL
 
 Reading order
 -------------
-1. ``el_types``          concepts and GCIs, and the tree vocabulary the rules use:
-                         node, r-successor, the whole concept C′ (``in_tree``),
-                         concept desaturation (``desaturate``)
+1. ``el_types``          core EL data structures (``ELConcept``, ``GCI``) and pure
+                         structural algebra (conjunction, structural subsumption)
 2. ``oracles/base``      the teacher's interface (``Oracle``: MQ, EQ, and what the
                          repair step uses)
 3. ``el_algorithm``      Algorithm 1: ``learn_el_terminology`` and ``_learn``
                          (Phase 1, then the main refinement loop), plus run settings
                          and loop control
-4. ``essentials``        Lines 4–9: normalisation, and the right and left O-essentials
-5. ``hypothesis``        H, and the reasoner kept in step with it
+4. ``essentials``        Lines 4–9: normalisation, right and left O-essentials, and
+                         concept-tree rewriting helpers (``desaturate``, ``in_tree_below``)
+5. ``hypothesis``        H, the reasoner kept in step with it, and ``minimise_hypothesis``
 6. ``repair``            hypothesis repair for unreliable teachers (not in the paper)
 7. ``oracles/reasoner_oracle``, ``oracles/llm_oracle``
                          the two teachers: ELK over O, and a local LLM

@@ -33,7 +33,8 @@ import os
 from pathlib import Path
 from typing import Callable, Iterable
 
-from learner.el_types import GCI, all_statements, rhs_conjuncts
+from learner.el_types import GCI, rhs_conjuncts
+from utils.el.el_syntax import all_statements
 
 logger = logging.getLogger(__name__)
 _PROJECT_ROOT = str(Path(__file__).resolve().parents[2])

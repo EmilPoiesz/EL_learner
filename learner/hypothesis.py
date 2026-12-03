@@ -72,3 +72,29 @@ class Hypothesis:
     def __contains__(self, gci: object) -> bool:
         return gci in self.axioms
 
+
+def minimise_hypothesis(H: Iterable[GCI]) -> set[GCI]:
+    """
+    Return *H* without its structurally redundant GCIs (Line 12 of Algorithm 1).
+
+    Remove any GCI whose RHS is structurally subsumed by another GCI in H
+    with the same LHS.  A GCI  A ⊑ B  is redundant when H also contains
+    A ⊑ B ⊓ C ⊓ ...  because the stronger GCI entails the weaker one by
+    conjunction elimination.  This prunes GCIs accumulated across iterations
+    (e.g. atomic subsumptions from phase 1 that become absorbed by richer
+    GCIs added during refinement).
+    """
+    H_set = set(H)
+
+    def _subsumed(g: GCI) -> bool:
+        for other in H_set:
+            if other == g:
+                continue
+            if (other.lhs == g.lhs
+                    and g.rhs.atoms <= other.rhs.atoms
+                    and g.rhs.existentials <= other.rhs.existentials):
+                return True
+        return False
+
+    return {g for g in H_set if not _subsumed(g)}
+

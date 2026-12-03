@@ -15,9 +15,10 @@ from dataclasses import dataclass
 from typing import Callable, Optional, TypeVar
 
 from learner.el_types import (
-    ELConcept, GCI, conjoin, desaturate, rhs_conjuncts,
+    ELConcept, GCI, conjoin, rhs_conjuncts,
     subsumed_without_axioms,
 )
+from learner.essentials import desaturate
 from learner.oracles.base import Oracle, OracleError, current_step
 from learner.prompts import llm_prompts as prompts
 from learner.prompts.llm_prompts import CHECK_DOMAINS, EQ_SYSTEM_PROMPT

@@ -13,7 +13,8 @@ import time
 from typing import TYPE_CHECKING, Callable
 
 from learner.el_algorithm import RoundEvent
-from learner.el_types import GCI, minimise_hypothesis
+from learner.el_types import GCI
+from learner.hypothesis import minimise_hypothesis
 from learner.oracles.base import STEPS, Oracle
 
 if TYPE_CHECKING:

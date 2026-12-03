@@ -5,8 +5,9 @@ import os
 import random
 from typing import Optional
 
-from learner.el_types import ELConcept, GCI, all_statements
+from learner.el_types import ELConcept, GCI
 from learner.oracles.base import Oracle
+from utils.el.el_syntax import all_statements
 from utils.el.owl_parser import extract_ontology
 from utils.reasoning.elk_reasoner import ELKReasoner
 from utils.reasoning.java_utils import OntologyInfo, build_classpath
@@ -231,7 +232,7 @@ class ReasonerOracle(Oracle):
         entailed by H.  When the file has axioms the parsed GCIs leave out
         (``skipped_axioms``, e.g. generations.owl's nominal definitions), O
         entails more than those GCIs, so once H entails all of them the scan
-        continues over the paper's statements (``learner.el_types.all_statements``)
+        continues over the paper's statements (``utils.el.el_syntax.all_statements``)
         for one that O entails and H does not.  Then each enabled oracle skill is
         applied with its configured probability, potentially producing a
         structurally different GCI that is still valid (O-entailed, H-not-entailed).
