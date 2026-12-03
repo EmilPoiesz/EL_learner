@@ -33,13 +33,18 @@ EQ        equivalence query: does H equal O?  If not, the teacher gives a
           answers an ``EQAnswer``; in a run with repair it can also answer that a
           repair during the EQ changed H)
 H_MQ      does H entail this GCI?  Asked of the reasoner over H, never of the teacher
+MQ_without_H
+          the teacher's answer to a GCI on its own, without what it knows about H: the
+          repair step's question (``Oracle.MQ_without_H``)
 α         the O-essential that a round adds to H (Lines 5–10)
 Phase 1   Line 1: an MQ for every ordered pair of concept names, whose yes answers go
           into H (``LearnerSettings.phase1``)
-proposal  what an LLM teacher names at an EQ, before its own check (an MQ) accepts it
-          as the counterexample
-refuted   a statement the repair step found the teacher denies when asked on its own;
-          later MQs answer no to every GCI that implies it
+proposal  π: what an LLM teacher names at an EQ, before its own check (an MQ) accepts
+          it as the counterexample.  A proposal that already follows from H goes to the
+          repair step (``learner/repair.py``)
+refuted   ρ: a statement the repair step found the teacher denies when asked on its own;
+          later MQs answer no to every GCI that implies one.  𝑅 is the list of them
+          (``Oracle.refuted``)
 o_reasoner  ELK over O (and over reviewed references), used only to score H after a
             run (``run.py``); never asked during learning
 """

@@ -277,8 +277,10 @@ class LLMOracle(Oracle):
         """Forget failed-EQ carry-over once an EQ makes progress or ends cleanly."""
         self._failed, self._failed_eqs = (), 0
 
-    def direct_MQ(self, gci: GCI) -> bool:
-        """Ask *gci* directly without H-entailment short-circuiting (used by repair)."""
+    def MQ_without_H(self, gci: GCI) -> bool:
+        """Ask *gci* on its own, without the H layer (no yes for what H entails, no
+        desaturation against H): the repair step's question, sampled afresh at the
+        repair temperature when one is set."""
         self.count_mq()
         if self.is_refuted(gci):
             return False

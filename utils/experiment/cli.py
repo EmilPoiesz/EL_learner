@@ -10,7 +10,6 @@ import sys
 from typing import TYPE_CHECKING
 
 from learner.el_algorithm import LearnerSettings
-from learner.repair import RepairSpec
 from utils.experiment.reporting import ReportSpec
 
 if TYPE_CHECKING:
@@ -245,15 +244,16 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -
 # Settings builders
 # ---------------------------------------------------------------------------
 
-def learner_settings(args: argparse.Namespace, *, repair: RepairSpec = False) -> LearnerSettings:
-    """Build ``LearnerSettings`` from parsed CLI arguments."""
+def learner_settings(args: argparse.Namespace) -> LearnerSettings:
+    """Build ``LearnerSettings`` from parsed CLI arguments (``parse_args`` already
+    refused ``--repair`` with the reasoner, whose answers H never contradicts)."""
     return LearnerSettings(
         max_eqs=LearnerSettings.max_eqs if args.max_eqs is None else args.max_eqs,
         phase1=not args.no_phase1,
         max_failed_eqs=args.max_failed_eqs,
         reuse_counterexamples=args.reuse_counterexamples,
         saturation=args.saturation,
-        repair=repair,
+        repair=args.repair,
     )
 
 

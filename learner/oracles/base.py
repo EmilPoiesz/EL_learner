@@ -120,8 +120,8 @@ class Oracle(ABC):
       _MQ(gci)             does O entail *gci*?  (behind ``MQ``)
       _EQ(H)               a GCI entailed by O but not by H, or None if H ≡ O or a
                            repair during it changed H (behind ``EQ``).
-      and may extend       ``start_run`` (more per-run state), ``direct_MQ`` (when its
-                           MQs consult H).
+      and may extend       ``start_run`` (more per-run state), ``MQ_without_H`` (when
+                           its MQs consult H).
 
     The learner (``learn_el_terminology``) calls
       start_run()          before learning: zero the counts, forget the previous run.
@@ -135,7 +135,7 @@ class Oracle(ABC):
                            counts the MQs by the step of the algorithm asking (``Step``).
 
     The repair step (``learner/repair.py``) uses
-      direct_MQ(gci)       the teacher's answer to *gci* on its own, without H.
+      MQ_without_H(gci)    the teacher's answer to *gci* on its own, without H.
       refuted              the statements it refuted; every later MQ answers no to a
                            GCI that implies one.
 
@@ -219,10 +219,12 @@ class Oracle(ABC):
 
     # --- For the repair step (learn_el_terminology(repair=True), not in the paper) ---
 
-    def direct_MQ(self, gci: GCI) -> bool:
+    def MQ_without_H(self, gci: GCI) -> bool:
         """The teacher's answer to *gci* asked on its own, without anything it knows
-        about H.  An oracle whose MQs consult H (the LLM oracle's H layer) overrides
-        this; for the others it is the MQ."""
+        about H (the counterpart of ``H_MQ``, which asks H alone).  The repair step asks
+        it: an MQ that consults H answers yes to whatever H entails, so a wrong axiom of
+        H could never be disputed through it.  An oracle whose MQs consult H (the LLM
+        oracle's H layer) overrides this; for the others it is the MQ."""
         return self.MQ(gci)
 
     @property

@@ -21,7 +21,7 @@ Test catalogue
 64  learn_el_terminology    — repair: a counterexample's part refuted in the same EQ never enters H
 66  learn_el_terminology    — repair: an EQ whose proposal repaired H ends immediately; learning goes on, H right
 68  learn_el_terminology    — repair: a proposal the repair confirms (H now misses it) is that EQ's counterexample, learned in the same round
-69  repair                  — each repair's exit is recorded: α confirmed, H changed (H still implies α / the model denies α), H unchanged
+69  repair                  — each repair's exit is recorded: π confirmed, H changed (H still implies π / the model denies π), H unchanged
 73  learn_el_terminology    — a second run on the same oracle goes as on a fresh one: no refutations, repair events or counts carried over
 75  learn_el_terminology    — the oracle records proposals that follow from H only in a run with repair
 76  learn_el_terminology    — a custom HypothesisRepairer subclass plugs into learning and reporting without touching the loop
@@ -54,7 +54,7 @@ from el_helpers import (
 
 class _BeliefOracle(Oracle):
     """A teacher with one wrong belief: its MQs answer as O ∪ {the wrong belief}; asked
-    on its own (direct_MQ) it answers from O; at an EQ it first proposes the correct core of a wrong H axiom (which follows
+    on its own (MQ_without_H) it answers from O; at an EQ it first proposes the correct core of a wrong H axiom (which follows
     from H, as Qwen3-14B did), else the first axiom of O that H misses."""
 
     def __init__(self, O, wrong, signature):
@@ -70,7 +70,7 @@ class _BeliefOracle(Oracle):
     def _MQ(self, gci):
         return entails(self.O | self.wrong, gci)           # it believes O ∪ {the wrong belief}
 
-    def direct_MQ(self, gci):
+    def MQ_without_H(self, gci):
         self.count_mq()
         return entails(self.O, gci)
 
@@ -79,10 +79,10 @@ class _BeliefOracle(Oracle):
             if entails(self.O, h):
                 continue
             core = [c for c in rhs_conjuncts(h.rhs) if entails(self.O, GCI(h.lhs, c))]
-            alpha = GCI(h.lhs, conjoin(core)) if core else None
-            if alpha is not None and (h, alpha) not in self.proposed:
-                self.proposed.add((h, alpha))
-                repair = self.repair_proposal(alpha)
+            proposal = GCI(h.lhs, conjoin(core)) if core else None
+            if proposal is not None and (h, proposal) not in self.proposed:
+                self.proposed.add((h, proposal))
+                repair = self.repair_proposal(proposal)
                 if repair is not None and repair.changed:
                     return None
         for gci in sorted(self.O, key=str):
@@ -98,10 +98,10 @@ class _BeliefOracle(Oracle):
 _BIRD, _ANIMAL, _BACKBONE, _EGG = (ELConcept(frozenset({n})) for n in ("Bird", "Animal", "Backbone", "Egg"))
 
 
-def _repair(oracle, H, alpha):
-    """Repair the axioms *H* (changed in place) from the proposal *alpha*, as a run with
+def _repair(oracle, H, proposal):
+    """Repair the axioms *H* (changed in place) from *proposal* π, as a run with
     repair does at EQ 1."""
-    return HypothesisRepairer().repair_from_proposal(Hypothesis(H, oracle.h_reasoner), alpha, oracle, 1)
+    return HypothesisRepairer().repair_from_proposal(Hypothesis(H, oracle.h_reasoner), proposal, oracle, 1)
 
 
 def _check_refuted(oracle, H, eq, enforce_rounds):
@@ -281,12 +281,12 @@ def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
     # round, not left for a later one.  EQ 2 then finds H complete.
     import logging
     from learner.el_algorithm import LearnerSettings, _learn
-    alpha = GCI(_BIRD, _lays("Egg"))
+    proposal = GCI(_BIRD, _lays("Egg"))
 
     class AtOnce(_BeliefOracle):
         def _EQ(self, H):
-            if entails(H, alpha) and not entails(self.O, next(iter(H))):
-                repair = self.repair_proposal(alpha)
+            if entails(H, proposal) and not entails(self.O, next(iter(H))):
+                repair = self.repair_proposal(proposal)
                 if repair is not None and repair.changed:
                     return None
             for gci in sorted(self.O, key=str):
@@ -294,12 +294,12 @@ def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
                     return gci
             return None
 
-    oracle = AtOnce({alpha}, set(), {"Animal", "Bird", "Egg"})
+    oracle = AtOnce({proposal}, set(), {"Animal", "Bird", "Egg"})
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
     repairs = []
     with caplog.at_level(logging.INFO, logger="learner.el_algorithm"):
         _learn(oracle, H, LearnerSettings(max_eqs=10, phase1=False, repair=True), repairs=repairs)
-    assert entails(H, alpha) and not entails(H, GCI(_BIRD, _lays("Animal")))
+    assert entails(H, proposal) and not entails(H, GCI(_BIRD, _lays("Animal")))
     assert oracle.eq_count == 2
     assert "(the proposal the repair confirmed)" in caplog.text
     assert "reused" not in caplog.text                                  # learned in its own EQ's round
@@ -312,21 +312,21 @@ def test_69_repair_exits():
     # refutes Bird ⊑ ∃lays.Animal and drops the filler, so H misses the proposal; asked once more,
     # the model denies it: "H changed", not learned.  A proposal whose parts the model all confirms
     # leaves H unchanged.
-    alpha = GCI(_BIRD, _lays("Egg"))
+    proposal = GCI(_BIRD, _lays("Egg"))
 
     class Denies(_BeliefOracle):
-        def direct_MQ(self, gci):
-            return False if gci == alpha else super().direct_MQ(gci)
+        def MQ_without_H(self, gci):
+            return False if gci == proposal else super().MQ_without_H(gci)
 
-    oracle = Denies({alpha}, set(), {"Animal", "Bird", "Egg"})
+    oracle = Denies({proposal}, set(), {"Animal", "Bird", "Egg"})
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
-    result = _repair(oracle, H, alpha)
+    result = _repair(oracle, H, proposal)
     assert result.changed and result.confirmed is None and result.exit == RepairExit.DENIED
     assert result.event["exit"] == RepairExit.DENIED
     # Every part confirmed: nothing refuted, H unchanged.
-    oracle = _BeliefOracle({alpha}, set(), {"Animal", "Bird", "Egg"})
-    H = {alpha}
-    result = _repair(oracle, H, alpha)
+    oracle = _BeliefOracle({proposal}, set(), {"Animal", "Bird", "Egg"})
+    H = {proposal}
+    result = _repair(oracle, H, proposal)
     assert not result.changed and result.exit == RepairExit.UNCHANGED
     assert result.event["exit"] == RepairExit.UNCHANGED
 
@@ -401,25 +401,25 @@ def test_76_custom_repairer_subclass_and_notes_reporting(capsys):
 def test_77_h_entailed_counterexample_returned_directly_triggers_repair():
     # An oracle that does not call repair_proposal mid-EQ and simply returns an H-entailed
     # proposal directly from EQ(H) still triggers hypothesis repair when repair=True
-    # (both when H remains entailing α and when α is confirmed and learned in-round).
-    alpha = GCI(_BIRD, _lays("Egg"))
+    # (both when H remains entailing π and when π is confirmed and learned in-round).
+    proposal = GCI(_BIRD, _lays("Egg"))
 
     class DirectReturnOracle(_BeliefOracle):
         def _EQ(self, H):
             if entails(H, GCI(_BIRD, _lays("Animal"))):
-                return alpha                      # already follows from H's wrong filler
+                return proposal                      # already follows from H's wrong filler
             for gci in sorted(self.O, key=str):
                 if not entails(H, gci):
                     return gci
             return None
 
-    oracle = DirectReturnOracle({alpha}, set(), {"Animal", "Bird", "Egg"})
+    oracle = DirectReturnOracle({proposal}, set(), {"Animal", "Bird", "Egg"})
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
     from learner.el_algorithm import LearnerSettings, _learn
     _learn(oracle, H, LearnerSettings(max_eqs=10, phase1=False, repair=True))
-    assert entails(H, alpha) and not entails(H, GCI(_BIRD, _lays("Animal")))
+    assert entails(H, proposal) and not entails(H, GCI(_BIRD, _lays("Animal")))
     assert GCI(_BIRD, _lays("Animal")) in oracle.refuted
-    assert oracle.eq_count == 2                   # EQ 1 repaired + learned α; EQ 2 complete
+    assert oracle.eq_count == 2                   # EQ 1 repaired + learned π; EQ 2 complete
 
 
 def test_78_repair_events_come_back_with_the_run():

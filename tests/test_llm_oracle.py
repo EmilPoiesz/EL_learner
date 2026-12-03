@@ -28,7 +28,7 @@ is replaced by a stub that returns scripted responses.
 53 EQ: mask: after the first accepted counterexample, N EQs show an empty H with H's left-side concepts out of scope, without the judge
 54 thinking off: enable_thinking=False reaches the chat template, and keys the cache apart from thinking on
 56 a sampled MQ asked again is replayed from the cache (one draw per question and seed), as a greedy one
-57 repair: direct_MQ asks the model even where H entails the GCI (an MQ is answered from H); a refuted GCI is no without asking
+57 repair: MQ_without_H asks the model even where H entails the GCI (an MQ is answered from H); a refuted GCI is no without asking
 58 repair_temperature: repair questions are sampled afresh (never from the cache) from their own random stream; 0 replays the cache
 59 EQ none: the prompt offers 'none', a 'none' ends learning, not offered in the masked phase or by default
 60 EQ: after a rejected proposal, later attempts are still counted as 'EQ (counterexample)'
@@ -795,14 +795,14 @@ def test_56_sampled_mq_replayed_from_cache(tmp_path):
     assert oracle._pipe.calls == 1
 
 
-def test_57_direct_mq_skips_the_h_layer(tmp_path):
+def test_57_mq_without_h_skips_the_h_layer(tmp_path):
     oracle = _oracle(tmp_path, ["no", "yes"], h_reasoner=lambda gci: True)
     assert oracle.MQ(_GCI) is True                    # answered from H: the model is not asked
     assert oracle._pipe.calls == 0
-    assert oracle.direct_MQ(_GCI) is False            # asked as it is: the model says no
+    assert oracle.MQ_without_H(_GCI) is False         # asked as it is: the model says no
     assert oracle._pipe.calls == 1
     oracle.refuted = [_GCI]
-    assert oracle.direct_MQ(_GCI) is False and oracle.MQ(_GCI) is False
+    assert oracle.MQ_without_H(_GCI) is False and oracle.MQ(_GCI) is False
     assert oracle._pipe.calls == 1                    # a refuted GCI is never asked
 
 
@@ -812,7 +812,7 @@ def test_58_repair_temperature_samples_repair_questions_afresh(tmp_path):
     (tmp_path / "off").mkdir()
     oracle = _oracle(tmp_path / "off", ["True", "False"])
     assert oracle.MQ(_GCI) is True
-    assert oracle.direct_MQ(_GCI) is True
+    assert oracle.MQ_without_H(_GCI) is True
     assert oracle._pipe.calls == 1
 
     # Above 0: generated afresh, sampled, and the global random stream is left as it was.
@@ -825,13 +825,13 @@ def test_58_repair_temperature_samples_repair_questions_afresh(tmp_path):
     assert oracle.MQ(_GCI) is True
     torch.manual_seed(123)
     before = torch.get_rng_state()
-    assert oracle.direct_MQ(_GCI) is False
+    assert oracle.MQ_without_H(_GCI) is False
     assert oracle._pipe.calls == 2
     assert torch.equal(torch.get_rng_state(), before)
     assert oracle._engine._repair_rng is not None
     assert oracle.MQ(_GCI) is True                    # the other MQs still use the cache
     assert oracle._pipe.calls == 2
-    assert oracle.direct_MQ(_GCI) is False            # asked again: a fresh sample again
+    assert oracle.MQ_without_H(_GCI) is False         # asked again: a fresh sample again
     assert oracle._pipe.calls == 3
 
 
@@ -1053,7 +1053,7 @@ def test_69_vllm_backend_and_cache_isolation(tmp_path, monkeypatch):
         assert len(calls) == 1
         assert calls[0][1]["temperature"] == 0.0 and calls[0][1]["max_tokens"] == 32
         # Fresh repair sample: temperature 0.6, deterministic seed, never overwrites ordinary cache
-        assert oracle.direct_MQ(_GCI) is False
+        assert oracle.MQ_without_H(_GCI) is False
         assert len(calls) == 2
         assert calls[1][1]["temperature"] == 0.6 and "seed" in calls[1][1]
         # Ordinary MQ still hits the original cached True

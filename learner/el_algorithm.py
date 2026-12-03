@@ -116,7 +116,10 @@ def _learn(
 
     # Lines 2–11: Iterative refinement loop
     logger.info("=== Phase 2: Iterative refinement ===")
-    # Line 3: Ask the teacher for a positive counterexample C ⊑ D (not entailed by H)
+    # Line 3: Ask the teacher for a positive counterexample C ⊑ D (not entailed by H).
+    # With repair (not in the paper), taking the next counterexample can also weaken H:
+    # the check at the round's start and a repair from a proposal drop or cut axioms of H,
+    # which the paper's H never loses (learner/repair.py).
     while (counterexample := loop.next_counterexample()) is not None:
 
         # Lines 4–10 for this counterexample.  With reuse_counterexamples (not in the
@@ -278,7 +281,7 @@ class _LoopControl:
             if counterexample is None:
                 continue
 
-            counterexample = self._filter_counterexample(counterexample)
+            counterexample = self._weaken_counterexample(counterexample)
             if counterexample is None:
                 continue
 
@@ -311,7 +314,7 @@ class _LoopControl:
         self._start_round()
         logger.info("Iteration %d, reused | Counterexample: %s (H still misses it)",
                     self.iteration, counterexample)
-        return self._filter_counterexample(counterexample)
+        return self._weaken_counterexample(counterexample)
 
     # --- The repair step's calls (learner.repair), each keeping its event --------------
 
@@ -319,11 +322,11 @@ class _LoopControl:
         """Before each round: the repair's check that H entails no refuted statement."""
         self._record(self.repairer.check_refuted(self.H, self.oracle, self.iteration))
 
-    def _filter_counterexample(self, counterexample: GCI) -> Optional[GCI]:
+    def _weaken_counterexample(self, counterexample: GCI) -> Optional[GCI]:
         """*counterexample* without the right-hand conjuncts that imply a refuted statement
-        (``filter_counterexample``); None when nothing is left, or when H entails what is
+        (``weaken_counterexample``); None when nothing is left, or when H entails what is
         left (skipped)."""
-        weaker, event = self.repairer.filter_counterexample(counterexample, self.oracle, self.iteration)
+        weaker, event = self.repairer.weaken_counterexample(counterexample, self.oracle, self.iteration)
         if event is None:
             return counterexample                            # nothing in it is refuted
         self._record(event)

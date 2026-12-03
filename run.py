@@ -165,7 +165,7 @@ def run_llm(
                 print()
                 result, elapsed, queries = _run_learning(
                     oracle,
-                    learner_settings(args, repair=args.repair),
+                    learner_settings(args),
                     verbose=args.verbose,
                     events_jsonl=spec.events_jsonl,
                 )
