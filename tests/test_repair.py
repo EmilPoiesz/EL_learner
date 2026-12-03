@@ -22,17 +22,18 @@ Test catalogue
 66  learn_el_terminology    — repair: an EQ whose proposal repaired H ends immediately; learning goes on, H right
 68  learn_el_terminology    — repair: a proposal the repair confirms (H now misses it) is that EQ's counterexample, learned in the same round
 69  repair                  — each repair's exit is recorded: α confirmed, H changed (H still implies α / the model denies α), H unchanged
-73  learn_el_terminology    — a second run on the same oracle goes as on a fresh one: no refutations, repair log or counts carried over
+73  learn_el_terminology    — a second run on the same oracle goes as on a fresh one: no refutations, repair events or counts carried over
 75  learn_el_terminology    — the oracle records proposals that follow from H only in a run with repair
 76  learn_el_terminology    — a custom HypothesisRepairer subclass plugs into learning and reporting without touching the loop
 77  learn_el_terminology    — an H-entailed counterexample returned directly from EQ triggers repair when repair=True
+78  learn_el_terminology    — the repair events come back with the run, also when an EQ fails; the repairer keeps nothing between runs
 """
 
 from __future__ import annotations
 
 import pytest
 
-from learner.el_algorithm import LearnerSettings, learn_el_terminology
+from learner.el_algorithm import EventKind, LearnerSettings, learn_el_terminology
 from learner.el_types import (
     ELConcept,
     GCI,
@@ -40,13 +41,13 @@ from learner.el_types import (
     gci_implies,
     rhs_conjuncts,
 )
-from learner.oracles.base import Oracle
+from learner.hypothesis import Hypothesis
+from learner.oracles.base import Oracle, OracleError
 from learner.repair import HypothesisRepairer, RepairExit
 
 from el_helpers import (
     A,
     StructuralReasoner,
-    bound_repairer,
     entails,
 )
 
@@ -97,17 +98,28 @@ class _BeliefOracle(Oracle):
 _BIRD, _ANIMAL, _BACKBONE, _EGG = (ELConcept(frozenset({n})) for n in ("Bird", "Animal", "Backbone", "Egg"))
 
 
+def _repair(oracle, H, alpha):
+    """Repair the axioms *H* (changed in place) from the proposal *alpha*, as a run with
+    repair does at EQ 1."""
+    return HypothesisRepairer().repair_from_proposal(Hypothesis(H, oracle.h_reasoner), alpha, oracle, 1)
+
+
+def _check_refuted(oracle, H, eq, enforce_rounds):
+    """The round-start check on the axioms *H* (changed in place): its event, or None."""
+    return HypothesisRepairer(enforce_rounds).check_refuted(Hypothesis(H, oracle.h_reasoner), oracle, eq)
+
+
 def test_56_repair_refutes_the_denied_part_and_weakens_H():
     O = {GCI(_BIRD, _ANIMAL)}
     oracle = _BeliefOracle(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird"})
     H = {GCI(_BIRD, ELConcept(frozenset({"Animal", "Backbone"})))}
-    result = bound_repairer(oracle, H).repair_from_proposal(GCI(_BIRD, _ANIMAL), 1)
+    result = _repair(oracle, H, GCI(_BIRD, _ANIMAL))
     assert result.changed and result.confirmed is None     # H still implies the proposal
     assert oracle.refuted == [GCI(_BIRD, _BACKBONE)]
     assert H == {GCI(_BIRD, _ANIMAL)}
     # The wrong belief still holds for the teacher's MQs, but the refutation comes first.
     assert oracle.MQ(GCI(_BIRD, ELConcept(frozenset({"Animal", "Backbone"})))) is False
-    assert oracle.repair_log[0]["outcome"] == "repaired"
+    assert result.event["outcome"] == "repaired"
 
 
 def test_57_repair_refutes_a_filler_part_by_part():
@@ -116,7 +128,7 @@ def test_57_repair_refutes_a_filler_part_by_part():
     oracle = _BeliefOracle(O, {GCI(_BIRD, lays(ELConcept(frozenset({"Animal", "Egg"}))))},
                            {"Animal", "Bird", "Egg"})
     H = {GCI(_BIRD, lays(ELConcept(frozenset({"Animal", "Egg"}))))}
-    result = bound_repairer(oracle, H).repair_from_proposal(GCI(_BIRD, lays(_EGG)), 1)
+    result = _repair(oracle, H, GCI(_BIRD, lays(_EGG)))
     # Only the part denied on its own is refuted: it blocks every filler holding Animal.
     assert oracle.refuted == [GCI(_BIRD, lays(_ANIMAL))]
     assert H == set()
@@ -142,9 +154,10 @@ def test_59_repair_skips_a_proposal_true_of_anything():
     oracle = _BeliefOracle(O, set(), {"Animal", "Bird"})
     H = {GCI(_BIRD, _ANIMAL)}
     asked = oracle.mq_count
-    assert not bound_repairer(oracle, H).repair_from_proposal(GCI(_BIRD, ELConcept()), 1).changed
+    result = _repair(oracle, H, GCI(_BIRD, ELConcept()))
+    assert not result.changed
     assert oracle.mq_count == asked and H == {GCI(_BIRD, _ANIMAL)}
-    assert oracle.repair_log[0]["outcome"] == "follows from the empty H, skipped"
+    assert result.event["outcome"] == "follows from the empty H, skipped"
 
 
 def test_61_round_cap_reported():
@@ -154,13 +167,12 @@ def test_61_round_cap_reported():
     oracle = _BeliefOracle({GCI(A, B_)}, set(), {"A", "B", "C"})
     oracle.refuted = [GCI(A, C_)]
     H = {GCI(A, B_), GCI(B_, C_)}
-    bound_repairer(oracle, H, repairer=HypothesisRepairer(enforce_rounds=0)).check_refuted(1)
-    event = oracle.repair_log[-1]
+    event = _check_refuted(oracle, H, 1, enforce_rounds=0)
     assert event["outcome"] == "H still entails a refuted statement"
     assert event["still_entailed"] == [str(GCI(A, C_))]
     # with rounds: B ⊑ C is denied and dropped
-    bound_repairer(oracle, H, repairer=HypothesisRepairer(enforce_rounds=20)).check_refuted(2)
-    assert oracle.repair_log[-1]["outcome"] == "repaired" and not entails(H, GCI(A, C_))
+    event = _check_refuted(oracle, H, 2, enforce_rounds=20)
+    assert event["outcome"] == "repaired" and not entails(H, GCI(A, C_))
 
 
 def _lays(*names):
@@ -220,11 +232,12 @@ def test_64_refuted_part_of_counterexample_never_enters_h():
                           {"Animal", "Bird", "Egg", "Flies"})
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
     from learner.el_algorithm import LearnerSettings, _learn
-    _learn(oracle, H, LearnerSettings(max_eqs=20, phase1=False, repair=True))
+    repairs = []
+    _learn(oracle, H, LearnerSettings(max_eqs=20, phase1=False, repair=True), repairs=repairs)
     refuted = GCI(_BIRD, _lays("Animal"))
     assert refuted in oracle.refuted
     assert not any(gci_implies(g, refuted) for g in oracle.h_reasoner.added)   # never added, not even for a round
-    assert any(ev["outcome"] == "counterexample weakened" for ev in oracle.repair_log)
+    assert any(ev["outcome"] == "counterexample weakened" for ev in repairs)
     assert all(entails(H, ax) for ax in O)
 
 
@@ -251,12 +264,13 @@ def test_66_repair_during_eq():
 
     O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, _EGG)}
     oracle = Proposes(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird", "Egg"})
-    H = learn_el_terminology(oracle, LearnerSettings(max_eqs=10, phase1=False, repair=True)).H
+    result = learn_el_terminology(oracle, LearnerSettings(max_eqs=10, phase1=False, repair=True))
+    H = result.H
     assert all(entails(H, ax) for ax in O) and not entails(H, GCI(_BIRD, _BACKBONE))
     assert GCI(_BIRD, _BACKBONE) in oracle.refuted
     assert oracle.ended_early == 1
     assert set(oracle.hook_seen) == {True}
-    assert [ev["exit"] for ev in oracle.repair_log] == [RepairExit.STILL_IMPLIED]
+    assert [ev["exit"] for ev in result.repairs] == [RepairExit.STILL_IMPLIED]
     assert not oracle.repairing                         # the callback comes with each EQ only
 
 
@@ -282,14 +296,15 @@ def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
 
     oracle = AtOnce({alpha}, set(), {"Animal", "Bird", "Egg"})
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
+    repairs = []
     with caplog.at_level(logging.INFO, logger="learner.el_algorithm"):
-        _learn(oracle, H, LearnerSettings(max_eqs=10, phase1=False, repair=True))
+        _learn(oracle, H, LearnerSettings(max_eqs=10, phase1=False, repair=True), repairs=repairs)
     assert entails(H, alpha) and not entails(H, GCI(_BIRD, _lays("Animal")))
     assert oracle.eq_count == 2
     assert "(the proposal the repair confirmed)" in caplog.text
     assert "reused" not in caplog.text                                  # learned in its own EQ's round
-    assert [ev.get("queued") for ev in oracle.repair_log] == [True]
-    assert [ev["exit"] for ev in oracle.repair_log] == [RepairExit.CONFIRMED]
+    assert [ev.get("queued") for ev in repairs] == [True]
+    assert [ev["exit"] for ev in repairs] == [RepairExit.CONFIRMED]
 
 
 def test_69_repair_exits():
@@ -305,34 +320,34 @@ def test_69_repair_exits():
 
     oracle = Denies({alpha}, set(), {"Animal", "Bird", "Egg"})
     H = {GCI(_BIRD, _lays("Animal", "Egg"))}
-    result = bound_repairer(oracle, H).repair_from_proposal(alpha, 1)
+    result = _repair(oracle, H, alpha)
     assert result.changed and result.confirmed is None and result.exit == RepairExit.DENIED
-    assert oracle.repair_log[-1]["exit"] == RepairExit.DENIED
+    assert result.event["exit"] == RepairExit.DENIED
     # Every part confirmed: nothing refuted, H unchanged.
     oracle = _BeliefOracle({alpha}, set(), {"Animal", "Bird", "Egg"})
     H = {alpha}
-    result = bound_repairer(oracle, H).repair_from_proposal(alpha, 1)
+    result = _repair(oracle, H, alpha)
     assert not result.changed and result.exit == RepairExit.UNCHANGED
-    assert oracle.repair_log[-1]["exit"] == RepairExit.UNCHANGED
+    assert result.event["exit"] == RepairExit.UNCHANGED
 
 
 def test_73_second_run_on_the_same_oracle_starts_from_scratch():
     # Run 1 with repair refutes the wrong belief Bird ⊑ Backbone.  Run 2 on the same
     # oracle, without repair, must go as on a fresh oracle: the teacher is asked again
-    # (and, believing it, says yes), with no repair log or counts carried over.
+    # (and, believing it, says yes), with no repair events or counts carried over.
     O = {GCI(_BIRD, _ANIMAL)}
     wrong = {GCI(_BIRD, _BACKBONE)}
     sig = {"Animal", "Backbone", "Bird"}
     oracle = _BeliefOracle(O, wrong, sig)
-    learn_el_terminology(oracle, LearnerSettings(max_eqs=10, phase1=False, repair=True))
-    assert GCI(_BIRD, _BACKBONE) in oracle.refuted and oracle.repair_log
+    run1 = learn_el_terminology(oracle, LearnerSettings(max_eqs=10, phase1=False, repair=True))
+    assert GCI(_BIRD, _BACKBONE) in oracle.refuted and run1.repairs
 
-    H2 = learn_el_terminology(oracle, LearnerSettings(max_eqs=10, phase1=False)).H
+    run2 = learn_el_terminology(oracle, LearnerSettings(max_eqs=10, phase1=False))
     fresh = _BeliefOracle(O, wrong, sig)
     H_fresh = learn_el_terminology(fresh, LearnerSettings(max_eqs=10, phase1=False)).H
-    assert H2 == H_fresh and entails(H2, GCI(_BIRD, _BACKBONE))
+    assert run2.H == H_fresh and entails(run2.H, GCI(_BIRD, _BACKBONE))
     assert (oracle.mq_count, oracle.eq_count) == (fresh.mq_count, fresh.eq_count)
-    assert oracle.refuted == [] and oracle.repair_log == []
+    assert oracle.refuted == [] and run2.repairs == ()
 
 
 @pytest.mark.parametrize("repair", [False, True])
@@ -363,8 +378,8 @@ def test_76_custom_repairer_subclass_and_notes_reporting(capsys):
             super().__init__()
             self.checked = []
 
-        def is_denied(self, q, event):
-            denied = super().is_denied(q, event)
+        def is_denied(self, q, oracle, event):
+            denied = super().is_denied(q, oracle, event)
             self.checked.append((q, denied))
             if denied:
                 event.setdefault("notes", []).append(("policy", f"denied {q}"))
@@ -373,11 +388,12 @@ def test_76_custom_repairer_subclass_and_notes_reporting(capsys):
     O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, _lays("Egg"))}
     oracle = _BeliefOracle(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird", "Egg"})
     repairer = AnnotatedRepairer()
-    H = learn_el_terminology(oracle, LearnerSettings(max_eqs=10, phase1=False, repair=repairer)).H
+    result = learn_el_terminology(oracle, LearnerSettings(max_eqs=10, phase1=False, repair=repairer))
+    H = result.H
     assert all(entails(H, ax) for ax in O) and not entails(H, GCI(_BIRD, _BACKBONE))
     assert (GCI(_BIRD, _BACKBONE), True) in repairer.checked
     assert not oracle.repairing
-    print_repairs(oracle)
+    print_repairs(result.repairs, oracle)
     out = capsys.readouterr().out
     assert "policy       denied Bird ⊑ Backbone" in out
 
@@ -406,19 +422,26 @@ def test_77_h_entailed_counterexample_returned_directly_triggers_repair():
     assert oracle.eq_count == 2                   # EQ 1 repaired + learned α; EQ 2 complete
 
 
-def test_78_repairer_session_detaches_on_exit():
-    from learner.hypothesis import Hypothesis
-    from learner.repair import HypothesisRepairer
+def test_78_repair_events_come_back_with_the_run():
+    # The repair events come back with the run (LearningResult.repairs), also when an EQ
+    # without a usable answer stops learning (EQ 3 here, after EQ 2's repair).  The repairer
+    # keeps nothing but its settings, so the same instance serves a second run as a new one.
+    class FailsAtEQ3(_BeliefOracle):
+        def _EQ(self, H):
+            if self.eq_count == 3:
+                raise OracleError("no usable answer")
+            return super()._EQ(H)
 
-    oracle = _BeliefOracle(set(), set(), {"A", "B"})
-    H = Hypothesis(set(), oracle.h_reasoner)
+    O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, _lays("Egg"))}
+    wrong, sig = {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird", "Egg"}
     repairer = HypothesisRepairer()
+    settings = LearnerSettings(max_eqs=10, phase1=False, repair=repairer)
+    stopped = learn_el_terminology(FailsAtEQ3(O, wrong, sig), settings)
+    assert stopped.ended.event == EventKind.STOPPED
+    assert [ev["proposal"] for ev in stopped.repairs] == [str(GCI(_BIRD, _ANIMAL))]
 
-    with repairer.session(oracle, H):
-        assert repairer.oracle is oracle and repairer.H is H
-    assert repairer.oracle is None and repairer.H is None
-
-    with pytest.raises(RuntimeError, match="boom"):
-        with repairer.session(oracle, H):
-            raise RuntimeError("boom")
-    assert repairer.oracle is None and repairer.H is None
+    again = learn_el_terminology(_BeliefOracle(O, wrong, sig), settings)
+    fresh = learn_el_terminology(_BeliefOracle(O, wrong, sig),
+                                 LearnerSettings(max_eqs=10, phase1=False, repair=True))
+    assert again.repairs == fresh.repairs and again.H == fresh.H
+    assert vars(repairer) == {"enforce_rounds": 20}

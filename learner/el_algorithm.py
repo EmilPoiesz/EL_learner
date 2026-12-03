@@ -12,8 +12,8 @@ Reading order
    tolerance, counterexample reuse, progress guards, and event emission).
 
 The three subroutines (Lines 4–9: normalisation and right/left O-essentials) live
-in ``learner/essentials.py``; hypothesis repair and its EQ hooks live in
-``learner/repair.py``.
+in ``learner/essentials.py``; hypothesis repair lives in ``learner/repair.py`` (the
+loop hands it the current H at each call and keeps its events).
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from learner.el_types import ELConcept, GCI
 from learner.essentials import compute_left_essential, compute_right_essential, normalise_counterexample
 from learner.hypothesis import Hypothesis
 from learner.oracles.base import EQAnswerKind, Oracle, OracleError, Step, in_step, step
-from learner.repair import RepairSpec, Repairer, build_repairer
+from learner.repair import RepairEvent, RepairResult, RepairSpec, Repairer, build_repairer
 
 logger = logging.getLogger(__name__)
 
@@ -57,8 +57,9 @@ def learn_el_terminology(
     """
     oracle.start_run()
     H: set[GCI] = set()
+    repairs: list[RepairEvent] = []
     try:
-        ended = _learn(oracle, H, settings, on_round=on_round)
+        ended = _learn(oracle, H, settings, on_round=on_round, repairs=repairs)
     except OracleError as exc:
         logger.warning(
             "Stopping: the oracle could not give a usable answer (%s). "
@@ -76,7 +77,7 @@ def learn_el_terminology(
         if on_round is not None:
             on_round(ended)
     assert ended is not None          # every ending sets it: _stop, or the OracleError above
-    return LearningResult(H=Hypothesis.minimise(H), ended=ended)
+    return LearningResult(H=Hypothesis.minimise(H), ended=ended, repairs=tuple(repairs))
 
 
 def _learn(
@@ -84,12 +85,14 @@ def _learn(
     H_axioms: set[GCI],
     settings: Optional[LearnerSettings] = None,
     on_round: Optional[Callable[[RoundEvent], None]] = None,
+    repairs: Optional[list[RepairEvent]] = None,
 ) -> Optional[RoundEvent]:
-    """Algorithm 1 (Phase 1 and the refinement loop), mutating *H_axioms* in place so
-    what was learned survives an ``OracleError`` (tests also start from a given H)."""
+    """Algorithm 1 (Phase 1 and the refinement loop), mutating *H_axioms* in place and
+    appending the repair step's events to *repairs*, so what was learned survives an
+    ``OracleError`` (tests also start from a given H)."""
     cfg = LearnerSettings() if settings is None else settings
     H = Hypothesis(H_axioms, oracle.h_reasoner)
-    loop = _LoopControl(oracle, H, cfg, on_round=on_round)
+    loop = _LoopControl(oracle, H, cfg, on_round=on_round, repairs=repairs)
 
     # Line 1: Initialise H with every atomic subsumption A ⊑ B entailed by O
     # (when phase1 is off, H starts empty and atomic subsumptions are learned on demand).
@@ -113,63 +116,62 @@ def _learn(
 
     # Lines 2–11: Iterative refinement loop
     logger.info("=== Phase 2: Iterative refinement ===")
-    with loop:
-        # Line 3: Ask the teacher for a positive counterexample C ⊑ D (not entailed by H)
-        while (counterexample := loop.next_counterexample()) is not None:
+    # Line 3: Ask the teacher for a positive counterexample C ⊑ D (not entailed by H)
+    while (counterexample := loop.next_counterexample()) is not None:
 
-            # Lines 4–10 for this counterexample.  With reuse_counterexamples (not in the
-            # paper) they run again, without an EQ, while H still misses it: a round learns
-            # one O-essential, which may cover only part of the counterexample (a complex
-            # left side, or a decomposition that moved to another name), and EQs are costly.
-            while counterexample is not None:
+        # Lines 4–10 for this counterexample.  With reuse_counterexamples (not in the
+        # paper) they run again, without an EQ, while H still misses it: a round learns
+        # one O-essential, which may cover only part of the counterexample (a complex
+        # left side, or a decomposition that moved to another name), and EQs are costly.
+        while counterexample is not None:
 
-                # Line 4: Normalise so C' or D' is a concept name in Σ_O (Lemma 4)
-                normalised = normalise_counterexample(
-                    counterexample=counterexample,
+            # Line 4: Normalise so C' or D' is a concept name in Σ_O (Lemma 4)
+            normalised = normalise_counterexample(
+                counterexample=counterexample,
+                signature=oracle.signature,
+                MQ=in_step(Step.NORMALISATION, oracle.MQ),
+                H_MQ=H.entails,
+            )
+            if normalised is None:
+                loop.record_unnormalisable(counterexample)
+                break
+            logger.info("  Normalised:  %s", normalised)
+
+            # Lines 5–9: Compute a right O-essential (if C' is atomic) or left O-essential (if D' is atomic)
+            C_prime, D_prime = normalised.lhs, normalised.rhs
+            links: Optional[list[GCI]] = [] if cfg.reuse_counterexamples else None
+            if C_prime.is_atomic_in(oracle.signature):
+                logger.info("  C' is atomic → computing RIGHT O-essential")
+                alpha = compute_right_essential(
+                    lhs=C_prime,
+                    rhs=D_prime,
+                    hypothesis=H.axioms,
+                    MQ=oracle.MQ,
                     signature=oracle.signature,
-                    MQ=in_step(Step.NORMALISATION, oracle.MQ),
+                    H_MQ=H.entails,
+                    links=links,
+                    saturation=cfg.saturation,
+                )
+            elif D_prime.is_atomic_in(oracle.signature):
+                logger.info("  D' is atomic → computing LEFT O-essential")
+                alpha = compute_left_essential(
+                    lhs=C_prime,
+                    rhs=D_prime,
+                    MQ=oracle.MQ,
+                    signature=oracle.signature,
                     H_MQ=H.entails,
                 )
-                if normalised is None:
-                    loop.record_unnormalisable(counterexample)
-                    break
-                logger.info("  Normalised:  %s", normalised)
+            else:
+                raise RuntimeError(
+                    f"Normalisation failed: neither side of {normalised!r} is atomic. "
+                    "This is a bug in normalise_counterexample."
+                )
 
-                # Lines 5–9: Compute a right O-essential (if C' is atomic) or left O-essential (if D' is atomic)
-                C_prime, D_prime = normalised.lhs, normalised.rhs
-                links: Optional[list[GCI]] = [] if cfg.reuse_counterexamples else None
-                if C_prime.is_atomic_in(oracle.signature):
-                    logger.info("  C' is atomic → computing RIGHT O-essential")
-                    alpha = compute_right_essential(
-                        lhs=C_prime,
-                        rhs=D_prime,
-                        hypothesis=H.axioms,
-                        MQ=oracle.MQ,
-                        signature=oracle.signature,
-                        H_MQ=H.entails,
-                        links=links,
-                        saturation=cfg.saturation,
-                    )
-                elif D_prime.is_atomic_in(oracle.signature):
-                    logger.info("  D' is atomic → computing LEFT O-essential")
-                    alpha = compute_left_essential(
-                        lhs=C_prime,
-                        rhs=D_prime,
-                        MQ=oracle.MQ,
-                        signature=oracle.signature,
-                        H_MQ=H.entails,
-                    )
-                else:
-                    raise RuntimeError(
-                        f"Normalisation failed: neither side of {normalised!r} is atomic. "
-                        "This is a bug in normalise_counterexample."
-                    )
+            # Line 10: Add α (and any new decomposition links) to H
+            extended = loop.commit_round(counterexample, alpha, links)
 
-                # Line 10: Add α (and any new decomposition links) to H
-                extended = loop.commit_round(counterexample, alpha, links)
-
-                # Reuse: the same counterexample again while H misses it, else back to Line 3
-                counterexample = loop.reuse(counterexample) if extended and cfg.reuse_counterexamples else None
+            # Reuse: the same counterexample again while H misses it, else back to Line 3
+            counterexample = loop.reuse(counterexample) if extended and cfg.reuse_counterexamples else None
 
     return loop.ended
 
@@ -207,10 +209,12 @@ class RoundEvent:
 
 @dataclass(frozen=True)
 class LearningResult:
-    """What ``learn_el_terminology`` returns: the learned terminology, and how the run ended."""
+    """What ``learn_el_terminology`` returns: the learned terminology, how the run ended,
+    and what the repair step did (in a run with repair)."""
 
     H: set[GCI]          # the learned terminology, minimised (Line 12)
     ended: RoundEvent    # the run's final event: how learning ended (event, reason), counts then
+    repairs: tuple[RepairEvent, ...] = ()   # one event per repair step, in order (learner.repair)
 
 
 @dataclass(frozen=True)
@@ -235,8 +239,9 @@ class LearnerSettings:
 
 class _LoopControl:
     """Operational bookkeeping around Algorithm 1: EQ budget, failed-EQ tolerance,
-    counterexample reuse, unproductive-CE progress guards, and ``RoundEvent`` emission.
-    Hypothesis-repair orchestration is delegated to ``self.repairer`` (``learner.repair``)."""
+    counterexample reuse, unproductive-CE progress guards, ``RoundEvent`` emission, and
+    the repair step's events.  The repairs themselves are ``self.repairer``'s
+    (``learner.repair``), handed the current H and the teacher at each call."""
 
     def __init__(
         self,
@@ -245,29 +250,20 @@ class _LoopControl:
         settings: LearnerSettings,
         *,
         on_round: Optional[Callable[[RoundEvent], None]],
+        repairs: Optional[list[RepairEvent]] = None,
     ) -> None:
         self.oracle = oracle
         self.H = H
         self.settings = settings
         self.repairer: Repairer = build_repairer(settings.repair)
+        self.repairs: list[RepairEvent] = repairs if repairs is not None else []   # LearningResult.repairs
         self.on_round = on_round
-        self._repair_ctx = None
 
         self.iteration = 0                                     # EQs asked so far
         self.failed_eqs = 0                                    # EQs in a row without a usable answer
         self.unproductive_counterexample: Optional[GCI] = None  # for the progress guards
         self.stopped = False                                   # set when learning ends (_stop)
         self.ended: Optional[RoundEvent] = None                # the final event (_stop)
-
-    def __enter__(self) -> "_LoopControl":
-        self._repair_ctx = self.repairer.session(self.oracle, self.H)
-        self._repair_ctx.__enter__()
-        return self
-
-    def __exit__(self, *exc_info) -> None:
-        if self._repair_ctx is not None:
-            self._repair_ctx.__exit__(*exc_info)
-            self._repair_ctx = None
 
     def next_counterexample(self) -> Optional[GCI]:
         """Return the next positive counterexample not entailed by H, or None to stop."""
@@ -281,21 +277,14 @@ class _LoopControl:
             if counterexample is None:
                 continue
 
-            skip_if_entailed = False
-            weaker = self.repairer.filter_counterexample(counterexample, self.iteration)
-            if weaker is None:
-                continue
-            if weaker != counterexample:
-                counterexample, skip_if_entailed = weaker, True
-
-            if skip_if_entailed and self.H.entails(counterexample):
-                logger.info("Counterexample %s already follows from H; skipped.", counterexample)
+            counterexample = self._filter_counterexample(counterexample)
+            if counterexample is None:
                 continue
 
             if self.H.entails(counterexample):
                 # The EQ's counterexample already follows from H (a teacher that does not hand
                 # such proposals to the repair during its EQ): the same repair, from here.
-                result = self.repairer.repair_from_proposal(counterexample, self.iteration)
+                result = self._repair(counterexample, self.iteration)
                 if not result.changed:
                     self._stop(EventKind.STOPPED, "counterexample already entailed by H, and no repair changed H",
                                logging.WARNING,
@@ -322,19 +311,49 @@ class _LoopControl:
         self._start_round()
         logger.info("Iteration %d, reused | Counterexample: %s (H still misses it)",
                     self.iteration, counterexample)
-        weaker = self.repairer.filter_counterexample(counterexample, self.iteration)
-        if weaker is None:
-            return None
-        if self.H.entails(weaker):
-            logger.info("Counterexample %s already follows from H; skipped.", weaker)
-            return None
-        return weaker
+        return self._filter_counterexample(counterexample)
+
+    # --- The repair step's calls (learner.repair), each keeping its event --------------
 
     def _start_round(self) -> None:
         """Before each round: the repair's check that H entails no refuted statement (a
         change to H resets the progress guard)."""
-        if self.repairer.prepare_round(self.iteration):
+        event = self.repairer.check_refuted(self.H, self.oracle, self.iteration)
+        self._record(event)
+        if event is not None and event["weakened"]:          # H changed
             self.unproductive_counterexample = None
+
+    def _filter_counterexample(self, counterexample: GCI) -> Optional[GCI]:
+        """*counterexample* without the right-hand conjuncts that imply a refuted statement
+        (``filter_counterexample``); None when nothing is left, or when H entails what is
+        left (skipped)."""
+        weaker, event = self.repairer.filter_counterexample(counterexample, self.oracle, self.iteration)
+        if event is None:
+            return counterexample                            # nothing in it is refuted
+        self._record(event)
+        if weaker is not None and self.H.entails(weaker):
+            logger.info("Counterexample %s already follows from H; skipped.", weaker)
+            return None
+        return weaker
+
+    def _repair(self, proposal: GCI, eq: int) -> RepairResult:
+        """Repair H from *proposal*, which already follows from H (``repair_from_proposal``)."""
+        result = self.repairer.repair_from_proposal(self.H, proposal, self.oracle, eq)
+        self._record(result.event)
+        return result
+
+    def _repair_callback(self, eq: int) -> Optional[Callable[[GCI], RepairResult]]:
+        """The callback for EQ number *eq* (``Oracle.EQ``'s *repair*; None in a run without
+        repair): the teacher calls it on a proposal of its that already follows from H."""
+        if not self.repairer.enabled:
+            return None
+        return lambda proposal: self._repair(proposal, eq)
+
+    def _record(self, event: Optional[RepairEvent]) -> None:
+        if event is not None:
+            self.repairs.append(event)
+
+    # --- The EQ, the end of a round, the progress guard, the round events --------------
 
     def _poll_eq(self) -> Optional[GCI]:
         """Ask one fresh EQ, enforcing ``max_eqs`` and ``max_failed_eqs``."""
@@ -348,7 +367,7 @@ class _LoopControl:
         # follows from H goes to the repair during the EQ (the callback).
         try:
             with step(Step.EQ):
-                answer = self.oracle.EQ(self.H.axioms, repair=self.repairer.repair_callback(self.iteration + 1))
+                answer = self.oracle.EQ(self.H.axioms, repair=self._repair_callback(self.iteration + 1))
         except OracleError as exc:
             self.iteration += 1
             self.failed_eqs += 1

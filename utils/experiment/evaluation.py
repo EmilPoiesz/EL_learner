@@ -227,6 +227,7 @@ class RunOutcome:
     ref_score: dict | None = None
     eq_outcomes: dict[str, int] | None = None
     eq_proposals: list[dict] | None = None
+    repairs: tuple[dict, ...] = ()           # the repair step's events (LearningResult.repairs)
 
 
 def label_eq_proposals(
@@ -274,6 +275,7 @@ def score_run(
     *,
     elapsed: float,
     ended: RoundEvent | None,
+    repairs: Iterable[dict] = (),
     project_root: str = _PROJECT_ROOT,
     o_reasoner: Callable[[GCI], bool] | None = None,
     info: OntologyInfo | None = None,
@@ -338,5 +340,6 @@ def score_run(
         ended=ended,
         ref_score=ref_score,
         eq_outcomes=eq_outcomes,
+        repairs=tuple(repairs),
         eq_proposals=eq_proposals,
     )

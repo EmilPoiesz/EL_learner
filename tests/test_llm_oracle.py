@@ -1183,7 +1183,6 @@ def test_72_start_run_forgets_the_previous_run(tmp_path):
     oracle.eq_outcomes, oracle.eq_proposals = Counter(accepted=3), [{"eq": 1}]
     oracle.query_stats, oracle.truncated = {("MQ", "paper"): {}}, 1
     oracle.refuted = [_gci("A SubClassOf B")]
-    oracle.repair_log = [{"eq": 1}]
     H = {_gci("A SubClassOf B")}
     assert oracle._masked(H) is None                 # run 1 used the masked phase up
 
@@ -1198,7 +1197,7 @@ def test_72_start_run_forgets_the_previous_run(tmp_path):
     assert (oracle._accepted, oracle._mask_accepted) == (0, 0)
     assert oracle.eq_outcomes == Counter() and oracle.eq_proposals == []
     assert oracle.query_stats == {} and oracle.truncated == 0
-    assert (oracle.refuted, oracle.repair_log) == ([], [])
+    assert oracle.refuted == []
     assert oracle.MQ(_gci("A SubClassOf B")) is True  # no longer refuted: the model is asked
     oracle._accepted = 1                              # the new run's first counterexample
     assert oracle._masked(H) == {"A"}                 # the masked phase comes again

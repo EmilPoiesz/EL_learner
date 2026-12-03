@@ -8,13 +8,18 @@ H: ``Bird ⊑ ∃lays.(Animal ⊓ Egg)``, proposed: ``Bird ⊑ ∃lays.Egg``).
 
 When repair runs (``el_algorithm._LoopControl`` calls the ``Repairer``)
 -----------------------------------------------------------------------
+Each entry point takes the current H and the teacher (which keeps the refuted
+statements, ``Oracle.refuted``), makes the two consistent, and returns what it did with
+its event.  The repairer keeps nothing between calls; the learning loop keeps the
+events (``LearningResult.repairs``).
+
 =====================================  ==========================  =============================
 When                                   Entry point                 Makes consistent
 =====================================  ==========================  =============================
-each round's start (also before a      ``prepare_round``           H with the refuted
-reused round)                          (``check_refuted``)         statements: H entails none
-during an EQ: the teacher's proposal   ``repair_callback(eq)`` →   H with the teacher's own
-already follows from H                 ``repair_from_proposal``    answers (the pipeline below)
+each round's start (also before a      ``check_refuted``           H with the refuted
+reused round)                                                      statements: H entails none
+during an EQ: the teacher's proposal   ``repair_from_proposal``    H with the teacher's own
+already follows from H                 (the EQ's repair callback)  answers (the pipeline below)
 the EQ's counterexample already        ``repair_from_proposal``    the same, for a teacher that
 follows from H                                                     does not use the callback
 each counterexample, new or reused     ``filter_counterexample``   the counterexample with the
@@ -40,7 +45,7 @@ The repair pipeline from a proposal (``repair_from_proposal``, ``HypothesisRepai
 
 Extensibility
 -------------
-``learn_el_terminology(..., repair=...)`` accepts ``False``, ``True`` (the default
+``LearnerSettings(repair=...)`` takes ``False``, ``True`` (the default
 ``HypothesisRepairer``) or a ``HypothesisRepairer`` instance.  Future experiments can:
 
 - Add options as constructor arguments of ``HypothesisRepairer`` (like
@@ -48,8 +53,8 @@ Extensibility
   ``el_algorithm.py``, ``run_and_report``, or ``utils/experiment/reporting.py``.
 - Subclass ``HypothesisRepairer`` and override any single step (``is_denied``,
   ``select_culprits``, ``record_refutation``, ``weaken``, ``enforce``,
-  ``resolve_proposal``, ``filter_counterexample``, etc.) and pass the instance
-  directly to ``learn_el_terminology``.
+  ``resolve_proposal``, ``filter_counterexample``, etc.) and pass the instance as
+  ``LearnerSettings(repair=...)``.
 - Attach extra diagnostic ``(label, text)`` pairs to ``event["notes"]`` to have
   them rendered automatically by ``utils/experiment/reporting.py:print_repairs``.
 """
@@ -57,10 +62,9 @@ Extensibility
 from __future__ import annotations
 
 import logging
-from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Callable, Iterator, Optional, Protocol, TypedDict
+from typing import Optional, Protocol, TypedDict
 
 from learner.el_types import (
     ELConcept,
@@ -89,15 +93,18 @@ class RepairExit(StrEnum):
 class RepairResult:
     """What one repair did (``HypothesisRepairer.repair_from_proposal``; a teacher gets it from
     ``Oracle.repair_proposal``): whether H changed, how the repair left (a ``RepairExit``),
-    and, when the exit is ``CONFIRMED``, the proposal to learn in this round."""
+    when the exit is ``CONFIRMED`` the proposal to learn in this round, and the repair's
+    event (None when H misses the proposal: nothing to repair)."""
 
     changed: bool
     exit: RepairExit
     confirmed: Optional[GCI] = None
+    event: Optional[RepairEvent] = None
 
 
 class RepairEvent(TypedDict, total=False):
-    """Structured record appended to ``oracle.repair_log`` for each repair step."""
+    """What one repair step did, returned with it; the learning loop keeps them in order
+    (``LearningResult.repairs``) and the report prints them (``print_repairs``)."""
 
     eq: int
     proposal: str
@@ -126,85 +133,53 @@ def _format_weakened(original: GCI, weaker: Optional[GCI]) -> str:
 
 
 class HypothesisRepairer:
-    """Pluggable hypothesis-repair engine bound to a learning run via ``attach()``.
+    """The repair policy: its settings and the steps of a repair.  It keeps nothing
+    between calls: each entry point (``check_refuted``, ``repair_from_proposal``,
+    ``filter_counterexample``) takes the H to repair and the teacher, and returns its
+    event, so one repairer serves any number of runs.
 
-    Subclass and override individual hook methods (``is_denied``,
-    ``select_culprits``, ``record_refutation``, ``dispute``, ``weaken``,
-    ``enforce``, ``resolve_proposal``, ``filter_counterexample``) to experiment
-    with alternative repair policies without modifying the learning loop.
+    Subclass and override individual steps (``is_denied``, ``select_culprits``,
+    ``record_refutation``, ``dispute``, ``weaken``, ``enforce``, ``resolve_proposal``,
+    ``filter_counterexample``) to experiment with other repair policies without
+    changing the learning loop.
 
     *enforce_rounds*: the most rounds of dispute and weakening in one repair.  Each
     round refutes something new, so it ends anyway; the cap guards against a bug.
     """
 
+    enabled = True                      # a run with repair: each EQ gets the repair callback
+
     def __init__(self, enforce_rounds: int = 20) -> None:
         self.enforce_rounds = enforce_rounds
-        self.oracle: Optional[Oracle] = None
-        self.H: Optional[Hypothesis] = None
 
     # ------------------------------------------------------------------
-    # Lifecycle hooks called by el_algorithm._LoopControl
+    # Overridable repair steps
     # ------------------------------------------------------------------
 
-    def attach(self, oracle: Oracle, H: Hypothesis) -> None:
-        """Bind to a learning run's oracle and H."""
-        self.oracle = oracle
-        self.H = H
-
-    @contextmanager
-    def session(self, oracle: Oracle, H: Hypothesis) -> Iterator[None]:
-        """Context manager binding this repairer for the duration of a learning run."""
-        self.attach(oracle, H)
-        try:
-            yield
-        finally:
-            self.oracle = None
-            self.H = None
-
-    # ------------------------------------------------------------------
-    # Overridable repair primitives
-    # ------------------------------------------------------------------
-
-    def _bound(self) -> tuple[Oracle, Hypothesis]:
-        if self.oracle is None or self.H is None:
-            raise RuntimeError("HypothesisRepairer must be bound via attach() before use.")
-        return self.oracle, self.H
-
-    def refuted_list(self) -> list[GCI]:
-        oracle, _ = self._bound()
-        return oracle.refuted
-
-    def is_denied(self, q: GCI, event: RepairEvent) -> bool:
+    def is_denied(self, q: GCI, oracle: Oracle, event: RepairEvent) -> bool:
         """Whether the teacher denies *q* when asked on its own."""
-        oracle, _ = self._bound()
         return not oracle.direct_MQ(q)
 
-    def _is_refuted(self, gci: GCI) -> bool:
-        """Whether *gci* implies any statement already in ``refuted_list()``."""
-        return any(gci_implies(gci, n) for n in self.refuted_list())
-
-    def _drop_refuted_conjuncts(self, gci: GCI) -> tuple[Optional[GCI], bool]:
+    def _drop_refuted_conjuncts(self, gci: GCI, oracle: Oracle) -> tuple[Optional[GCI], bool]:
         """Return *(weaker_or_None, changed)* after dropping right-hand conjuncts
         that imply a refuted statement."""
         parts = rhs_conjuncts(gci.rhs)
-        keep = [c for c in parts if not self._is_refuted(GCI(gci.lhs, c))]
+        keep = [c for c in parts if not oracle.is_refuted(GCI(gci.lhs, c))]
         if len(keep) == len(parts):
             return gci, False
         return (GCI(gci.lhs, conjoin(keep)) if keep else None), True
 
-    def record_refutation(self, q: GCI, event: RepairEvent) -> bool:
-        """Record *q* as refuted.  Returns True iff *q* was newly added."""
-        refuted = self.refuted_list()
-        if q in refuted:
+    def record_refutation(self, q: GCI, oracle: Oracle, event: RepairEvent) -> bool:
+        """Record *q* as refuted (``oracle.refuted``).  Returns True iff *q* was newly added."""
+        if q in oracle.refuted:
             return False
-        refuted.append(q)
+        oracle.refuted.append(q)
         event["refuted"].append(str(q))
         return True
 
-    def select_culprits(self, gci: GCI) -> list[GCI]:
-        """One H axiom that implies *gci* without other axioms, else a minimal
+    def select_culprits(self, H: Hypothesis, gci: GCI) -> list[GCI]:
+        """One axiom of *H* that implies *gci* without other axioms, else a minimal
         subset of H that entails it (deletion, with the oracle's H-reasoner)."""
-        _, H = self._bound()
         single = [h for h in sorted(H, key=str) if gci_implies(h, gci)]
         if single:
             return single[:1]
@@ -215,45 +190,45 @@ class HypothesisRepairer:
                 J = rest
         return J
 
-    def _dispute_conjunct(self, lhs: ELConcept, conjunct: ELConcept, event: RepairEvent) -> bool:
+    def _dispute_conjunct(self, lhs: ELConcept, conjunct: ELConcept, oracle: Oracle,
+                          event: RepairEvent) -> bool:
         """Dispute one right-hand conjunct *conjunct* of *lhs*; returns whether anything
         new was refuted."""
         q = GCI(lhs, conjunct)
-        if self._is_refuted(q) or not self.is_denied(q, event):
+        if oracle.is_refuted(q) or not self.is_denied(q, oracle, event):
             return False
         if conjunct.existentials:
             (role, filler), = conjunct.existentials
             parts = rhs_conjuncts(filler)
             if len(parts) > 1:
                 candidates = [GCI(lhs, ELConcept(existentials={(role, p)})) for p in parts]
-                denied = [pq for pq in candidates if self.is_denied(pq, event)]
+                denied = [pq for pq in candidates if self.is_denied(pq, oracle, event)]
                 if denied:
                     new = False
                     for pq in denied:
-                        if self.record_refutation(pq, event):
+                        if self.record_refutation(pq, oracle, event):
                             new = True
                     return new
-        return self.record_refutation(q, event)
+        return self.record_refutation(q, oracle, event)
 
-    def dispute(self, culprits: list[GCI], event: RepairEvent) -> bool:
+    def dispute(self, culprits: list[GCI], oracle: Oracle, event: RepairEvent) -> bool:
         """Ask about each right-hand conjunct of *culprits* on its own; refute
         denied ones (a denied ``∃r.F`` part by part).  Returns whether anything
         new was refuted."""
         new = False
         for h in culprits:
             for c in rhs_conjuncts(h.rhs):
-                if self._dispute_conjunct(h.lhs, c, event):
+                if self._dispute_conjunct(h.lhs, c, oracle, event):
                     new = True
         return new
 
-    def weaken(self, event: RepairEvent) -> bool:
-        """Drop from H every conjunct that implies a refuted statement.
+    def weaken(self, H: Hypothesis, oracle: Oracle, event: RepairEvent) -> bool:
+        """Drop from *H* every conjunct that implies a refuted statement.
         Returns whether H changed."""
-        _, H = self._bound()
         axioms = set(H.axioms)
         changed = False
         for g in sorted(H.axioms, key=str):
-            weaker, dropped = self._drop_refuted_conjuncts(g)
+            weaker, dropped = self._drop_refuted_conjuncts(g, oracle)
             if not dropped:
                 continue
             axioms.discard(g)
@@ -265,35 +240,33 @@ class HypothesisRepairer:
             H.replace(axioms)
         return changed
 
-    def enforce(self, event: RepairEvent) -> None:
-        """Weaken H until it entails no refuted statement."""
-        _, H = self._bound()
+    def enforce(self, H: Hypothesis, oracle: Oracle, event: RepairEvent) -> None:
+        """Weaken *H* until it entails no refuted statement."""
         cap = self.enforce_rounds
-        self.weaken(event)
+        self.weaken(H, oracle, event)
         for _ in range(cap):
-            left = [n for n in self.refuted_list() if H.entails(n)]
+            left = [n for n in oracle.refuted if H.entails(n)]
             if not left:
                 return
-            J = self.select_culprits(left[0])
+            J = self.select_culprits(H, left[0])
             event["culprits"] += [str(h) for h in J if str(h) not in event["culprits"]]
-            if not self.dispute(J, event):
+            if not self.dispute(J, oracle, event):
                 event["still_entailed"] = [str(n) for n in left]
                 logger.warning("Repair: H still entails the refuted %s; nothing in %s was denied.", left[0], J)
                 return
-            self.weaken(event)
+            self.weaken(H, oracle, event)
 
         # Cap reached: record remaining refuted entailments so the outcome does not read "repaired".
         # The check at the next EQ (check_refuted) tries again.
-        left = [n for n in self.refuted_list() if H.entails(n)]
+        left = [n for n in oracle.refuted if H.entails(n)]
         if left:
             event["still_entailed"] = [str(n) for n in left]
             logger.warning("Repair: H still entails the refuted %s after %d rounds.", left[0], cap)
 
-    def resolve_proposal(self, alpha: GCI, event: RepairEvent) -> RepairExit:
-        """The repair's exit for *alpha* after weakening H: ``CONFIRMED`` when H now misses
+    def resolve_proposal(self, H: Hypothesis, alpha: GCI, oracle: Oracle, event: RepairEvent) -> RepairExit:
+        """The repair's exit for *alpha* after weakening *H*: ``CONFIRMED`` when H now misses
         it and the teacher confirms it on its own (``repair_from_proposal`` then hands it back, to
         be learned in this round)."""
-        oracle, H = self._bound()
         if H.entails(alpha):
             return RepairExit.STILL_IMPLIED
         if oracle.direct_MQ(alpha):
@@ -305,13 +278,13 @@ class HypothesisRepairer:
     # Round-level entry points
     # ------------------------------------------------------------------
 
-    def repair_from_proposal(self, alpha: GCI, eq: int) -> RepairResult:
-        """Repair H from one proposal *alpha* that follows from H (the pipeline in the module
-        docstring): whether H changed, the repair's exit (also in its repair-log event), and
+    def repair_from_proposal(self, H: Hypothesis, alpha: GCI, oracle: Oracle, eq: int) -> RepairResult:
+        """Repair *H* from one proposal *alpha* that follows from it (the pipeline in the module
+        docstring), asking *oracle*: whether H changed, the repair's exit (also in its event),
         *alpha* itself when the teacher confirmed it (exit ``CONFIRMED``): this EQ's
-        counterexample, learned in this round.  Both triggers come here: the teacher's call
-        during its EQ (``repair_callback``) and an EQ counterexample H already entails."""
-        oracle, H = self._bound()
+        counterexample, learned in this round; and the event.  Both triggers come here: the
+        teacher's call during its EQ (the EQ's repair callback) and an EQ counterexample H
+        already entails."""
         if not H.entails(alpha):
             return RepairResult(False, RepairExit.UNCHANGED)
 
@@ -321,18 +294,17 @@ class HypothesisRepairer:
             # any axiom select_culprits() would name is correct for all it shows.
             event["outcome"] = "follows from the empty H, skipped"
             event["exit"] = RepairExit.UNCHANGED
-            oracle.repair_log.append(event)
-            return RepairResult(False, RepairExit.UNCHANGED)
+            return RepairResult(False, RepairExit.UNCHANGED, event=event)
 
-        J = self.select_culprits(alpha)
+        J = self.select_culprits(H, alpha)
         event["culprits"] = [str(h) for h in J]
         changed = False
         exit_ = RepairExit.UNCHANGED
         with step(Step.REPAIR):
-            if self.dispute(J, event):
-                self.enforce(event)
+            if self.dispute(J, oracle, event):
+                self.enforce(H, oracle, event)
                 changed = bool(event["weakened"])
-                exit_ = self.resolve_proposal(alpha, event)
+                exit_ = self.resolve_proposal(H, alpha, oracle, event)
         exit_ = exit_ if changed else RepairExit.UNCHANGED
         event["exit"] = exit_
         if not event["refuted"]:
@@ -343,85 +315,65 @@ class HypothesisRepairer:
             event["outcome"] = "repaired"
         logger.info("Repair at EQ %d: %s follows from %s; refuted %s; %s",
                     eq, alpha, event["culprits"], event["refuted"], event["outcome"])
-        oracle.repair_log.append(event)
-        return RepairResult(changed, exit_, alpha if exit_ == RepairExit.CONFIRMED else None)
+        return RepairResult(changed, exit_, alpha if exit_ == RepairExit.CONFIRMED else None, event)
 
-    def check_refuted(self, eq: int) -> bool:
-        """At every EQ: H must entail no refuted statement.  Returns whether H changed."""
-        oracle, H = self._bound()
-        if not any(H.entails(n) for n in self.refuted_list()):
-            return False
+    def check_refuted(self, H: Hypothesis, oracle: Oracle, eq: int) -> Optional[RepairEvent]:
+        """At each round's start: weaken *H* until it entails no refuted statement.  Returns
+        the check's event (its ``weakened`` lists what changed in H), or None when H
+        entailed none."""
+        if not any(H.entails(n) for n in oracle.refuted):
+            return None
         event = _new_event(eq, "(check at the EQ)")
         with step(Step.REPAIR):
-            self.enforce(event)
+            self.enforce(H, oracle, event)
         event["outcome"] = "H still entails a refuted statement" if event.get("still_entailed") else "repaired"
         logger.info("Repair check at EQ %d: refuted %s; weakened %s", eq, event["refuted"], event["weakened"])
-        oracle.repair_log.append(event)
-        return bool(event["weakened"])
+        return event
 
-    def filter_counterexample(self, gci: GCI, eq: int) -> Optional[GCI]:
-        """*gci* without right-hand conjuncts that imply a refuted statement, as
-        ``weaken`` treats an axiom of H; None when nothing is left."""
-        oracle, _ = self._bound()
-        weaker, dropped = self._drop_refuted_conjuncts(gci)
+    def filter_counterexample(self, gci: GCI, oracle: Oracle, eq: int) -> tuple[Optional[GCI], Optional[RepairEvent]]:
+        """*gci* without right-hand conjuncts that imply a refuted statement, as ``weaken``
+        treats an axiom of H (None when nothing is left), with the event when it dropped
+        any (else *gci* as it is, and None)."""
+        weaker, dropped = self._drop_refuted_conjuncts(gci, oracle)
         if not dropped:
-            return gci
+            return gci, None
         event = _new_event(eq, f"(counterexample) {gci}")
         event["weakened"] = [_format_weakened(gci, weaker)]
         event["outcome"] = "counterexample weakened"
-        oracle.repair_log.append(event)
         logger.info("Counterexample %s implies a refuted statement; processed as %s.", gci, weaker)
-        return weaker
-
-    # ------------------------------------------------------------------
-    # High-level EQ hooks consumed by el_algorithm._LoopControl
-    # ------------------------------------------------------------------
-
-    def prepare_round(self, eq: int) -> bool:
-        """Start-of-round check that H entails no refuted statement (``check_refuted``).
-        Returns whether H changed."""
-        return self.check_refuted(eq)
-
-    def repair_callback(self, eq: int) -> Optional[Callable[[GCI], RepairResult]]:
-        """The callback passed with EQ number *eq* (``Oracle.EQ``'s *repair*): the teacher
-        calls it on a proposal that already follows from H (``repair_from_proposal``)."""
-        return lambda proposal: self.repair_from_proposal(proposal, eq)
+        return weaker, event
 
 
 class Repairer(Protocol):
-    """Interface consumed by ``el_algorithm._LoopControl`` (implemented by
-    ``HypothesisRepairer`` and ``NoOpRepairer``)."""
+    """What ``el_algorithm._LoopControl`` calls (``HypothesisRepairer``, ``NoOpRepairer``):
+    each entry point takes the current H and the teacher, and returns what it did."""
 
-    @contextmanager
-    def session(self, oracle: Oracle, H: Hypothesis) -> Iterator[None]: ...
+    enabled: bool                       # False: a run without repair (no EQ gets the callback)
 
-    def prepare_round(self, eq: int) -> bool: ...
-    def repair_callback(self, eq: int) -> Optional[Callable[[GCI], RepairResult]]: ...
-    def filter_counterexample(self, gci: GCI, eq: int) -> Optional[GCI]: ...
-    def repair_from_proposal(self, alpha: GCI, eq: int) -> RepairResult: ...
+    def check_refuted(self, H: Hypothesis, oracle: Oracle, eq: int) -> Optional[RepairEvent]: ...
+    def repair_from_proposal(self, H: Hypothesis, alpha: GCI, oracle: Oracle, eq: int) -> RepairResult: ...
+    def filter_counterexample(self, gci: GCI, oracle: Oracle,
+                              eq: int) -> tuple[Optional[GCI], Optional[RepairEvent]]: ...
 
 
 class NoOpRepairer:
-    """Null Object used when hypothesis repair is disabled.
+    """Null Object used when hypothesis repair is disabled: H and the counterexamples stay
+    as they are, and no EQ gets the repair callback (``enabled``).
 
     Eliminates ``if repairer is not None`` checks throughout ``el_algorithm.py``.
     """
 
-    @contextmanager
-    def session(self, oracle: Oracle, H: Hypothesis) -> Iterator[None]:
-        yield
+    enabled = False
 
-    def prepare_round(self, eq: int) -> bool:
-        return False
+    def check_refuted(self, H: Hypothesis, oracle: Oracle, eq: int) -> Optional[RepairEvent]:
+        return None
 
-    def repair_callback(self, eq: int) -> Optional[Callable[[GCI], RepairResult]]:
-        return None                       # no repair: the EQ gets no callback
-
-    def filter_counterexample(self, gci: GCI, eq: int) -> Optional[GCI]:
-        return gci
-
-    def repair_from_proposal(self, alpha: GCI, eq: int) -> RepairResult:
+    def repair_from_proposal(self, H: Hypothesis, alpha: GCI, oracle: Oracle, eq: int) -> RepairResult:
         return RepairResult(False, RepairExit.UNCHANGED)       # no repair: H stays as it is
+
+    def filter_counterexample(self, gci: GCI, oracle: Oracle,
+                              eq: int) -> tuple[Optional[GCI], Optional[RepairEvent]]:
+        return gci, None
 
 
 NO_OP_REPAIRER = NoOpRepairer()

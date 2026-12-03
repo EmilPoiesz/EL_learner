@@ -10,7 +10,7 @@ import json
 import os
 import subprocess
 import time
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Callable, Sequence
 
 from learner.el_algorithm import LearningResult, RoundEvent
 from learner.el_types import GCI
@@ -190,7 +190,7 @@ def query_report(oracle: Oracle, seconds: float) -> list[str]:
     return lines + ["QUERIES " + json.dumps(record, ensure_ascii=False)]
 
 
-def refuted_statements(oracle: Oracle, repairs: list[dict] | None) -> list[str]:
+def refuted_statements(oracle: Oracle, repairs: Sequence[dict]) -> list[str]:
     """Active refuted statements when repairs occurred (falls back to event logs if
     ``oracle.refuted`` is empty or unavailable)."""
     if not repairs:
@@ -201,8 +201,8 @@ def refuted_statements(oracle: Oracle, repairs: list[dict] | None) -> list[str]:
     return list(dict.fromkeys(r for ev in repairs for r in ev.get("refuted", ())))
 
 
-def print_repairs(oracle: Oracle) -> None:
-    repairs = getattr(oracle, "repair_log", None)
+def print_repairs(repairs: Sequence[dict], oracle: Oracle) -> None:
+    """The run's repair events (``LearningResult.repairs``), and the refuted statements."""
     if not repairs:
         return
     section("Repairs")
@@ -336,7 +336,7 @@ def build_result_payload(
     from utils.el.el_syntax import gci_to_manchester
 
     oracle = outcome.oracle
-    repairs = getattr(oracle, "repair_log", None)
+    repairs = outcome.repairs
     refuted_list = refuted_statements(oracle, repairs)
     outcomes = outcome.eq_outcomes if outcome.eq_outcomes is not None else getattr(oracle, "eq_outcomes", None)
     proposals = outcome.eq_proposals if outcome.eq_proposals is not None else getattr(oracle, "eq_proposals", None)
@@ -362,9 +362,9 @@ def build_result_payload(
         "eq_outcomes": dict(outcomes) if outcomes else {},
         **({"eq_proposals": list(proposals)} if proposals is not None else {}),
         "repairs": {
-            "count": len(repairs) if repairs else 0,
+            "count": len(repairs),
             "refuted": refuted_list,
-            "events": list(repairs) if repairs else [],
+            "events": list(repairs),
         },
         "queries": query_summary(oracle, outcome.elapsed),
     }
@@ -458,13 +458,14 @@ def evaluate_and_report(
 ) -> set[GCI]:
     """Score learned H against O, print reports, optionally save H and write result JSON."""
     H = result.H
-    print_repairs(oracle)
+    print_repairs(result.repairs, oracle)
 
     outcome = score_run(
         oracle,
         H,
         elapsed=elapsed,
         ended=result.ended,
+        repairs=result.repairs,
         project_root=project_root,
         o_reasoner=o_reasoner,
         info=info,

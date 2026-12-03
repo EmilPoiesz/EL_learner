@@ -138,7 +138,6 @@ class Oracle(ABC):
       direct_MQ(gci)       the teacher's answer to *gci* on its own, without H.
       refuted              the statements it refuted; every later MQ answers no to a
                            GCI that implies one.
-      repair_log           one event per repair, for the report.
 
     A teacher may call, during its EQ or in an MQ it asks without ``MQ``
       repair_proposal(gci) repair H from a proposal *gci* that already follows from H;
@@ -170,19 +169,18 @@ class Oracle(ABC):
 
         refuted      statements the repair step refuted; every later MQ answers no
                      to a GCI that implies one (``is_refuted``)
-        repair_log   one event per repair, for the report
 
-        The learner's repair callback is not kept here: it comes with each EQ (``EQ``).
+        The learner's repair callback is not kept here: it comes with each EQ (``EQ``);
+        nor are the repair events: the learner keeps them (``LearningResult.repairs``).
         """
         self.refuted: list[GCI] = []
-        self.repair_log: list[dict] = []
         self._repair_handler: Optional[Callable[[GCI], RepairResult]] = None
 
     def start_run(self) -> None:
         """Called by ``learn_el_terminology`` before it learns: forget whatever a previous
         run on this oracle left behind, so that a second run on the same oracle object
         goes as on a fresh one.  Zeroes the call counts and starts the repair step's
-        state afresh (refuted statements and the repair log).  An oracle with more per-run
+        state afresh (the refuted statements).  An oracle with more per-run
         state (prompt feedback, the masked phase) extends this; H and its reasoner start
         afresh with the learner's ``Hypothesis``.  Kept: what holds across runs, such as
         cached answers.  The state stays readable after the run, for the report."""
