@@ -13,7 +13,7 @@ Reading order
                          and loop control
 4. ``essentials``        Lines 4–9: normalisation, right and left O-essentials, and
                          concept-tree rewriting helpers (``desaturate``, ``in_tree_below``)
-5. ``hypothesis``        H, the reasoner kept in step with it, and ``minimise_hypothesis``
+5. ``hypothesis``        H, the reasoner kept in step with it, and ``Hypothesis.minimise``
 6. ``repair``            hypothesis repair for unreliable teachers (not in the paper)
 7. ``oracles/reasoner_oracle``, ``oracles/llm_oracle``
                          the two teachers: ELK over O, and a local LLM

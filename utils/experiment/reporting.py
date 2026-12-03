@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Callable
 
 from learner.el_algorithm import RoundEvent
 from learner.el_types import GCI
-from learner.hypothesis import minimise_hypothesis
+from learner.hypothesis import Hypothesis
 from learner.oracles.base import STEPS, Oracle
 
 if TYPE_CHECKING:
@@ -83,7 +83,7 @@ def write_json_atomic(path: str, payload: dict) -> None:
 
 def format_round_event(event: RoundEvent) -> dict:
     """Serialize a ``RoundEvent`` into the JSONL record written by ``make_events_writer``."""
-    minimised = sorted(str(g) for g in minimise_hypothesis(event.H))
+    minimised = sorted(str(g) for g in Hypothesis.minimise(event.H))
     rec: dict = {
         "eq": event.eq,
         "event": event.event,

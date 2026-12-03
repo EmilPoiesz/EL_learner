@@ -25,7 +25,7 @@ from typing import Callable, Optional, Sequence, Tuple
 
 from learner.el_types import ELConcept, GCI
 from learner.essentials import compute_left_essential, compute_right_essential, normalise_counterexample
-from learner.hypothesis import Hypothesis, minimise_hypothesis as _minimise
+from learner.hypothesis import Hypothesis
 from learner.oracles.base import Oracle, OracleError, Step, in_step, step
 from learner.repair import EQStatus, RepairSpec, Repairer, build_repairer
 
@@ -76,7 +76,7 @@ def learn_el_terminology(
         if on_round is not None:
             on_round(ended)
     assert ended is not None          # every ending sets it: _stop, or the OracleError above
-    return LearningResult(H=_minimise(H), ended=ended)
+    return LearningResult(H=Hypothesis.minimise(H), ended=ended)
 
 
 def _learn(
