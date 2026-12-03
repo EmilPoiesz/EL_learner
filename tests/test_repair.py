@@ -393,7 +393,7 @@ def test_76_custom_repairer_subclass_and_notes_reporting(capsys):
     assert all(entails(H, ax) for ax in O) and not entails(H, GCI(_BIRD, _BACKBONE))
     assert (GCI(_BIRD, _BACKBONE), True) in repairer.checked
     assert not oracle.repairing
-    print_repairs(result.repairs, oracle)
+    print_repairs(result.repairs, [str(r) for r in oracle.refuted])
     out = capsys.readouterr().out
     assert "policy       denied Bird ⊑ Backbone" in out
 

@@ -40,15 +40,14 @@ from utils.experiment.cli import (
     query_settings as build_query_settings,
     report_spec,
 )
-from utils.experiment.evaluation import resolve_path
+from utils.experiment.evaluation import OracleSnapshot, resolve_path
+from utils.experiment.persistence import make_events_writer
 from utils.experiment.reporting import (
     ReportSpec,
     evaluate_and_report,
     handle_run_error,
-    make_events_writer,
     print_llm_header,
     print_reasoner_header,
-    query_report,
 )
 
 if TYPE_CHECKING:
@@ -95,7 +94,8 @@ def run_reasoner(args: argparse.Namespace, spec: ReportSpec = ReportSpec()) -> b
 
     ontology_path = resolve_path(args.ontology, PROJECT_ROOT)
     java_dir = os.path.join(PROJECT_ROOT, "java")
-    print_reasoner_header(args)
+    settings = learner_settings(args)
+    print_reasoner_header(args.ontology, settings)
 
     try:
         with ReasonerOracle(
@@ -111,7 +111,7 @@ def run_reasoner(args: argparse.Namespace, spec: ReportSpec = ReportSpec()) -> b
         ) as oracle:
             run_and_report(
                 oracle,
-                learner_settings(args),
+                settings,
                 verbose=args.verbose,
                 info=oracle.info,
                 spec=spec,
@@ -136,7 +136,8 @@ def run_llm(
     ontology_path = resolve_path(args.ontology, PROJECT_ROOT)
     java_dir = os.path.join(PROJECT_ROOT, "java")
     thinking = not args.no_thinking
-    print_llm_header(args, query_settings, thinking=thinking)
+    settings = learner_settings(args)
+    print_llm_header(args, query_settings, settings, thinking=thinking)
 
     classpath = build_classpath(java_dir)
     try:
@@ -163,9 +164,9 @@ def run_llm(
                 print(f"  Σ = {sorted(oracle.signature)}")
                 print(f"  Roles = {sorted(roles)}")
                 print()
-                result, elapsed, queries = _run_learning(
+                result, elapsed, stats = _run_learning(
                     oracle,
-                    learner_settings(args),
+                    settings,
                     verbose=args.verbose,
                     events_jsonl=spec.events_jsonl,
                 )
@@ -176,14 +177,15 @@ def run_llm(
             with ELKReasoner(classpath) as o_reasoner:
                 info = o_reasoner.load_ontology(ontology_path)
                 evaluate_and_report(
-                    oracle,
                     result,
+                    stats,
                     elapsed,
-                    queries,
-                    project_root=PROJECT_ROOT,
-                    o_reasoner=o_reasoner,
-                    info=info,
+                    H_MQ=h_reasoner,
+                    O_MQ=o_reasoner,
                     target_axioms=target_O,
+                    signature=classes,
+                    project_root=PROJECT_ROOT,
+                    info=info,
                     skipped_axioms=skipped_axioms,
                     spec=spec,
                 )
@@ -198,8 +200,8 @@ def _run_learning(
     *,
     verbose: bool = False,
     events_jsonl: str | None = None,
-) -> tuple[LearningResult, float, list[str]]:
-    """Run ``learn_el_terminology`` on *oracle* and capture elapsed time and query lines."""
+) -> tuple[LearningResult, float, OracleSnapshot]:
+    """Run ``learn_el_terminology`` on *oracle* and capture elapsed time and oracle snapshot."""
     if not verbose:
         logging.disable(logging.INFO)
     start = time.perf_counter()
@@ -212,8 +214,8 @@ def _run_learning(
         logging.disable(logging.NOTSET)
     # Captured before post-hoc scoring, which may query the oracle again.
     elapsed = time.perf_counter() - start
-    queries = query_report(oracle, elapsed)
-    return result, elapsed, queries
+    stats = OracleSnapshot.from_oracle(oracle)
+    return result, elapsed, stats
 
 
 def run_and_report(
@@ -229,18 +231,19 @@ def run_and_report(
 ) -> set[GCI]:
     """Run ``learn_el_terminology`` on *oracle*, score H, print the report,
     optionally save H, and write structured JSON output."""
-    result, elapsed, queries = _run_learning(
+    result, elapsed, stats = _run_learning(
         oracle, settings, verbose=verbose, events_jsonl=spec.events_jsonl,
     )
     return evaluate_and_report(
-        oracle,
         result,
+        stats,
         elapsed,
-        queries,
+        H_MQ=oracle.h_reasoner,
+        O_MQ=o_reasoner or oracle.MQ,
+        target_axioms=target_axioms if target_axioms is not None else oracle.axioms,
+        signature=oracle.signature,
         project_root=PROJECT_ROOT,
-        o_reasoner=o_reasoner,
         info=info,
-        target_axioms=target_axioms,
         skipped_axioms=skipped_axioms,
         spec=spec,
     )

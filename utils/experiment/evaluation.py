@@ -25,13 +25,13 @@ for generations.owl too (7000 statements, 1159 entailed).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 import logging
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Iterable
+from typing import TYPE_CHECKING, Callable, Iterable, Sequence
 
 from learner.el_types import GCI, rhs_conjuncts
 from utils.el.el_syntax import all_statements, gci_names
@@ -209,10 +209,54 @@ def score_against_reference(
 
 
 @dataclass(frozen=True)
+class OracleSnapshot:
+    """Immutable snapshot of an oracle's post-run counts, telemetry, and diagnostics.
+
+    Captured immediately after learning (before closing ``LLMOracle`` or running
+    post-hoc scoring) so evaluation and reporting never depend on a live or closed
+    oracle instance.
+    """
+
+    mq_calls: int = 0
+    eq_calls: int = 0
+    mq_by_step: dict[str, int] = field(default_factory=dict)
+    query_stats: dict[tuple[str, str], dict] = field(default_factory=dict)
+    truncated: int = 0
+    refuted: tuple[str, ...] = ()
+    skipped_axioms: tuple[str, ...] = ()
+    eq_outcomes: dict[str, int] | None = None
+    eq_proposals: tuple[dict, ...] | None = None
+
+    @classmethod
+    def from_oracle(
+        cls,
+        oracle: object,
+        *,
+        skipped_axioms: Iterable[str] | None = None,
+    ) -> "OracleSnapshot":
+        """Extract a pure value snapshot from *oracle* (an ``Oracle`` or test stub)."""
+        raw_outcomes = getattr(oracle, "eq_outcomes", None)
+        raw_proposals = getattr(oracle, "eq_proposals", None)
+        raw_skipped = skipped_axioms if skipped_axioms is not None else getattr(oracle, "skipped_axioms", ())
+        return cls(
+            mq_calls=getattr(oracle, "mq_count", 0),
+            eq_calls=getattr(oracle, "eq_count", 0),
+            mq_by_step=dict(getattr(oracle, "mq_by_step", {})),
+            query_stats={
+                k: dict(v) for k, v in (getattr(oracle, "query_stats", None) or {}).items()
+            },
+            truncated=getattr(oracle, "truncated", 0),
+            refuted=tuple(str(n) for n in getattr(oracle, "refuted", ())),
+            skipped_axioms=tuple(raw_skipped),
+            eq_outcomes=dict(raw_outcomes) if raw_outcomes else None,
+            eq_proposals=tuple(dict(p) for p in raw_proposals) if raw_proposals is not None else None,
+        )
+
+
+@dataclass(frozen=True)
 class RunOutcome:
     """Evaluated results of a completed learning run, consumed by console and JSON reporters."""
 
-    oracle: Oracle
     H: set[GCI]
     target_O: set[GCI]
     missing: list[GCI]
@@ -220,9 +264,7 @@ class RunOutcome:
     redundant: list[GCI]
     score: OntologyScore
     elapsed: float
-    mq_calls: int
-    eq_calls: int
-    truncated: int
+    stats: OracleSnapshot
     ended: RoundEvent | None = None
     ref_score: dict | None = None
     eq_outcomes: dict[str, int] | None = None
@@ -231,18 +273,19 @@ class RunOutcome:
 
 
 def label_eq_proposals(
-    oracle: Oracle,
+    source: OracleSnapshot | Oracle,
     o_reasoner: Callable[[GCI], bool] | None,
 ) -> tuple[dict[str, int], list[dict] | None]:
-    """Label *oracle*'s recorded counterexample proposals against *o_reasoner* post-run.
+    """Label recorded counterexample proposals against *o_reasoner* post-run.
 
     Returns ``(eq_outcomes, eq_proposals)`` where accepted/rejected counts are split into
     ``true/false accepted/rejected`` and each proposal gains ``"true": bool``.  When
-    *oracle* has no proposals (e.g. ``ReasonerOracle``) or *o_reasoner* is None, returns
+    *source* has no proposals (e.g. ``ReasonerOracle``) or *o_reasoner* is None, returns
     the raw records unchanged.
     """
-    raw_outcomes = getattr(oracle, "eq_outcomes", None)
-    raw_proposals = getattr(oracle, "eq_proposals", None)
+    snapshot = source if isinstance(source, OracleSnapshot) else OracleSnapshot.from_oracle(source)
+    raw_outcomes = snapshot.eq_outcomes
+    raw_proposals = snapshot.eq_proposals
     if raw_proposals is None or o_reasoner is None:
         outcomes = dict(raw_outcomes) if raw_outcomes else {}
         return outcomes, (list(raw_proposals) if raw_proposals is not None else None)
@@ -270,29 +313,23 @@ def label_eq_proposals(
 
 
 def score_run(
-    oracle: Oracle,
     H: set[GCI],
     *,
+    H_MQ: Callable[[GCI], bool],
+    O_MQ: Callable[[GCI], bool],
+    target_O: set[GCI],
+    signature: set[str],
+    stats: OracleSnapshot,
     elapsed: float,
     ended: RoundEvent | None,
-    repairs: Iterable[dict] = (),
+    repairs: Sequence[dict] = (),
     project_root: str = _PROJECT_ROOT,
-    o_reasoner: Callable[[GCI], bool] | None = None,
     info: OntologyInfo | None = None,
-    target_axioms: set[GCI] | None = None,
     score_reference: str | None = None,
     score_firm: str | None = None,
     reviewed_statements_path: str | None = None,
 ) -> RunOutcome:
     """Evaluate learned *H* against target *O* (and an optional reviewed reference)."""
-    mq_calls = oracle.mq_count
-    eq_calls = oracle.eq_count
-    # A reasoning model cut off before </think> (LLMOracle.truncated): read as no answer.
-    truncated = getattr(oracle, "truncated", 0)
-
-    target_O = target_axioms if target_axioms is not None else oracle.axioms
-    H_MQ = oracle.h_reasoner                         # holds the learned H
-    O_MQ = o_reasoner or oracle.MQ
     extra = [g for g in H if not O_MQ(g)]            # soundness:    O ⊨ H
     missing = [g for g in target_O if not H_MQ(g)]   # completeness: H ⊨ O
     # Not an axiom of O, but O entails it.  Only these are derivable: an LLM oracle
@@ -304,7 +341,7 @@ def score_run(
         score = score_ontology(O_MQ, H_MQ, info.classes, info.roles, info.top)
     else:
         roles = {r for g in target_O for r in gci_names(g)[1]}
-        score = score_ontology(O_MQ, H_MQ, oracle.signature, roles)
+        score = score_ontology(O_MQ, H_MQ, signature, roles)
 
     ref_score = None
     if score_reference:
@@ -323,10 +360,9 @@ def score_run(
                 "error": f"{type(exc).__name__}: {exc}",
             }
 
-    eq_outcomes, eq_proposals = label_eq_proposals(oracle, O_MQ)
+    eq_outcomes, eq_proposals = label_eq_proposals(stats, O_MQ)
 
     return RunOutcome(
-        oracle=oracle,
         H=H,
         target_O=target_O,
         missing=missing,
@@ -334,9 +370,7 @@ def score_run(
         redundant=redundant,
         score=score,
         elapsed=elapsed,
-        mq_calls=mq_calls,
-        eq_calls=eq_calls,
-        truncated=truncated,
+        stats=stats,
         ended=ended,
         ref_score=ref_score,
         eq_outcomes=eq_outcomes,
