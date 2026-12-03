@@ -326,5 +326,89 @@ def test_9_run_llm_closes_h_reasoner_on_model_load_error(monkeypatch, tmp_path):
     args = parser.parse_args(["--oracle", "signature", "--ontology", str(onto), "--model", "stub"])
     ok = run.run_llm(args, QuerySettings(), output=None, run_meta={})
     assert ok is False
-    assert len(created) == 2
-    assert all(r.closed for r in created)
+    # Only h_reasoner was created; o_reasoner is deferred until after learning.
+    assert len(created) == 1
+    assert created[0].closed
+
+
+def test_10_run_llm_defers_o_reasoner_until_after_learning(monkeypatch, tmp_path):
+    import utils.reasoning.elk_reasoner as elk_mod
+    import utils.reasoning.java_utils as java_mod
+    import learner.oracles.llm_oracle as llm_mod
+    from learner.oracles.llm_oracle import QuerySettings
+    from utils.el.owl_parser import save_ontology
+
+    ab = GCI(A, B)
+    onto = tmp_path / "tiny.owl"
+    res_path = tmp_path / "result.json"
+    save_ontology({ab}, str(onto))
+
+    timeline: list[str] = []
+
+    class FakeReasoner:
+        def __init__(self, classpath):
+            self.role = "h_reasoner" if not timeline else "o_reasoner"
+            timeline.append(f"start:{self.role}")
+
+        def load_ontology(self, path):
+            timeline.append(f"load:{self.role}")
+            return java_mod.OntologyInfo(classes=frozenset({"A", "B"}), roles=frozenset(), top=False, size=1)
+
+        def __call__(self, gci):
+            return gci == ab
+
+        def entails(self, gci):
+            return gci == ab
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            timeline.append(f"close:{self.role}")
+
+    class FakeLLMOracle:
+        def __init__(self, *, signature, roles, h_reasoner, **kwargs):
+            assert "truth" not in kwargs
+            self.signature = signature
+            self.h_reasoner = h_reasoner
+            self.mq_count = 1
+            self.eq_count = 1
+            self.axioms = set()
+            self.eq_outcomes = {"accepted": 1, "unusable": 1}
+            self.eq_proposals = [{"eq": 1, "attempt": 2, "gci": str(ab), "decision": "accepted"}]
+            timeline.append("oracle:init")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            timeline.append("oracle:close")
+
+    def fake_learn(oracle, settings, **kwargs):
+        timeline.append("learn")
+        return _result({ab})
+
+    monkeypatch.setattr(java_mod, "build_classpath", lambda _: "cp")
+    monkeypatch.setattr(elk_mod, "ELKReasoner", FakeReasoner)
+    monkeypatch.setattr(llm_mod, "LLMOracle", FakeLLMOracle)
+    monkeypatch.setattr(run, "learn_el_terminology", fake_learn)
+
+    parser = run.build_parser()
+    args = parser.parse_args([
+        "--oracle", "signature", "--ontology", str(onto), "--model", "stub",
+        "--result-json", str(res_path),
+    ])
+    assert run.run_llm(args, QuerySettings(), output=None, run_meta={}) is True
+    assert timeline == [
+        "start:h_reasoner",
+        "oracle:init",
+        "learn",
+        "oracle:close",
+        "start:o_reasoner",
+        "load:o_reasoner",
+        "close:o_reasoner",
+        "close:h_reasoner",
+    ]
+    doc = json.loads(res_path.read_text(encoding="utf-8"))
+    assert doc["eq_outcomes"] == {"unusable": 1, "true accepted": 1}
+    assert doc["eq_proposals"] == [{"eq": 1, "attempt": 2, "gci": str(ab), "decision": "accepted", "true": True}]

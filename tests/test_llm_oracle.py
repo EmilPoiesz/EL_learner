@@ -503,21 +503,27 @@ def test_40_repeated_eq_is_a_new_prompt(tmp_path):
     assert oracle._failed_eqs == 0
 
 
-@pytest.mark.parametrize("truth", [None, lambda gci: True, lambda gci: False])
-def test_41_labels_never_change_a_decision(tmp_path, capsys, truth):
+def test_41_proposals_recorded_unlabelled_and_labelled_post_run(tmp_path, capsys):
+    from utils.experiment.reporting import label_eq_proposals
+
     responses = ["not a statement", "B SubClassOf A", "no", "A SubClassOf B", "True"]
     oracle = _oracle(tmp_path, responses)
-    oracle._truth, oracle._verbose = truth, True
+    oracle._verbose = True
     assert oracle.EQ(set()) == _GCI
     out = capsys.readouterr().out
-    if truth is None:
-        assert dict(oracle.eq_outcomes) == {"unusable": 1, "rejected": 1, "accepted": 1}
-        assert "in O]" not in out
-    else:
-        word = "true" if truth(_GCI) else "false"
-        assert dict(oracle.eq_outcomes) == {"unusable": 1, f"{word} rejected": 1, f"{word} accepted": 1}
-        assert f"rejected by the model's own MQ [{word} in O]" in out
-        assert f"counterexample A ⊑ B [{word} in O]" in out
+    assert dict(oracle.eq_outcomes) == {"unusable": 1, "rejected": 1, "accepted": 1}
+    assert "in O]" not in out
+    assert oracle.eq_proposals == [
+        {"eq": 1, "gci": "B ⊑ A", "decision": "rejected", "attempt": 2},
+        {"eq": 1, "gci": "A ⊑ B", "decision": "accepted", "attempt": 3},
+    ]
+
+    outcomes, proposals = label_eq_proposals(oracle, lambda gci: gci == _GCI)
+    assert outcomes == {"unusable": 1, "false rejected": 1, "true accepted": 1}
+    assert proposals == [
+        {"eq": 1, "gci": "B ⊑ A", "decision": "rejected", "attempt": 2, "true": False},
+        {"eq": 1, "gci": "A ⊑ B", "decision": "accepted", "attempt": 3, "true": True},
+    ]
 
 
 def test_42_learners_notation_read_back():
@@ -868,7 +874,6 @@ def test_59_eq_none_answer(tmp_path):
 
 def test_60_attempts_after_a_rejection_keep_their_label(tmp_path):
     oracle = _oracle(tmp_path, ["B SubClassOf A", "no", "A SubClassOf B", "True"])
-    oracle._truth = lambda gci: gci == _GCI
     with step(Step.EQ):
         assert oracle.EQ(set()) == _GCI
     kinds = {kind for _, kind in oracle.query_stats}

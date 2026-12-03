@@ -28,6 +28,54 @@ _ROLE_CHARACTERISTICS = (OWL.FunctionalProperty, OWL.InverseFunctionalProperty, 
                          OWL.IrreflexiveProperty)
 
 
+def extract_signature(path: str) -> tuple[set[str], set[str]]:
+    """Extract the named classes (excluding owl:Thing/owl:Nothing) and object
+    properties of the ontology file at *path* without starting a Java reasoner.
+
+    Raises ValueError when two IRIs share a local name.
+    """
+    g = Graph()
+    g.parse(path)
+    _check_local_names(g, path)
+
+    datatype_props = set(g.subjects(RDF.type, OWL.DatatypeProperty))
+    classes: set[str] = set()
+    roles: set[str] = set()
+
+    def add_class(node) -> None:
+        if isinstance(node, URIRef) and node not in (OWL.Thing, OWL.Nothing):
+            classes.add(local_name(node))
+
+    def add_role(node) -> None:
+        if isinstance(node, URIRef) and node not in datatype_props:
+            roles.add(local_name(node))
+
+    for s in g.subjects(RDF.type, OWL.Class):
+        add_class(s)
+    for pred in (RDFS.subClassOf, OWL.equivalentClass, OWL.disjointWith):
+        for s, _, o in g.triples((None, pred, None)):
+            add_class(s)
+            add_class(o)
+    for pred in (OWL.someValuesFrom, OWL.allValuesFrom, RDFS.domain, RDFS.range):
+        for _, _, o in g.triples((None, pred, None)):
+            add_class(o)
+    for pred in (OWL.intersectionOf, OWL.unionOf):
+        for _, _, head in g.triples((None, pred, None)):
+            for item in Collection(g, head):
+                add_class(item)
+
+    for s in g.subjects(RDF.type, OWL.ObjectProperty):
+        add_role(s)
+    for _, _, o in g.triples((None, OWL.onProperty, None)):
+        add_role(o)
+    for pred in (RDFS.subPropertyOf, OWL.inverseOf, OWL.equivalentProperty):
+        for s, _, o in g.triples((None, pred, None)):
+            add_role(s)
+            add_role(o)
+
+    return classes, roles
+
+
 def extract_ontology(path: str, skipped: list[str] | None = None) -> set[GCI]:
     """
     Parse the EL GCIs of the ontology file at *path*.

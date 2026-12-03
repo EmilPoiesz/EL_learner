@@ -200,7 +200,6 @@ class LLMOracle(Oracle):
         thinking: bool = True,
         engine: LLMBackend | None = None,
         cache: LLMCache | None = None,
-        truth: Callable[[GCI], bool] | None = None,
         verbose: bool = False,
     ):
         super().__init__()
@@ -215,7 +214,6 @@ class LLMOracle(Oracle):
         self._seed = settings.seed
         self._sampling = sampling_params(settings.temperature, settings.seed)
         self._repair_sampling = sampling_params(settings.mq.repair_temperature, settings.seed)
-        self._truth = truth
         self._h_reasoner = h_reasoner
         self._verbose = verbose
         self._model_name = model_name_or_path
@@ -532,8 +530,8 @@ class LLMOracle(Oracle):
 
     def _accept_counterexample(self, proposal: GCI, attempt: int, *, masked: bool) -> GCI:
         """Record an accepted counterexample and update masked/accepted counters."""
-        truth = self._label(proposal, "accepted", attempt=attempt)
-        self._eq_log(f"attempt {attempt}: counterexample {proposal}{truth}")
+        self._record_proposal(proposal, "accepted", attempt=attempt)
+        self._eq_log(f"attempt {attempt}: counterexample {proposal}")
         self._clear_failed_eq()
         if masked:
             self._mask_accepted += 1
@@ -549,8 +547,8 @@ class LLMOracle(Oracle):
         )
         if self._eq.memory and rendered not in self._rejected:
             self._rejected += (rendered,)
-        truth = self._label(proposal, "rejected", attempt=attempt)
-        self._eq_log(f"attempt {attempt}: {proposal} rejected by the model's own MQ{truth}")
+        self._record_proposal(proposal, "rejected", attempt=attempt)
+        self._eq_log(f"attempt {attempt}: {proposal} rejected by the model's own MQ")
         return reason
 
     def _explained(self, reason: str, explanation: str) -> str:
@@ -561,18 +559,13 @@ class LLMOracle(Oracle):
     def _outcome(self, kind: str) -> None:
         self.eq_outcomes[kind] += 1
 
-    def _label(self, gci: GCI, decision: str, attempt: int | None = None) -> str:
-        """Record proposal outcome (and optional ground-truth label for logging only)."""
-        if self._truth is None:
-            self._outcome(decision)
-            return ""
-        true = bool(self._truth(gci))
-        self._outcome(f"{'true' if true else 'false'} {decision}")
-        rec = {"eq": self.eq_count, "gci": str(gci), "decision": decision, "true": true}
+    def _record_proposal(self, gci: GCI, decision: str, attempt: int | None = None) -> None:
+        """Record an unlabelled proposal outcome (labelled post-learning against O)."""
+        self._outcome(decision)
+        rec: dict = {"eq": self.eq_count, "gci": str(gci), "decision": decision}
         if attempt is not None:
             rec["attempt"] = attempt
         self.eq_proposals.append(rec)
-        return " [true in O]" if true else " [false in O]"
 
     def _eq_log(self, outcome: str) -> None:
         if self._verbose:
@@ -584,7 +577,7 @@ class LLMOracle(Oracle):
 
     def close(self) -> None:
         """Release resources owned by this oracle (backend engine and cache).
-        The caller owns the lifecycle of any borrowed ``h_reasoner`` / ``truth``."""
+        The caller owns the lifecycle of any borrowed ``h_reasoner``."""
         if self._engine is not None:
             self._engine.close()
         try:

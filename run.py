@@ -39,6 +39,7 @@ from utils.experiment.reporting import (
     RunOutcome,
     build_error_payload,
     build_result_payload,
+    label_eq_proposals,
     make_events_writer,
     print_repairs,
     print_result_report,
@@ -122,6 +123,8 @@ def _score_run(
                 "error": f"{type(exc).__name__}: {exc}",
             }
 
+    eq_outcomes, eq_proposals = label_eq_proposals(oracle, O_MQ)
+
     return RunOutcome(
         oracle=oracle,
         H=H,
@@ -136,28 +139,19 @@ def _score_run(
         truncated=truncated,
         ended=ended,
         ref_score=ref_score,
+        eq_outcomes=eq_outcomes,
+        eq_proposals=eq_proposals,
     )
 
 
-def run_and_report(
+def _run_learning(
     oracle: Oracle,
-    settings: LearnerSettings = LearnerSettings(),
+    settings: LearnerSettings,
     *,
     verbose: bool = False,
-    output: str | None = None,
-    o_reasoner: Callable[[GCI], bool] | None = None,
-    info: OntologyInfo | None = None,
-    target_axioms: set[GCI] | None = None,
-    skipped_axioms: list[str] | None = None,
-    result_json: str | None = None,
     events_jsonl: str | None = None,
-    run_meta: dict | None = None,
-    score_reference: str | None = None,
-    score_firm: str | None = None,
-    reviewed_statements_path: str | None = None,
-) -> set[GCI]:
-    """Run ``learn_el_terminology`` on *oracle*, score H, print the report,
-    optionally save H, and write structured JSON output."""
+):
+    """Run ``learn_el_terminology`` on *oracle* and capture elapsed time and query lines."""
     if not verbose:
         logging.disable(logging.INFO)
     start = time.perf_counter()
@@ -168,12 +162,31 @@ def run_and_report(
         result = learn_el_terminology(oracle, settings, **learn_kwargs)
     finally:
         logging.disable(logging.NOTSET)
-    H = result.H
-
-    # Before scoring, which may ask the oracle again.
+    # Captured before post-hoc scoring, which may query the oracle again.
     elapsed = time.perf_counter() - start
     queries = query_report(oracle, elapsed)
+    return result, elapsed, queries
 
+
+def _evaluate_and_report(
+    oracle: Oracle,
+    result,
+    elapsed: float,
+    queries: list[str],
+    *,
+    output: str | None = None,
+    o_reasoner: Callable[[GCI], bool] | None = None,
+    info: OntologyInfo | None = None,
+    target_axioms: set[GCI] | None = None,
+    skipped_axioms: list[str] | None = None,
+    result_json: str | None = None,
+    run_meta: dict | None = None,
+    score_reference: str | None = None,
+    score_firm: str | None = None,
+    reviewed_statements_path: str | None = None,
+) -> set[GCI]:
+    """Score learned H against O, print reports, optionally save H and write result JSON."""
+    H = result.H
     print_repairs(oracle)
 
     outcome = _score_run(
@@ -208,6 +221,46 @@ def run_and_report(
         write_json_atomic(result_json, payload)
 
     return H
+
+
+def run_and_report(
+    oracle: Oracle,
+    settings: LearnerSettings = LearnerSettings(),
+    *,
+    verbose: bool = False,
+    output: str | None = None,
+    o_reasoner: Callable[[GCI], bool] | None = None,
+    info: OntologyInfo | None = None,
+    target_axioms: set[GCI] | None = None,
+    skipped_axioms: list[str] | None = None,
+    result_json: str | None = None,
+    events_jsonl: str | None = None,
+    run_meta: dict | None = None,
+    score_reference: str | None = None,
+    score_firm: str | None = None,
+    reviewed_statements_path: str | None = None,
+) -> set[GCI]:
+    """Run ``learn_el_terminology`` on *oracle*, score H, print the report,
+    optionally save H, and write structured JSON output."""
+    result, elapsed, queries = _run_learning(
+        oracle, settings, verbose=verbose, events_jsonl=events_jsonl,
+    )
+    return _evaluate_and_report(
+        oracle,
+        result,
+        elapsed,
+        queries,
+        output=output,
+        o_reasoner=o_reasoner,
+        info=info,
+        target_axioms=target_axioms,
+        skipped_axioms=skipped_axioms,
+        result_json=result_json,
+        run_meta=run_meta,
+        score_reference=score_reference,
+        score_firm=score_firm,
+        reviewed_statements_path=reviewed_statements_path,
+    )
 
 
 def _handle_run_error(exc: Exception, result_json: str | None, run_meta: dict | None) -> bool:
@@ -319,11 +372,11 @@ def run_llm(
     run_meta: dict,
 ) -> bool:
     """Run the EL learner backed by a local language model (``LLMOracle``) over an ontology
-    file's signature, scored against the file."""
+    file's signature, then evaluate H against the file post-learning."""
     from learner.oracles.llm_oracle import LLMOracle
+    from utils.el.owl_parser import extract_ontology, extract_signature
     from utils.reasoning.elk_reasoner import ELKReasoner
     from utils.reasoning.java_utils import build_classpath
-    from utils.el.owl_parser import extract_ontology
 
     ontology_path = _resolve_path(args.ontology)
     java_dir = os.path.join(PROJECT_ROOT, "java")
@@ -332,44 +385,52 @@ def run_llm(
     _print_llm_header(args, query_settings, thinking=thinking)
 
     classpath = build_classpath(java_dir)
-    skipped_axioms: list[str] = []
-    target_O = extract_ontology(ontology_path, skipped_axioms)
-
-    print("\n  Starting ELK reasoners …")
     try:
-        # The O-reasoner reasons over the ontology file as the OWL API reads it, which is
-        # also where the signature and roles come from; never seen by the learner.
-        with ELKReasoner(classpath) as h_reasoner, ELKReasoner(classpath) as o_reasoner:
-            print("  ELK reasoners ready.")
-            info = o_reasoner.load_ontology(ontology_path)
+        # Learning phase: only the signature (classes, roles) and H-reasoner exist.
+        # Target axioms and o_reasoner are not loaded until learning has finished.
+        classes, roles = extract_signature(ontology_path)
+        print("\n  Starting ELK H-reasoner …")
+        with ELKReasoner(classpath) as h_reasoner:
+            print("  H-reasoner ready.")
             print(f"\n  Loading model '{args.model}' …")
             with LLMOracle(
                 model_name_or_path=args.model,
-                signature=set(info.classes),
-                roles=set(info.roles),
+                signature=classes,
+                roles=roles,
                 h_reasoner=h_reasoner,
                 settings=query_settings,
                 device=args.device,
                 backend=args.backend,
                 thinking=thinking,
-                truth=o_reasoner,   # labels proposals in the log; never used for learning
                 verbose=args.verbose,
             ) as oracle:
                 print("  Model loaded.")
                 print(f"  Σ = {sorted(oracle.signature)}")
-                print(f"  Roles = {sorted(info.roles)}")
+                print(f"  Roles = {sorted(roles)}")
                 print()
-                run_and_report(
+                result, elapsed, queries = _run_learning(
                     oracle,
                     learner_settings(args, repair=args.repair),
                     verbose=args.verbose,
+                    events_jsonl=args.events_jsonl,
+                )
+
+            # Evaluation phase: LLMOracle is closed; load O and start o_reasoner now.
+            skipped_axioms: list[str] = []
+            target_O = extract_ontology(ontology_path, skipped_axioms)
+            with ELKReasoner(classpath) as o_reasoner:
+                info = o_reasoner.load_ontology(ontology_path)
+                _evaluate_and_report(
+                    oracle,
+                    result,
+                    elapsed,
+                    queries,
                     output=output,
                     o_reasoner=o_reasoner,
                     info=info,
                     target_axioms=target_O,
                     skipped_axioms=skipped_axioms,
                     result_json=args.result_json,
-                    events_jsonl=args.events_jsonl,
                     run_meta=run_meta,
                     score_reference=args.score_reference,
                     score_firm=args.score_firm,

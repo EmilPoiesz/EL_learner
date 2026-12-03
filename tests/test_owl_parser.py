@@ -20,7 +20,7 @@ import pytest
 from rdflib import OWL, RDF, Graph, Namespace, URIRef
 
 from learner.el_types import ELConcept, GCI
-from utils.el.owl_parser import extract_ontology, save_ontology
+from utils.el.owl_parser import extract_ontology, extract_signature, save_ontology
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _NS = "http://example.org/learned#"
@@ -136,3 +136,16 @@ def test_7_local_name_clash(tmp_path):
             h.load_ontology(str(path))
     finally:
         h.close()
+
+
+def test_8_extract_signature_matches_owl_api():
+    from utils.reasoning.elk_reasoner import ELKReasoner
+    from utils.reasoning.java_utils import build_classpath
+
+    with ELKReasoner(build_classpath(os.path.join(_ROOT, "java"))) as reasoner:
+        for name in ("animals", "cell", "football", "generations", "university"):
+            path = os.path.join(_ROOT, "ontologies", f"{name}.owl")
+            classes, roles = extract_signature(path)
+            info = reasoner.load_ontology(path)
+            assert classes == set(info.classes), name
+            assert roles == set(info.roles), name

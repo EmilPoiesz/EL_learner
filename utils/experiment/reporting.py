@@ -145,6 +145,47 @@ class RunOutcome:
     truncated: int
     ended: RoundEvent | None = None
     ref_score: dict | None = None
+    eq_outcomes: dict[str, int] | None = None
+    eq_proposals: list[dict] | None = None
+
+
+def label_eq_proposals(
+    oracle: Oracle,
+    o_reasoner: Callable[[GCI], bool] | None,
+) -> tuple[dict[str, int], list[dict] | None]:
+    """Label *oracle*'s recorded counterexample proposals against *o_reasoner* post-run.
+
+    Returns ``(eq_outcomes, eq_proposals)`` where accepted/rejected counts are split into
+    ``true/false accepted/rejected`` and each proposal gains ``"true": bool``.  When
+    *oracle* has no proposals (e.g. ``ReasonerOracle``) or *o_reasoner* is None, returns
+    the raw records unchanged.
+    """
+    raw_outcomes = getattr(oracle, "eq_outcomes", None)
+    raw_proposals = getattr(oracle, "eq_proposals", None)
+    if raw_proposals is None or o_reasoner is None:
+        outcomes = dict(raw_outcomes) if raw_outcomes else {}
+        return outcomes, (list(raw_proposals) if raw_proposals is not None else None)
+
+    from utils.el.el_syntax import parse_dl_gci
+
+    outcomes: dict[str, int] = {
+        k: v for k, v in (raw_outcomes or {}).items()
+        if k not in ("accepted", "rejected")
+    }
+    labelled: list[dict] = []
+    for rec in raw_proposals:
+        if "true" in rec:
+            true = bool(rec["true"])
+            entry = dict(rec)
+        else:
+            true = bool(o_reasoner(parse_dl_gci(rec["gci"])))
+            entry = {**rec, "true": true}
+        labelled.append(entry)
+        decision = rec.get("decision")
+        if decision in ("accepted", "rejected"):
+            key = f"{'true' if true else 'false'} {decision}"
+            outcomes[key] = outcomes.get(key, 0) + 1
+    return outcomes, labelled
 
 
 def _sorted_query_stats(oracle: Oracle) -> list[tuple[tuple[str, str], dict]]:
@@ -298,7 +339,7 @@ def print_result_report(
     )
     if ended is not None:
         print(f"  Ended: {ended.event}" + (f" ({ended.reason})" if ended.reason else ""))
-    outcomes = getattr(oracle, "eq_outcomes", None)
+    outcomes = outcome.eq_outcomes if outcome.eq_outcomes is not None else getattr(oracle, "eq_outcomes", None)
     if outcomes:
         print("  " + format_outcomes(outcomes))
     for line in queries:
@@ -352,8 +393,8 @@ def build_result_payload(
     oracle = outcome.oracle
     repairs = getattr(oracle, "repair_log", None)
     refuted_list = refuted_statements(oracle, repairs)
-    outcomes = getattr(oracle, "eq_outcomes", None)
-    proposals = getattr(oracle, "eq_proposals", None)
+    outcomes = outcome.eq_outcomes if outcome.eq_outcomes is not None else getattr(oracle, "eq_outcomes", None)
+    proposals = outcome.eq_proposals if outcome.eq_proposals is not None else getattr(oracle, "eq_proposals", None)
     sorted_H = sorted(outcome.H, key=str)
     return {
         **_base_payload("completed", project_root, run_meta),
