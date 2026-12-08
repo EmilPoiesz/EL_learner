@@ -448,6 +448,10 @@ def print_llm_header(
                 f"; its questions sampled afresh at temperature "
                 f"{query_settings.mq.repair_temperature} (never from the cache)"
             )
+        k = getattr(settings.repair, "refutations_to_persist", 1)
+        if k > 1:
+            repair_line += (f"; a refutation lasts the run once its statement is refuted {k} times, "
+                            "until then it is lifted before the next EQ")
         print(f"  Repair   : {repair_line}")
     if not thinking:
         print("  Thinking : off (enable_thinking=False in the chat template)")

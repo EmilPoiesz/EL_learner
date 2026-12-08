@@ -28,6 +28,8 @@ during an EQ: the teacher's proposal   ``repair_from_proposal``    H with the te
 the EQ's counterexample already        ``repair_from_proposal``    the same, for a teacher that
 follows from H                                                     does not use the callback
 each counterexample, new or reused     ``weaken_counterexample``   the counterexample with 𝑅
+before each EQ (only with              ``lift_refutations``        𝑅 with the run's counts: a
+refutations_to_persist above 1)                                    refutation below it is lifted
 =====================================  ==========================  =============================
 
 The repair pipeline from a proposal π (``repair_from_proposal``):
@@ -101,12 +103,21 @@ class HypothesisRepairer:
 
     *enforce_rounds*: the most rounds of dispute and weakening in one repair.  Each
     round refutes something new, so it ends anyway; the cap guards against a bug.
+
+    *refutations_to_persist* (k): how often a statement must be refuted before its
+    refutation lasts the rest of the run.  With 1 (the default) every refutation does.
+    Above 1, a refutation of a statement refuted fewer than k times so far is lifted
+    before the next EQ (``lift_refutations``), so the statement can be asked, and
+    refuted, again: one wrong "no" does not block it for good.
     """
 
     enabled = True                      # a run with repair: each EQ gets the repair callback
 
-    def __init__(self, enforce_rounds: int = 20) -> None:
+    def __init__(self, enforce_rounds: int = 20, refutations_to_persist: int = 1) -> None:
+        if refutations_to_persist < 1:
+            raise ValueError(f"refutations_to_persist must be at least 1, not {refutations_to_persist}")
         self.enforce_rounds = enforce_rounds
+        self.refutations_to_persist = refutations_to_persist
 
     # ------------------------------------------------------------------
     # Entry points (called by learning_loop_controller.LearningLoopController)
@@ -166,6 +177,24 @@ class HypothesisRepairer:
         logger.info("Counterexample %s implies a refuted statement; processed as %s.", gci, weaker)
         return weaker, event
 
+    def lift_refutations(self, oracle: Oracle, eq: int) -> Optional[RepairEvent]:
+        """Before EQ number *eq*: lift every refutation whose statement was refuted fewer
+        than ``refutations_to_persist`` times so far; the rest last the run.  Returns the
+        event (the lifted statements in its notes), or None when nothing was lifted (always
+        with the default 1)."""
+        if self.refutations_to_persist <= 1:
+            return None
+        lifted = [n for n in oracle.refuted if oracle.refutation_counts[n] < self.refutations_to_persist]
+        if not lifted:
+            return None
+        oracle.refuted[:] = [n for n in oracle.refuted if n not in lifted]
+        event = _new_event(eq, f"(before the EQ: refutations seen fewer than {self.refutations_to_persist} times)")
+        event["notes"] = [("lifted", f"{n}  (refuted {oracle.refutation_counts[n]}×)") for n in lifted]
+        event["outcome"] = "refutations lifted"
+        logger.info("Before EQ %d: lifted %d refutation(s) seen fewer than %d times: %s",
+                    eq, len(lifted), self.refutations_to_persist, [str(n) for n in lifted])
+        return event
+
     # ------------------------------------------------------------------
     # The steps, in the pipeline's order (each overridable)
     # ------------------------------------------------------------------
@@ -224,6 +253,10 @@ class HypothesisRepairer:
         if not oracle.refute(q):
             return False
         event["refuted"].append(str(q))
+        k = self.refutations_to_persist
+        if k > 1 and oracle.refutation_counts[q] == k:
+            event.setdefault("notes", []).append(("permanent", f"{q}  (refuted {k}×)"))
+            logger.info("Refutation of %s lasts the run: refuted %d times.", q, k)
         return True
 
     def enforce(self, H: Hypothesis, oracle: Oracle, event: RepairEvent) -> None:
@@ -301,6 +334,7 @@ class Repairer(Protocol):
     def repair_from_proposal(self, H: Hypothesis, proposal: GCI, oracle: Oracle, eq: int) -> RepairResult: ...
     def weaken_counterexample(self, gci: GCI, oracle: Oracle,
                               eq: int) -> tuple[Optional[GCI], Optional[RepairEvent]]: ...
+    def lift_refutations(self, oracle: Oracle, eq: int) -> Optional[RepairEvent]: ...
 
 
 class NoOpRepairer:
@@ -318,6 +352,9 @@ class NoOpRepairer:
     def weaken_counterexample(self, gci: GCI, oracle: Oracle,
                               eq: int) -> tuple[Optional[GCI], Optional[RepairEvent]]:
         return gci, None
+
+    def lift_refutations(self, oracle: Oracle, eq: int) -> Optional[RepairEvent]:
+        return None
 
 
 NO_OP_REPAIRER = NoOpRepairer()

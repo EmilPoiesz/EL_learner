@@ -221,6 +221,10 @@ class LearningLoopController:
             )
             return None
 
+        # Before the EQ: refutations below the run's threshold are lifted
+        # (learner.refutations_to_persist; with the default 1, none ever is).
+        self._record(self.repairer.lift_refutations(self.oracle, self.iteration + 1))
+
         # Line 3: the teacher answers the EQ; with repair, a proposal of its that already
         # follows from H goes to the repair during the EQ (the callback).
         try:

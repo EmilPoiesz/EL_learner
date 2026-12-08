@@ -27,6 +27,8 @@ Test catalogue
 76  learn_el_terminology    — a custom HypothesisRepairer subclass plugs into learning and reporting without touching the loop
 77  learn_el_terminology    — an H-entailed counterexample returned directly from EQ triggers repair when repair=True
 78  learn_el_terminology    — the repair events come back with the run, also when an EQ fails; the repairer keeps nothing between runs
+90  repair                  — refutations_to_persist: a refutation below the count is lifted before the next EQ; at the count it stays
+91  learn_el_terminology    — refutations_to_persist 2: one wrong belief, learning still ends with H ≡ O
 """
 
 from __future__ import annotations
@@ -449,4 +451,36 @@ def test_78_repair_events_come_back_with_the_run():
     fresh = learn_el_terminology(_BeliefOracle(O, wrong, sig),
                                  LearnerSettings(max_eqs=10, phase1=False, repair=True))
     assert again.repairs == fresh.repairs and again.H == fresh.H
-    assert vars(repairer) == {"enforce_rounds": 20}
+    assert vars(repairer) == {"enforce_rounds": 20, "refutations_to_persist": 1}
+
+
+def test_90_refutations_lifted_below_the_count():
+    # A refutation lasts the run only once its statement has been refuted k times; before
+    # that it is lifted before the next EQ, and a later refutation counts again.
+    A, C_ = (ELConcept(frozenset({n})) for n in "AC")
+    oracle = _BeliefOracle(set(), set(), {"A", "C"})
+    ac = GCI(A, C_)
+    assert oracle.refute(ac) and oracle.refutation_counts[ac] == 1
+    assert HypothesisRepairer().lift_refutations(oracle, 2) is None           # k = 1: kept
+    assert oracle.refuted == [ac]
+    k2 = HypothesisRepairer(refutations_to_persist=2)
+    event = k2.lift_refutations(oracle, 2)                                       # refuted once: lifted
+    assert oracle.refuted == [] and [label for label, _ in event["notes"]] == ["lifted"]
+    ev = {"refuted": [], "culprits": [], "weakened": []}
+    assert k2.record_refutation(ac, oracle, ev)                                  # refuted again: 2
+    assert ev["notes"][0][0] == "permanent" and oracle.refutation_counts[ac] == 2
+    assert k2.lift_refutations(oracle, 3) is None and oracle.refuted == [ac]    # it stays
+    oracle.start_run()
+    assert oracle.refuted == [] and not oracle.refutation_counts
+    with pytest.raises(ValueError):
+        HypothesisRepairer(refutations_to_persist=0)
+
+
+def test_91_learning_with_refutations_to_persist():
+    lays = lambda f: ELConcept(existentials=frozenset({("lays", f)}))
+    O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, lays(_EGG))}
+    oracle = _BeliefOracle(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird", "Egg"})
+    settings = LearnerSettings(max_eqs=10, phase1=False, repair=HypothesisRepairer(refutations_to_persist=2))
+    H = learn_el_terminology(oracle, settings).H
+    assert all(entails(H, ax) for ax in O)
+    assert not entails(H, GCI(_BIRD, _BACKBONE))

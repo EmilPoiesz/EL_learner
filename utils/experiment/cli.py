@@ -10,6 +10,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from learner.el_algorithm import LearnerSettings
+from learner.repair import HypothesisRepairer
 from utils.experiment.reporting import ReportSpec
 
 if TYPE_CHECKING:
@@ -94,6 +95,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--repair", action=argparse.BooleanOptionalAction, default=False,
         help="When a counterexample proposal already follows from H, ask about the parts of the H axioms "
              "it follows from, refute denied parts, and weaken H (--oracle signature only).",
+    )
+
+    learner_grp.add_argument(
+        "--refutations-to-persist", type=int, default=1, metavar="K",
+        help="With --repair: refutations a statement needs before its refutation lasts the run "
+             "(default 1: every refutation does; above 1, one below K is lifted before the next EQ).",
     )
 
     # --- LLMOracle options ---
@@ -232,6 +239,10 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -
         args, config_resolved = parser.parse_args(argv), None
     if args.repair and args.oracle == "reasoner":
         parser.error("--repair needs --oracle signature (ELK never proposes a statement H already implies)")
+    if args.refutations_to_persist < 1:
+        parser.error("--refutations-to-persist must be at least 1")
+    if args.refutations_to_persist != 1 and not args.repair:
+        parser.error("--refutations-to-persist needs --repair")
     args._config_resolved = config_resolved
     return args
 
@@ -249,7 +260,8 @@ def learner_settings(args: argparse.Namespace) -> LearnerSettings:
         max_failed_eqs=args.max_failed_eqs,
         reuse_counterexamples=args.reuse_counterexamples,
         saturation=args.saturation,
-        repair=args.repair,
+        repair=(HypothesisRepairer(refutations_to_persist=args.refutations_to_persist)
+                if args.repair and args.refutations_to_persist != 1 else args.repair),
     )
 
 

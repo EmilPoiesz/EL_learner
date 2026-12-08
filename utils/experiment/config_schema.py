@@ -105,6 +105,10 @@ OPTIONS: tuple[Option, ...] = (
     Option("learner.repair", "bool",
            "Dispute and weaken H axioms immediately during an EQ when a proposal already follows from H.",
            flag="--repair", default=False),
+    Option("learner.refutations_to_persist", "int",
+           "With learner.repair: refutations a statement needs before its refutation lasts the run "
+           "(1: every refutation does; above 1, one below the count is lifted before the next EQ).",
+           flag="--refutations-to-persist", default=1),
     Option("learner.saturation", "choice", "Order and pruning strategy for right-side saturation.",
            flag="--saturation", default="paper", choices=("paper", "hierarchy")),
     # --- Oracle ---
