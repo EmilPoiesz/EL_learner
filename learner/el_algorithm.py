@@ -147,7 +147,11 @@ def learn_el_terminology(
                 # Line 10: Add α (and any new decomposition links) to H
                 extended = loop.commit_round(counterexample, alpha, links)
 
-                # Reuse: the same counterexample again while H misses it, else back to Line 3
+                # Reuse: the same counterexample again while H misses it, else back to Line 3.
+                # Measured 2026-12-03 (no Phase 1, hierarchy saturation): with a reasoner as the
+                # teacher it saved 29 of 857 EQs (3.4%; 7 ontologies × 5 seeds) and never cost one;
+                # with an LLM teacher it fired once in 432 rounds, since nearly all of an LLM's
+                # counterexamples have a concept name on the left, which one round covers.
                 counterexample = loop.reuse(counterexample) if extended and cfg.reuse_counterexamples else None
     except OracleError as exc:
         loop.stop_on_error(exc)
