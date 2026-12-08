@@ -20,7 +20,6 @@ from learner.el_types import ELConcept, GCI
 from learner.el_o_essentials import compute_left_essential, compute_right_essential, normalise_counterexample
 from learner.hypothesis import Hypothesis
 from learner.learning_loop_controller import (
-    CHECK_REASON,
     EventKind,
     LearningLoopController,
     RoundEvent,
@@ -31,7 +30,6 @@ from learner.repair import RepairEvent, RepairSpec
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "CHECK_REASON",
     "EventKind",
     "LearnerSettings",
     "LearningResult",
@@ -94,8 +92,8 @@ def learn_el_terminology(
         logger.info("=== Phase 2: Iterative refinement ===")
         # Line 3: Ask the teacher for a positive counterexample C ⊑ D (not entailed by H).
         # With repair (not in the paper), taking the next counterexample can also weaken H:
-        # the check at the round's start and a repair from a proposal drop or cut axioms of H,
-        # which the paper's H never loses (learner/repair.py).
+        # a repair from a proposal drops or cuts axioms of H, which the paper's H never loses
+        # (learner/repair.py).
         while (counterexample := loop.next_counterexample()) is not None:
 
             # Lines 4–10 for this counterexample.  With reuse_counterexamples (not in the

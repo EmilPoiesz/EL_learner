@@ -23,8 +23,6 @@ between calls; the learning loop keeps the events (``LearningResult.repairs``).
 =====================================  ==========================  =============================
 When                                   Entry point                 Makes consistent
 =====================================  ==========================  =============================
-each round's start (also before a      ``check_refuted``           H with 𝑅: H entails no
-reused round)                                                      refuted statement
 during an EQ: the teacher's proposal   ``repair_from_proposal``    H with the teacher's own
 π already follows from H               (the EQ's repair callback)  answers (the pipeline below)
 the EQ's counterexample already        ``repair_from_proposal``    the same, for a teacher that
@@ -45,7 +43,7 @@ The repair pipeline from a proposal π (``repair_from_proposal``):
      GCI implying a refuted statement without asking.
   4. **Enforce & weaken** (``enforce`` / ``weaken``): drop conjuncts from H that
      imply a refuted statement and dispute remaining justifications until H
-     entails no refuted statement (also checked at each round's start, ``check_refuted``).
+     entails no refuted statement.
   5. **Resolve the proposal** (``resolve_proposal``): if H now misses π and the
      teacher confirms it on its own, hand it back (``RepairResult.confirmed``): it is
      this EQ's counterexample, learned in the same round.
@@ -92,9 +90,9 @@ logger = logging.getLogger(__name__)
 
 class HypothesisRepairer:
     """The repair policy: its settings and the steps of a repair.  It keeps nothing
-    between calls: each entry point (``check_refuted``, ``repair_from_proposal``,
-    ``weaken_counterexample``) takes the H to repair and the teacher, and returns its
-    event, so one repairer serves any number of runs.
+    between calls: each entry point (``repair_from_proposal``, ``weaken_counterexample``)
+    takes the H to repair and the teacher, and returns its event, so one repairer serves
+    any number of runs.
 
     Subclass and override individual steps (``is_denied``, ``select_culprits``,
     ``record_refutation``, ``dispute``, ``weaken``, ``enforce``, ``resolve_proposal``,
@@ -113,20 +111,6 @@ class HypothesisRepairer:
     # ------------------------------------------------------------------
     # Entry points (called by learning_loop_controller.LearningLoopController)
     # ------------------------------------------------------------------
-
-    def check_refuted(self, H: Hypothesis, oracle: Oracle, eq: int) -> Optional[RepairEvent]:
-        """At each round's start: weaken *H* until it entails no refuted statement.  Returns
-        the check's event (its ``weakened`` lists what changed in H), or None when H
-        entailed none.  *eq* is the number of EQs asked so far: the check comes after
-        that EQ's round, before the next round (a new EQ or a reused counterexample)."""
-        if not any(H.entails(n) for n in oracle.refuted):
-            return None
-        event = _new_event(eq, "(check at the next round's start)")
-        with step(Step.REPAIR):
-            self.enforce(H, oracle, event)
-        event["outcome"] = "H still entails a refuted statement" if event.get("still_entailed") else "repaired"
-        logger.info("Repair check after EQ %d: refuted %s; weakened %s", eq, event["refuted"], event["weakened"])
-        return event
 
     def repair_from_proposal(self, H: Hypothesis, proposal: GCI, oracle: Oracle, eq: int) -> RepairResult:
         """Repair *H* from one *proposal* π that follows from it (the pipeline in the module
@@ -259,7 +243,7 @@ class HypothesisRepairer:
             self.weaken(H, oracle, event)
 
         # Cap reached: record remaining refuted entailments so the outcome does not read "repaired".
-        # The check at the next EQ (check_refuted) tries again.
+        # A later repair that refutes something tries again: enforce looks at all of 𝑅.
         left = [n for n in oracle.refuted if H.entails(n)]
         if left:
             event["still_entailed"] = [str(n) for n in left]
@@ -314,7 +298,6 @@ class Repairer(Protocol):
 
     enabled: bool                       # False: a run without repair (no EQ gets the callback)
 
-    def check_refuted(self, H: Hypothesis, oracle: Oracle, eq: int) -> Optional[RepairEvent]: ...
     def repair_from_proposal(self, H: Hypothesis, proposal: GCI, oracle: Oracle, eq: int) -> RepairResult: ...
     def weaken_counterexample(self, gci: GCI, oracle: Oracle,
                               eq: int) -> tuple[Optional[GCI], Optional[RepairEvent]]: ...
@@ -328,9 +311,6 @@ class NoOpRepairer:
     """
 
     enabled = False
-
-    def check_refuted(self, H: Hypothesis, oracle: Oracle, eq: int) -> Optional[RepairEvent]:
-        return None
 
     def repair_from_proposal(self, H: Hypothesis, proposal: GCI, oracle: Oracle, eq: int) -> RepairResult:
         return RepairResult(False, RepairExit.UNCHANGED)       # no repair: H stays as it is
@@ -387,7 +367,7 @@ class RepairEvent(TypedDict, total=False):
     """What one repair step did, returned with it; the learning loop keeps them in order
     (``LearningResult.repairs``) and the report prints them (``print_repairs``)."""
 
-    eq: int                       # the EQ it belongs to; the round-start check: EQs asked so far
+    eq: int                       # the EQ it belongs to
     proposal: str                 # π, or what else was repaired from, in brackets
     culprits: list[str]
     refuted: list[str]
