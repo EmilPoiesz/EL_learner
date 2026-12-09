@@ -109,6 +109,10 @@ OPTIONS: tuple[Option, ...] = (
            "With learner.repair: refutations a statement needs before its refutation lasts the run "
            "(1: every refutation does; above 1, one below the count is lifted before the next EQ).",
            flag="--refutations-to-persist", default=1),
+    Option("learner.prune_fillers", "bool",
+           "With learner.repair: prune only the refuted sub-parts inside existential fillers "
+           "instead of dropping the whole existential conjunct.",
+           flag="--prune-fillers", default=False),
     Option("learner.saturation", "choice", "Order and pruning strategy for right-side saturation.",
            flag="--saturation", default="paper", choices=("paper", "hierarchy")),
     # --- Oracle ---

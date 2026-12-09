@@ -29,6 +29,8 @@ Test catalogue
 78  learn_el_terminology    — the repair events come back with the run, also when an EQ fails; the repairer keeps nothing between runs
 90  repair                  — refutations_to_persist: a refutation below the count is lifted before the next EQ; at the count it stays
 91  learn_el_terminology    — refutations_to_persist 2: one wrong belief, learning still ends with H ≡ O
+92  repair                  — prune_fillers: a refuted part inside an existential filler is pruned (depth 1 and 2); a refuted conjunction drops it
+93  repair                  — prune_fillers: the repair prunes only the refuted filler part, H still entails π, nothing re-learned
 """
 
 from __future__ import annotations
@@ -451,7 +453,7 @@ def test_78_repair_events_come_back_with_the_run():
     fresh = learn_el_terminology(_BeliefOracle(O, wrong, sig),
                                  LearnerSettings(max_eqs=10, phase1=False, repair=True))
     assert again.repairs == fresh.repairs and again.H == fresh.H
-    assert vars(repairer) == {"enforce_rounds": 20, "refutations_to_persist": 1}
+    assert vars(repairer) == {"enforce_rounds": 20, "refutations_to_persist": 1, "prune_fillers": False}
 
 
 def test_90_refutations_lifted_below_the_count():
@@ -484,3 +486,47 @@ def test_91_learning_with_refutations_to_persist():
     H = learn_el_terminology(oracle, settings).H
     assert all(entails(H, ax) for ax in O)
     assert not entails(H, GCI(_BIRD, _BACKBONE))
+
+
+def test_92_prune_fillers_depth1_depth2_and_compound_fallback():
+    # Depth 1: Bird ⊑ Animal ⊓ ∃lays.(Animal ⊓ Egg) with Bird ⊑ ∃lays.Animal refuted
+    # keeps Bird ⊑ Animal ⊓ ∃lays.Egg instead of dropping the whole existential.
+    oracle = _BeliefOracle(set(), set(), {"Animal", "Bird", "Egg"})
+    oracle.refute(GCI(_BIRD, _lays("Animal")))
+    ax = GCI(_BIRD, ELConcept(frozenset({"Animal"}), frozenset({("lays", ELConcept(frozenset({"Animal", "Egg"})))})))
+    pruner = HypothesisRepairer(prune_fillers=True)
+    weaker, changed = pruner._drop_refuted_conjuncts(ax, oracle)
+    expected = GCI(_BIRD, ELConcept(frozenset({"Animal"}), frozenset({("lays", _EGG)})))
+    assert changed and weaker == expected
+
+    # Depth 2: A ⊑ ∃r.(B ⊓ ∃s.(C ⊓ D)) with A ⊑ ∃r.(∃s.C) refuted keeps ∃r.(B ⊓ ∃s.D).
+    A, B, C_, D = (ELConcept(frozenset({n})) for n in "ABCD")
+    ex = lambda r, f: ELConcept(existentials=frozenset({(r, f)}))
+    oracle2 = _BeliefOracle(set(), set(), {"A", "B", "C", "D"})
+    oracle2.refute(GCI(A, ex("r", ex("s", C_))))
+    deep = GCI(A, ex("r", ELConcept(frozenset({"B"}), frozenset({("s", ELConcept(frozenset({"C", "D"})))}))))
+    weaker2, changed2 = pruner._drop_refuted_conjuncts(deep, oracle2)
+    expected2 = GCI(A, ex("r", ELConcept(frozenset({"B"}), frozenset({("s", D)}))))
+    assert changed2 and weaker2 == expected2
+
+    # Compound refutation fallback: when the conjunction itself is in R (not either part),
+    # the whole existential is still dropped.
+    oracle3 = _BeliefOracle(set(), set(), {"Animal", "Bird", "Egg"})
+    oracle3.refute(GCI(_BIRD, _lays("Animal", "Egg")))
+    weaker3, changed3 = pruner._drop_refuted_conjuncts(GCI(_BIRD, _lays("Animal", "Egg")), oracle3)
+    assert changed3 and weaker3 is None
+
+
+def test_93_repair_with_prune_fillers_keeps_valid_sibling_in_place():
+    # H has Bird ⊑ Animal ⊓ ∃lays.(Animal ⊓ Egg); proposal is Bird ⊑ ∃lays.Egg.
+    # With prune_fillers=True, repair removes only Animal from the filler, so H directly
+    # becomes Bird ⊑ Animal ⊓ ∃lays.Egg and exits STILL_IMPLIED without re-asking or re-learning.
+    O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, _lays("Egg"))}
+    bad = GCI(_BIRD, ELConcept(frozenset({"Animal"}), frozenset({("lays", ELConcept(frozenset({"Animal", "Egg"})))})))
+    oracle = _BeliefOracle(O, {bad}, {"Animal", "Bird", "Egg"})
+    H = Hypothesis({bad}, oracle.h_reasoner)
+    proposal = GCI(_BIRD, _lays("Egg"))
+    res = HypothesisRepairer(prune_fillers=True).repair_from_proposal(H, proposal, oracle, eq=1)
+    assert res.changed and res.exit == RepairExit.STILL_IMPLIED and res.confirmed is None
+    assert H.entails(proposal) and not H.entails(GCI(_BIRD, _lays("Animal")))
+    assert H.axioms == {GCI(_BIRD, ELConcept(frozenset({"Animal"}), frozenset({("lays", _EGG)})))}

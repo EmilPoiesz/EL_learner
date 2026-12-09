@@ -102,6 +102,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="With --repair: refutations a statement needs before its refutation lasts the run "
              "(default 1: every refutation does; above 1, one below K is lifted before the next EQ).",
     )
+    learner_grp.add_argument(
+        "--prune-fillers", action=argparse.BooleanOptionalAction, default=False,
+        help="With --repair: prune only the refuted sub-parts inside existential fillers "
+             "instead of dropping the whole existential conjunct.",
+    )
 
     # --- LLMOracle options ---
     llm_grp = parser.add_argument_group("LLMOracle options")
@@ -243,6 +248,8 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -
         parser.error("--refutations-to-persist must be at least 1")
     if args.refutations_to_persist != 1 and not args.repair:
         parser.error("--refutations-to-persist needs --repair")
+    if args.prune_fillers and not args.repair:
+        parser.error("--prune-fillers needs --repair")
     args._config_resolved = config_resolved
     return args
 
@@ -260,8 +267,10 @@ def learner_settings(args: argparse.Namespace) -> LearnerSettings:
         max_failed_eqs=args.max_failed_eqs,
         reuse_counterexamples=args.reuse_counterexamples,
         saturation=args.saturation,
-        repair=(HypothesisRepairer(refutations_to_persist=args.refutations_to_persist)
-                if args.repair and args.refutations_to_persist != 1 else args.repair),
+        repair=(HypothesisRepairer(refutations_to_persist=args.refutations_to_persist,
+                                   prune_fillers=args.prune_fillers)
+                if args.repair and (args.refutations_to_persist != 1 or args.prune_fillers)
+                else args.repair),
     )
 
 

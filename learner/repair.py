@@ -113,11 +113,13 @@ class HypothesisRepairer:
 
     enabled = True                      # a run with repair: each EQ gets the repair callback
 
-    def __init__(self, enforce_rounds: int = 20, refutations_to_persist: int = 1) -> None:
+    def __init__(self, enforce_rounds: int = 20, refutations_to_persist: int = 1,
+                 prune_fillers: bool = False) -> None:
         if refutations_to_persist < 1:
             raise ValueError(f"refutations_to_persist must be at least 1, not {refutations_to_persist}")
         self.enforce_rounds = enforce_rounds
         self.refutations_to_persist = refutations_to_persist
+        self.prune_fillers = prune_fillers
 
     # ------------------------------------------------------------------
     # Entry points (called by learning_loop_controller.LearningLoopController)
@@ -300,12 +302,49 @@ class HypothesisRepairer:
             H.replace(axioms)
         return changed
 
+    def _weaken_part(self, lhs: ELConcept, part: ELConcept, oracle: Oracle,
+                     wrap=lambda c: c) -> Optional[ELConcept]:
+        """Recursively prune refuted sub-parts inside an existential filler when
+        ``prune_fillers`` is enabled; returns None when the whole part must be dropped."""
+        if not oracle.is_refuted(GCI(lhs, wrap(part))):
+            return part
+        if part.existentials:
+            (role, filler), = part.existentials
+            kept = []
+            for sp in rhs_conjuncts(filler):
+                w = self._weaken_part(
+                    lhs, sp, oracle,
+                    wrap=lambda inner, r=role, outer=wrap: outer(ELConcept(existentials=frozenset({(r, inner)}))),
+                )
+                if w is not None:
+                    kept.append(w)
+            if kept:
+                candidate = ELConcept(existentials=frozenset({(role, conjoin(kept))}))
+                if not oracle.is_refuted(GCI(lhs, wrap(candidate))):
+                    return candidate
+        return None
+
     def _drop_refuted_conjuncts(self, gci: GCI, oracle: Oracle) -> tuple[Optional[GCI], bool]:
         """Return *(weaker_or_None, changed)* after dropping right-hand conjuncts
-        that imply a refuted statement."""
+        that imply a refuted statement (or pruning inside existential fillers when
+        ``prune_fillers`` is enabled)."""
         parts = rhs_conjuncts(gci.rhs)
-        keep = [c for c in parts if not oracle.is_refuted(GCI(gci.lhs, c))]
-        if len(keep) == len(parts):
+        if not self.prune_fillers:
+            keep = [c for c in parts if not oracle.is_refuted(GCI(gci.lhs, c))]
+            if len(keep) == len(parts):
+                return gci, False
+            return (GCI(gci.lhs, conjoin(keep)) if keep else None), True
+        keep = []
+        changed = False
+        for c in parts:
+            w = self._weaken_part(gci.lhs, c, oracle)
+            if w is None:
+                changed = True
+            else:
+                if w != c:
+                    changed = True
+                keep.append(w)
+        if not changed:
             return gci, False
         return (GCI(gci.lhs, conjoin(keep)) if keep else None), True
 

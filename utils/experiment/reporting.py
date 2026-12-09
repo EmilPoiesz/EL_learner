@@ -452,6 +452,8 @@ def print_llm_header(
         if k > 1:
             repair_line += (f"; a refutation lasts the run once its statement is refuted {k} times, "
                             "until then it is lifted before the next EQ")
+        if getattr(settings.repair, "prune_fillers", False):
+            repair_line += "; weakening prunes refuted sub-parts inside existential fillers"
         print(f"  Repair   : {repair_line}")
     if not thinking:
         print("  Thinking : off (enable_thinking=False in the chat template)")
