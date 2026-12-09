@@ -31,6 +31,7 @@ Test catalogue
 91  learn_el_terminology    — refutations_to_persist 2: one wrong belief, learning still ends with H ≡ O
 92  repair                  — prune_fillers: a refuted part inside an existential filler is pruned (depth 1 and 2); a refuted conjunction drops it
 93  repair                  — prune_fillers: the repair prunes only the refuted filler part, H still entails π, nothing re-learned
+94  reporting               — the refuted list reported is the one at the end of the run (lifted refutations not in it)
 """
 
 from __future__ import annotations
@@ -530,3 +531,16 @@ def test_93_repair_with_prune_fillers_keeps_valid_sibling_in_place():
     assert res.changed and res.exit == RepairExit.STILL_IMPLIED and res.confirmed is None
     assert H.entails(proposal) and not H.entails(GCI(_BIRD, _lays("Animal")))
     assert H.axioms == {GCI(_BIRD, ELConcept(frozenset({"Animal"}), frozenset({("lays", _EGG)})))}
+
+
+def test_94_reported_refuted_list_is_the_one_at_the_end_of_the_run():
+    # With refutations_to_persist above 1 the refuted list can end empty while the repair
+    # events refuted statements (they were lifted): the report gives the list as it ended,
+    # not every statement the events ever refuted.
+    from utils.experiment.reporting import refuted_statements
+
+    refuted_then_lifted = [{"eq": 3, "refuted": ["Bird ⊑ Backbone"]},
+                           {"eq": 4, "refuted": [], "notes": [("lifted", "Bird ⊑ Backbone  (refuted 1×)")]}]
+    assert refuted_statements([], refuted_then_lifted) == []
+    assert refuted_statements(["Bird ⊑ Backbone"], refuted_then_lifted[:1]) == ["Bird ⊑ Backbone"]
+    assert refuted_statements(["Bird ⊑ Backbone"], []) == []          # no repair, nothing to report

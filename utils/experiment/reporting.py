@@ -200,13 +200,12 @@ def query_report(source: OracleSnapshot | object, seconds: float) -> list[str]:
 
 
 def refuted_statements(refuted: Sequence[str], repairs: Sequence[dict]) -> list[str]:
-    """Active refuted statements when repairs occurred (falls back to event logs if
-    *refuted* is empty)."""
+    """The refuted list 𝑅 at the end of the run, when repairs occurred.  It can be empty
+    although the repair events refuted statements: with learner.refutations_to_persist
+    above 1 those were lifted (the events' notes say when)."""
     if not repairs:
         return []
-    if refuted:
-        return list(refuted)
-    return list(dict.fromkeys(r for ev in repairs for r in ev.get("refuted", ())))
+    return list(refuted)
 
 
 def print_repairs(repairs: Sequence[dict], refuted: Sequence[str] = ()) -> None:
