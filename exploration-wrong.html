@@ -375,7 +375,29 @@ body.cx-use-raw .cx-rev { display: none; }
   border-radius: 999px; cursor: pointer; vertical-align: middle; }
 .cx-switch span { margin: 0; }
 .panel-head .cx-switch { margin-left: 0; }
+.chart-tip { position: fixed; z-index: 90; pointer-events: none; max-width: 340px; padding: 8px 11px;
+  border-radius: 7px; background: var(--surface); color: var(--ink); border: 1px solid var(--rule);
+  box-shadow: 0 6px 20px rgba(0,0,0,.14); font: 400 13px/1.35 var(--body); opacity: 0; transition: opacity .1s; }
+.chart-tip.show { opacity: 1; }
+.chart-tip .tip-head { display: flex; align-items: baseline; gap: 7px; margin-bottom: 2px; }
+.chart-tip .tip-id { font: 600 12px/1 var(--mono); color: var(--accent); flex: none; }
+.chart-tip .tip-title { font-weight: 600; color: var(--ink); }
+.chart-tip .tip-change { font-size: 12px; color: var(--muted); font-family: var(--mono); word-break: break-word; }
+.chart a.exp-link:hover text.axis.exp, .chart a.exp-link:focus text.axis.exp { fill: var(--accent); font-weight: 600; }
 .cx-switch:hover { border-color: var(--accent); }
+/* Ontology tab bar on O-reviewed page (reviewed.html). */
+.rev-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 22px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+.rev-tab { display: inline-flex; align-items: center; gap: 10px; padding: 9px 16px; border-radius: 8px;
+  border: 1px solid var(--rule); background: var(--surface); color: var(--muted); cursor: pointer;
+  font: 600 14px/1.2 var(--head); letter-spacing: .04em; text-transform: uppercase; transition: border-color .15s, background .15s, color .15s; }
+.rev-tab .rev-counts { font: 400 12.5px/1.2 var(--body); text-transform: none; letter-spacing: 0; color: var(--muted); }
+.rev-tab:hover { color: var(--ink); border-color: var(--muted); }
+.rev-tab[aria-selected="true"] { color: var(--ink); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.rev-tab[data-onto="animals"][aria-selected="true"] { color: var(--animals); border-color: var(--animals); background: color-mix(in srgb, var(--animals) 11%, var(--surface)); }
+.rev-tab[data-onto="university"][aria-selected="true"] { color: var(--university); border-color: var(--university); background: color-mix(in srgb, var(--university) 11%, var(--surface)); }
+.rev-panel[hidden] { display: none; }
+.rev-panel > h2:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.rev-panel h3 { margin-top: 24px; }
 .cx-sw-track { position: relative; box-sizing: border-box; width: 32px; height: 16px; border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 22%, var(--code-bg)); border: 1px solid var(--accent); flex: 0 0 auto; }
 .cx-sw-knob { position: absolute; top: 50%; left: 1px; width: 12px; height: 12px; border-radius: 50%;
@@ -670,7 +692,7 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
 <nav class="subnav" aria-label="Sub-pages"><a href="exploration-wrong.html" aria-current="page">Wrong answers</a><a href="exploration-mistakes.html">Finding mistakes</a><a href="exploration-beliefs.html">What is learned</a><a href="exactlearner-repair.html">Repair</a></nav></div>
 <div class="page no-rail">
 <main>
-<header class="top"><h1>Exploration: wrong answers</h1><span class="meta">Not in the paper; built on Algorithm 1 (see ExactLearner) · built 2026-12-14 08:55</span><p>How one wrong answer of the teacher enters H, spreads, and stays. Simulated with ELK as the teacher, on animals.</p></header>
+<header class="top"><h1>Exploration: wrong answers</h1><span class="meta">Not in the paper; built on Algorithm 1 (see ExactLearner) · built 2026-12-14 11:08</span><p>How one wrong answer of the teacher enters H, spreads, and stays. Simulated with ELK as the teacher, on animals.</p></header>
 <!-- The ExactLearner exploration sub-page "Wrong answers" (scripts/eq_site.py wraps it in the site's shell).
      A <section> with data-toc="…" gets a contents entry. Split from exploration.html on 2026-11-25. -->
 
@@ -859,6 +881,50 @@ document.addEventListener("click", (e) => {
     if (el.scrollWidth > el.clientWidth) el.scrollLeft = el.scrollWidth;
   });
 });
+(function () {
+  // Instant hover tooltip for cexXX labels on the F1 chart.
+  const links = document.querySelectorAll(".chart a.exp-link");
+  if (!links.length) return;
+  const tip = document.createElement("div");
+  tip.className = "chart-tip";
+  tip.setAttribute("role", "tooltip");
+  document.body.appendChild(tip);
+  function show(el) {
+    const id = el.dataset.exp || "";
+    const title = el.dataset.tipTitle || "";
+    const change = el.dataset.tipChange || "";
+    tip.textContent = "";
+    const head = document.createElement("div"); head.className = "tip-head";
+    const idEl = document.createElement("span"); idEl.className = "tip-id"; idEl.textContent = id;
+    head.appendChild(idEl);
+    if (title) {
+      const tEl = document.createElement("span"); tEl.className = "tip-title"; tEl.textContent = title;
+      head.appendChild(tEl);
+    }
+    tip.appendChild(head);
+    if (change && change !== title) {
+      const cEl = document.createElement("div"); cEl.className = "tip-change"; cEl.textContent = change;
+      tip.appendChild(cEl);
+    }
+    tip.classList.add("show");
+    const r = el.getBoundingClientRect();
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let left = r.left + r.width / 2 - tw / 2;
+    left = Math.max(10, Math.min(window.innerWidth - tw - 10, left));
+    let top = r.top - th - 8;
+    if (top < 10) top = r.bottom + 8;
+    tip.style.left = left + "px";
+    tip.style.top = top + "px";
+  }
+  function hide() { tip.classList.remove("show"); }
+  links.forEach((el) => {
+    el.addEventListener("mouseenter", () => show(el));
+    el.addEventListener("mouseleave", hide);
+    el.addEventListener("focus", () => show(el));
+    el.addEventListener("blur", hide);
+  });
+  document.querySelectorAll(".chart-scroll").forEach((s) => s.addEventListener("scroll", hide, { passive: true }));
+})();
 (function () {
   // Slideshows: wrap the children of each .slides in a snapping track, with ‹ ›, a counter and a chip per slide.
   for (const box of document.querySelectorAll(".slides")) {
