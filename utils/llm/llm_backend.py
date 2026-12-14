@@ -30,6 +30,20 @@ BACKENDS = LOCAL_BACKENDS + API_BACKENDS
 # Seed offset isolating fresh repair sampling streams from the main sampling stream.
 _REPAIR_SEED_OFFSET = 1_000_003
 
+# Supported reasoning-effort levels in ascending order.
+REASONING_EFFORTS = ("low", "medium", "high")
+
+
+def lower_reasoning_effort(current: str | None) -> str | None:
+    """Return the next lower reasoning effort after a truncated response, or ``None``
+    if already at ``"low"``.  An unset effort (``None``, typically a model's ``"medium"``
+    default) steps down to ``"low"``."""
+    if current == "high":
+        return "medium"
+    if current in ("medium", None):
+        return "low"
+    return None
+
 # Ollama's sampling defaults, which upstream's requests (options: num_predict only)
 # ran under; the temperature is set per oracle.  Its repeat_last_n (64) window has
 # no vLLM/transformers counterpart: the penalty here covers the whole prompt.
@@ -210,11 +224,30 @@ class LLMBackend(ABC):
                 model_name,
             )
 
+    @property
+    def supports_reasoning_effort(self) -> bool:
+        """Whether passing a ``reasoning_effort`` override affects generation (Harmony
+        chat templates like gpt-oss, remote APIs, or backends explicitly configured with one)."""
+        return self.harmony or "reasoning_effort" in self.template_kwargs
+
+    def _effective_template_kwargs(self, reasoning_effort: str | None = None) -> dict:
+        if reasoning_effort is None:
+            return self.template_kwargs
+        return {**self.template_kwargs, "reasoning_effort": reasoning_effort}
+
     @abstractmethod
-    def generate(self, messages: list[dict], config: dict, *, fresh: bool = False) -> str:
+    def generate(
+        self,
+        messages: list[dict],
+        config: dict,
+        *,
+        fresh: bool = False,
+        reasoning_effort: str | None = None,
+    ) -> str:
         """Generate a response for *messages* under *config* (``max_new_tokens``,
         ``do_sample``, optional ``temperature``/``top_k``/``top_p``/``repetition_penalty``).
-        ``fresh=True`` draws from an isolated sampling RNG stream (for repair questions)."""
+        ``fresh=True`` draws from an isolated sampling RNG stream (for repair questions).
+        Optional ``reasoning_effort`` overrides the backend's default for this call."""
 
     def build_messages(self, system: str, prompt: str) -> list[dict]:
         """Format *system* and *prompt* as chat messages, folding *system* into the
@@ -226,12 +259,18 @@ class LLMBackend(ABC):
             {"role": "user", "content": prompt},
         ]
 
-    def cache_params(self, max_new_tokens: int, sampling: dict | None) -> dict:
+    def cache_params(
+        self,
+        max_new_tokens: int,
+        sampling: dict | None,
+        *,
+        reasoning_effort: str | None = None,
+    ) -> dict:
         """Cache-key parameters for a generation request."""
         params = {
             "max_new_tokens": max_new_tokens,
             **(sampling or {"do_sample": False}),
-            **self.template_kwargs,
+            **self._effective_template_kwargs(reasoning_effort),
         }
         # Omit "backend" for "hf" to preserve cache-key compatibility with pre-vLLM caches.
         if self.name != "hf":
@@ -242,7 +281,7 @@ class LLMBackend(ABC):
         """Strip cache-only keys from *params* before passing to :meth:`generate`."""
         return {
             k: v for k, v in params.items()
-            if k not in ("seed", "backend") and k not in self.template_kwargs
+            if k not in ("seed", "backend", "reasoning_effort") and k not in self.template_kwargs
         }
 
     def is_reasoning(self, response: str) -> bool:
@@ -328,11 +367,19 @@ class VLLMBackend(LLMBackend):
         self._repair_rng = random.Random(seed + _REPAIR_SEED_OFFSET)
         self._probe_template(self.tokenizer, self.template_kwargs, model_name_or_path)
 
-    def generate(self, messages: list[dict], config: dict, *, fresh: bool = False) -> str:
+    def generate(
+        self,
+        messages: list[dict],
+        config: dict,
+        *,
+        fresh: bool = False,
+        reasoning_effort: str | None = None,
+    ) -> str:
         from vllm import SamplingParams
 
         prompt = self.tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True, **self.template_kwargs,
+            messages, tokenize=False, add_generation_prompt=True,
+            **self._effective_template_kwargs(reasoning_effort),
         )
         max_tokens = config["max_new_tokens"]
         # Only a harmony model's text needs its special tokens (the channel markers).
@@ -448,11 +495,19 @@ class HFBackend(LLMBackend):
             if cuda and saved[1] is not None:
                 torch.cuda.set_rng_state_all(saved[1])
 
-    def generate(self, messages: list[dict], config: dict, *, fresh: bool = False) -> str:
+    def generate(
+        self,
+        messages: list[dict],
+        config: dict,
+        *,
+        fresh: bool = False,
+        reasoning_effort: str | None = None,
+    ) -> str:
         from transformers import GenerationConfig
 
         generation_config = GenerationConfig(**config, pad_token_id=self.pad_token_id)
-        template = {"tokenizer_encode_kwargs": self.template_kwargs} if self.template_kwargs else {}
+        tk = self._effective_template_kwargs(reasoning_effort)
+        template = {"tokenizer_encode_kwargs": tk} if tk else {}
         rng_ctx = self._repair_stream() if (fresh and config.get("do_sample")) else nullcontext()
         decoding = {"skip_special_tokens": False} if self.harmony else {}
         with rng_ctx:

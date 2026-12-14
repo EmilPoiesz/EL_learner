@@ -30,7 +30,7 @@ from learner.prompts.counterexample_parser import parse_counterexample
 from learner.prompts.llm_prompts import CHECK_DOMAINS, EQ_SYSTEM_PROMPT
 from utils.el.el_syntax import gci_names, gci_to_manchester
 from utils.llm.llm_backend import (
-    BACKENDS, LLMBackend, create_backend, sampling_params,
+    BACKENDS, LLMBackend, create_backend, lower_reasoning_effort, sampling_params,
 )
 from utils.llm.llm_cache import LLMCache
 from utils.reasoning.elk_reasoner import ELKReasoner
@@ -172,13 +172,19 @@ class LLMOracle(Oracle):
     def _query(self, prompt: str, parse: Callable[[str], T], label: str = "QUERY",
                axiom: str | None = None, system: str | None = None,
                max_new_tokens: int | None = None, sampling: dict | None = None,
-               fresh: bool = False) -> T:
+               fresh: bool = False, reasoning_effort: str | None = None) -> T:
         """Query the backend, parse the response, and cache only parseable non-truncated replies."""
         engine = self._engine
         shown = prompt + (f"\n[AXIOM]\n{axiom}" if axiom else "")
         system_text = prompts.MQ_SYSTEM_PROMPT if system is None else system
         messages = engine.build_messages(system_text, prompt)
-        params = engine.cache_params(max_new_tokens or self._max_new_tokens, sampling or self._sampling)
+        budget = max_new_tokens or self._max_new_tokens
+        sampling_cfg = sampling or self._sampling
+        params = (
+            engine.cache_params(budget, sampling_cfg, reasoning_effort=reasoning_effort)
+            if reasoning_effort is not None
+            else engine.cache_params(budget, sampling_cfg)
+        )
         kind = (current_step(), query_kind(label))
 
         cached = None if fresh else self._cache.get(self._model_name, messages, params)
@@ -196,8 +202,11 @@ class LLMOracle(Oracle):
                 logger.warning("Cached %s response does not parse; regenerating.", label)
 
         config = engine.generation_config(params)
+        gen_kwargs: dict = {"fresh": fresh}
+        if reasoning_effort is not None:
+            gen_kwargs["reasoning_effort"] = reasoning_effort
         start = time.perf_counter()
-        response = engine.generate(messages, config, fresh=fresh)
+        response = engine.generate(messages, config, **gen_kwargs)
         seconds = time.perf_counter() - start
         self._record(kind, asked=1, generated=1, seconds=seconds, **engine.count_tokens(messages, response))
         self._print_query(label, shown, response)
@@ -266,15 +275,29 @@ class LLMOracle(Oracle):
             # can imply a refuted statement even when the original gci did not.
             if self.is_refuted(part):
                 return False
-            if not self._query(
-                prompts.mq_prompt(part),
-                parse=prompts.is_true,
-                label=label,
-                axiom=gci_to_manchester(part),
-                system=system,
-                sampling=sampling,
-                fresh=fresh,
-            ):
+            mq_effort: str | None = self._engine.template_kwargs.get("reasoning_effort")
+            effort_override: str | None = None
+            while True:
+                prev_truncated = self.truncated
+                answer = self._query(
+                    prompts.mq_prompt(part),
+                    parse=prompts.is_true,
+                    label=label,
+                    axiom=gci_to_manchester(part),
+                    system=system,
+                    sampling=sampling,
+                    fresh=fresh,
+                    reasoning_effort=effort_override,
+                )
+                if self.truncated > prev_truncated and self._engine.supports_reasoning_effort:
+                    next_effort = lower_reasoning_effort(mq_effort)
+                    if next_effort is not None:
+                        mq_effort = effort_override = next_effort
+                        if self._verbose:
+                            print(f"[TRUNCATED {label}: retrying with reasoning_effort={next_effort}]")
+                        continue
+                break
+            if not answer:
                 return False
         return True
 
@@ -296,19 +319,29 @@ class LLMOracle(Oracle):
         view = self._build_eq_view(hypothesis)
         attempt_reasons: list[str] = []   # retry feedback within this EQ
         carry_on_failure: list[str] = []  # carried to the next EQ only if every attempt fails
+        eq_effort: str | None = self._engine.template_kwargs.get("reasoning_effort")
+        effort_override: str | None = None
 
         for attempt in range(1, self._eq.attempts + 1):
             feedback = view.earlier + [
                 prompts.unusable_feedback(r, n) for r, n in Counter(attempt_reasons).items()
             ]
+            prev_truncated = self.truncated
             try:
-                proposal = self._propose_counterexample(view, feedback)
+                proposal = self._propose_counterexample(view, feedback, reasoning_effort=effort_override)
             except ValueError as exc:
                 reason = self._explained(str(exc), prompts.explain_unusable(exc, allow_none=view.allow_none))
                 attempt_reasons.append(reason)
                 carry_on_failure.append(reason)
                 self._outcome("unusable")
                 self._eq_log(f"attempt {attempt}: unusable, {exc}")
+                if self.truncated > prev_truncated and self._engine.supports_reasoning_effort:
+                    next_effort = lower_reasoning_effort(eq_effort)
+                    if next_effort is not None:
+                        eq_effort = effort_override = next_effort
+                        self._eq_log(
+                            f"attempt {attempt}: truncated; stepping down reasoning_effort -> {next_effort}"
+                        )
                 continue
 
             if proposal is None:
@@ -373,7 +406,13 @@ class LLMOracle(Oracle):
             earlier=earlier,
         )
 
-    def _propose_counterexample(self, view: _EQView, feedback: list[str]) -> Optional[GCI]:
+    def _propose_counterexample(
+        self,
+        view: _EQView,
+        feedback: list[str],
+        *,
+        reasoning_effort: str | None = None,
+    ) -> Optional[GCI]:
         """Prompt the LLM for one counterexample (or ``None`` on ``"none"``) and parse it."""
         prompt = prompts.eq_counterexample_prompt(
             view.sig, self._roles, view.shown, feedback,
@@ -387,6 +426,7 @@ class LLMOracle(Oracle):
             system=self._eq_system_msg,
             max_new_tokens=eq_budget,
             sampling=sampling_params(self._eq.temperature, self._seed),
+            reasoning_effort=reasoning_effort,
         )
 
     def _handle_follows_from_H(self, proposal: GCI, attempt: int) -> Optional[str]:

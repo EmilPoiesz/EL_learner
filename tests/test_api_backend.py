@@ -12,7 +12,8 @@ import urllib.error
 import pytest
 
 from learner.el_types import ELConcept, GCI
-from learner.oracles.llm_oracle import LLMOracle, QuerySettings
+from learner.oracles.base import EQAnswerKind
+from learner.oracles.llm_oracle import EQSettings, LLMOracle, QuerySettings
 from utils.experiment import cli, config_schema
 from utils.llm import api_backend
 from utils.llm.api_backend import (
@@ -24,7 +25,7 @@ from utils.llm.api_backend import (
     resolve_api_base,
     resolve_api_key,
 )
-from utils.llm.llm_backend import API_BACKENDS, BACKENDS, create_backend
+from utils.llm.llm_backend import API_BACKENDS, BACKENDS, create_backend, lower_reasoning_effort
 from utils.llm.llm_cache import LLMCache
 
 _GCI = GCI(ELConcept({"A"}), ELConcept({"B"}))
@@ -44,6 +45,7 @@ class _FakeHTTP:
 
 def test_1_resolve_base_and_key_from_env_and_dotenv(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(api_backend, "_dotenv_paths", lambda: (str(tmp_path / ".env"),))
     for var in ("LLM_API_BASE", "LLM_API_KEY", "UIO_API_KEY"):
         monkeypatch.delenv(var, raising=False)
 
@@ -294,3 +296,72 @@ def test_6_config_schema_cli_and_create_backend(tmp_path, monkeypatch):
     assert meta["model"] == "qwen-3.8"
     assert meta["api_base"] == "https://gpt.uio.no/api/v1"
     assert "uio-secret" not in json.dumps(meta)
+
+
+def test_7_truncation_steps_down_reasoning_effort_in_eq_and_mq(tmp_path):
+    assert lower_reasoning_effort("high") == "medium"
+    assert lower_reasoning_effort("medium") == "low"
+    assert lower_reasoning_effort(None) == "low"
+    assert lower_reasoning_effort("low") is None
+
+    # 1) EQ starting at high: truncated -> medium -> truncated -> low -> succeeds; next EQ resets to high
+    http_eq = _FakeHTTP([
+        {"choices": [{"message": {"content": ""}, "finish_reason": "length"}]},            # EQ1 att1 (high) -> trunc
+        {"choices": [{"message": {"content": ""}, "finish_reason": "length"}]},            # EQ1 att2 (medium) -> trunc
+        {"choices": [{"message": {"content": "A SubClassOf B"}, "finish_reason": "stop"}]}, # EQ1 att3 (low) -> ok
+        {"choices": [{"message": {"content": "True"}, "finish_reason": "stop"}]},           # MQ check (high)
+        {"choices": [{"message": {"content": "none"}, "finish_reason": "stop"}]},           # EQ2 att1 (resets to high)
+    ])
+    eng = APIBackend("gpt-5", api_key="tok", template_kwargs={"reasoning_effort": "high"}, http_post=http_eq)
+    cache = LLMCache(enabled=True, db_path=str(tmp_path / "eq_stepdown.db"))
+    oracle = LLMOracle(
+        "gpt-5", {"A", "B"}, lambda g: False,
+        settings=QuerySettings(max_new_tokens=64, eq=EQSettings(attempts=5, none=True)),
+        engine=eng, cache=cache,
+    )
+    ans1 = oracle.EQ(set())
+    assert ans1.kind == EQAnswerKind.COUNTEREXAMPLE and ans1.counterexample == _GCI
+    assert oracle.truncated == 2
+    assert [c[2].get("reasoning_effort") for c in http_eq.calls[:4]] == ["high", "medium", "low", "high"]
+    ans2 = oracle.EQ({_GCI})
+    assert ans2.kind == EQAnswerKind.COMPLETE and ans2.counterexample is None
+    assert http_eq.calls[4][2].get("reasoning_effort") == "high"  # reset for the new EQ
+    cache.close()
+
+    # 2) MQ starting at default (None): truncated -> retries immediately at low and returns True
+    http_mq = _FakeHTTP([
+        {"choices": [{"message": {"content": ""}, "finish_reason": "length"}]},
+        {"choices": [{"message": {"content": "True"}, "finish_reason": "stop"}]},
+    ])
+    eng_mq = APIBackend("gpt-5", api_key="tok", http_post=http_mq)
+    cache_mq = LLMCache(enabled=True, db_path=str(tmp_path / "mq_stepdown.db"))
+    oracle_mq = LLMOracle(
+        "gpt-5", {"A", "B"}, lambda g: False,
+        settings=QuerySettings(max_new_tokens=64), engine=eng_mq, cache=cache_mq,
+    )
+    assert oracle_mq.MQ(_GCI) is True
+    assert oracle_mq.truncated == 1
+    assert "reasoning_effort" not in http_mq.calls[0][2]
+    assert http_mq.calls[1][2].get("reasoning_effort") == "low"
+    cache_mq.close()
+
+    # 3) Gateway model that rejects dynamically added reasoning_effort adapts cleanly on HTTP 400
+    seen: list[dict] = []
+
+    def fake_reject(url: str, headers: dict, payload: dict) -> dict:
+        seen.append(dict(payload))
+        if "reasoning_effort" in payload:
+            raise APIHTTPError(400, url, "Unrecognized request argument: reasoning_effort")
+        if len(seen) == 1:
+            return {"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}
+        return {"choices": [{"message": {"content": "True"}, "finish_reason": "stop"}]}
+
+    eng_no_eff = APIBackend("plain-model", api_key="tok", http_post=fake_reject)
+    cache_no = LLMCache(enabled=True, db_path=str(tmp_path / "no_eff.db"))
+    oracle_no = LLMOracle(
+        "plain-model", {"A", "B"}, lambda g: False,
+        settings=QuerySettings(max_new_tokens=64), engine=eng_no_eff, cache=cache_no,
+    )
+    assert oracle_no.MQ(_GCI) is True
+    assert eng_no_eff.supports_reasoning_effort is False
+    cache_no.close()

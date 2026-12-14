@@ -134,8 +134,9 @@ EQ_EXAMPLES_G2B = (
 NONE_LINE = ("If every statement you know to be true in O already follows from H, reply with "
              "exactly one word instead: none.\n")
 
-EL_RULES_LINE = ("Use only 'SubClassOf', 'and', and 'some' (no 'not', 'DisjointWith', 'only', "
-                 "'or', or cardinality restrictions).\n")
+EL_RULES_LINE = ("Use only 'SubClassOf', 'and', and 'some' with the listed concept and property "
+                 "names (no 'not', 'DisjointWith', 'owl:Nothing', 'only', 'or', 'inverse', "
+                 "or cardinality restrictions).\n")
 
 
 def _eq_context(sig: set[str], roles: set[str], H: set[GCI],

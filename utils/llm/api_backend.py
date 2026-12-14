@@ -74,13 +74,19 @@ def _parse_dotenv(path: str) -> dict[str, str]:
     return values
 
 
+def _dotenv_paths() -> tuple[str, ...]:
+    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    cwd_env = os.path.abspath(".env")
+    root_env = os.path.join(repo_root, ".env")
+    return (cwd_env,) if cwd_env == root_env else (cwd_env, root_env)
+
+
 def _env_or_dotenv(name: str) -> str:
     """Read *name* from ``os.environ``, falling back to ``.env`` in cwd or repo root."""
     val = os.getenv(name, "").strip()
     if val:
         return val
-    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    for path in (os.path.abspath(".env"), os.path.join(repo_root, ".env")):
+    for path in _dotenv_paths():
         if os.path.isfile(path):
             found = _parse_dotenv(path).get(name, "").strip()
             if found:
@@ -281,12 +287,24 @@ class APIBackend(LLMBackend):
         self._omit_temperature = bool(_NO_TEMPERATURE_RE.match(model))
         self._omit_seed = False
         self._omit_chat_template_kwargs = False
+        self._omit_reasoning_effort = False
+
+    @property
+    def supports_reasoning_effort(self) -> bool:
+        return not self._omit_reasoning_effort
 
     def _next_seed(self, *, fresh: bool) -> int:
         rng = self._repair_rng if fresh else self._main_rng
         return rng.randrange(0, 2**31 - 1)
 
-    def _build_payload(self, messages: list[dict], config: dict, *, fresh: bool) -> dict[str, Any]:
+    def _build_payload(
+        self,
+        messages: list[dict],
+        config: dict,
+        *,
+        fresh: bool,
+        reasoning_effort: str | None = None,
+    ) -> dict[str, Any]:
         payload: dict[str, Any] = {"model": self.model, "messages": messages}
         token_key = "max_completion_tokens" if self._use_max_completion_tokens else "max_tokens"
         payload[token_key] = config["max_new_tokens"]
@@ -301,8 +319,9 @@ class APIBackend(LLMBackend):
             else:
                 payload["temperature"] = 0.0
 
-        if self.reasoning_effort is not None:
-            payload["reasoning_effort"] = self.reasoning_effort
+        eff = reasoning_effort if reasoning_effort is not None else self.reasoning_effort
+        if eff is not None and not self._omit_reasoning_effort:
+            payload["reasoning_effort"] = eff
         if not self.thinking and not self._omit_chat_template_kwargs:
             payload["chat_template_kwargs"] = {"enable_thinking": False}
         return payload
@@ -333,16 +352,35 @@ class APIBackend(LLMBackend):
                 self.api_base, self.model,
             )
             adapted = True
+        if (
+            "reasoning_effort" in payload
+            and self.reasoning_effort is None  # only auto-drop if added dynamically on truncation retry
+            and "reasoning_effort" in low
+            and ("unsupported" in low or "not supported" in low or "unrecognized" in low or "extra_forbidden" in low)
+        ):
+            self._omit_reasoning_effort = True
+            logger.warning(
+                "Endpoint %s rejected reasoning_effort for model %s; retrying without it.",
+                self.api_base, self.model,
+            )
+            adapted = True
         return adapted
 
-    def generate(self, messages: list[dict], config: dict, *, fresh: bool = False) -> str:
+    def generate(
+        self,
+        messages: list[dict],
+        config: dict,
+        *,
+        fresh: bool = False,
+        reasoning_effort: str | None = None,
+    ) -> str:
         self._last_usage = {}
         url = f"{self.api_base}/chat/completions"
         headers = {"Authorization": f"Bearer {self._api_key}"}
 
         data: dict[str, Any] | None = None
-        for _ in range(4):
-            payload = self._build_payload(messages, config, fresh=fresh)
+        for _ in range(5):
+            payload = self._build_payload(messages, config, fresh=fresh, reasoning_effort=reasoning_effort)
             try:
                 if self._http_post is not None:
                     data = self._http_post(url, headers, payload)
@@ -381,8 +419,14 @@ class APIBackend(LLMBackend):
                 return inline
         return _wrap_reasoning(reasoning, str(content), truncated=truncated)
 
-    def cache_params(self, max_new_tokens: int, sampling: dict | None) -> dict:
-        params = super().cache_params(max_new_tokens, sampling)
+    def cache_params(
+        self,
+        max_new_tokens: int,
+        sampling: dict | None,
+        *,
+        reasoning_effort: str | None = None,
+    ) -> dict:
+        params = super().cache_params(max_new_tokens, sampling, reasoning_effort=reasoning_effort)
         params["api_base"] = self.api_base
         return params
 

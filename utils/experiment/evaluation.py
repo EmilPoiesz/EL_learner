@@ -156,10 +156,17 @@ def score_against_reference(
     firm_path: str | None = None,
     reviewed_statements_path: str | None = None,
     project_root: str = _PROJECT_ROOT,
+    *,
+    top: bool | None = None,
 ) -> dict:
     """Score *H* against a secondary reference ontology (e.g. a human-reviewed reference),
     optionally excluding consequences that depend on debatable axioms absent from *firm_path*,
-    and listing extra conjuncts not yet in *reviewed_statements_path*."""
+    and listing extra conjuncts not yet in *reviewed_statements_path*.
+
+    When *top* is given (e.g. the base ontology ``O``'s ``info.top``), that controls whether
+    ``owl:Thing`` is included as a class in ``all_statements``, so adding a debatable domain
+    axiom mentioning ``owl:Thing`` to the reference file does not expand the statement grid.
+    """
     from utils.reasoning.elk_reasoner import ELKReasoner
     from utils.reasoning.java_utils import build_classpath
 
@@ -180,14 +187,15 @@ def score_against_reference(
     excluded: set[GCI] = set()
     with ELKReasoner(cp) as R:
         ref_info = R.load_ontology(ref_abs)
+        use_top = ref_info.top if top is None else top
         if firm_abs:
             with ELKReasoner(cp) as F:
                 F.load_ontology(firm_abs)
                 excluded = {
-                    g for g in all_statements(ref_info.classes, ref_info.roles, ref_info.top)
+                    g for g in all_statements(ref_info.classes, ref_info.roles, use_top)
                     if R.entails(g) and not F.entails(g)
                 }
-        score = score_ontology(R.entails, H_MQ, ref_info.classes, ref_info.roles, ref_info.top, exclude=excluded)
+        score = score_ontology(R.entails, H_MQ, ref_info.classes, ref_info.roles, use_top, exclude=excluded)
 
     extra_conj = {
         part
@@ -352,6 +360,7 @@ def score_run(
                 H, H_MQ, O_MQ,
                 score_reference, score_firm, reviewed_statements_path,
                 project_root=project_root,
+                top=info.top if info is not None else None,
             )
         except Exception as exc:
             ref_score = {
