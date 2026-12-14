@@ -1,0 +1,1808 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EQ Oracle Experiments · ExactLearner · Proofs</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+
+<style>
+/* Lab notebook: a contents rail beside one reading column; the chart and summary lead, the record follows. */
+:root {
+  --bg: #f4f6f9; --surface: #ffffff; --ink: #18202e; --muted: #5a6476; --rule: #d8dde6;
+  --accent: #3446c9; --code-bg: #eceff5; --animals: #0d8576; --university: #b8610c; --warn: #a3332b; --ok: #2e7d32;
+  --s-unusable: #cfd3da; --s-follows: #aab6f5; --s-stopped: #4a5468; --s-lost: #e0a43a; --s-kept: #3446c9; --s-wrong: #c0392b;
+  --head: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10131a; --surface: #171b24; --ink: #e3e7ef; --muted: #98a2b4; --rule: #2a313d;
+  --accent: #93a1ff; --code-bg: #1f2531; --animals: #3cc3ae; --university: #eda04f; --warn: #f08a80; --ok: #7bd389;
+  --s-unusable: #3e4451; --s-follows: #4a5596; --s-stopped: #a9b3c6; --s-lost: #e9b54f; --s-kept: #93a1ff; --s-wrong: #f0786b; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #10131a; --surface: #171b24; --ink: #e3e7ef; --muted: #98a2b4; --rule: #2a313d;
+  --accent: #93a1ff; --code-bg: #1f2531; --animals: #3cc3ae; --university: #eda04f; --warn: #f08a80; --ok: #7bd389;
+  --s-unusable: #3e4451; --s-follows: #4a5596; --s-stopped: #a9b3c6; --s-lost: #e9b54f; --s-kept: #93a1ff; --s-wrong: #f0786b; color-scheme: dark }
+
+body { background: var(--bg); color: var(--ink); font: 16.5px/1.6 var(--body); }
+/* The page tabs stay at the top while scrolling; the rail and anchor jumps sit below them. */
+html { --tabs-h: 76px; scroll-padding-top: var(--tabs-h); scrollbar-gutter: stable; }
+.nav-wrap { position: sticky; top: 0; z-index: 10; background: var(--bg);
+  padding-top: calc(6px + env(safe-area-inset-top, 0px)); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.tabs a { font: 600 14px/1 var(--head); letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+  text-decoration: none; padding: 10px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
+/* Second row for sub-pages of the active tab, so top-level tabs never shift horizontally. */
+.subnav { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--rule); background: var(--surface);
+  padding: 5px max(16px, env(safe-area-inset-right, 0px)) 5px max(24px, env(safe-area-inset-left, 0px)); }
+.subnav a { font: 500 13.5px/1.2 var(--body); color: var(--muted); text-decoration: none;
+  padding: 4px 10px; border-radius: 5px; white-space: nowrap; }
+.subnav a:hover { color: var(--ink); background: var(--code-bg); }
+.subnav a[aria-current="page"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 600; }
+.subtabs { display: none; }
+.subtabs { display: flex; } }
+.subtabs { flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.subtabs a { font: 500 13px/1 var(--body); color: var(--muted); text-decoration: none; padding: 7px 12px;
+  border: 1px solid var(--rule); border-radius: 999px; }
+.subtabs a:hover { color: var(--ink); border-color: var(--muted); }
+.subtabs a[aria-current="page"] { color: var(--accent); border-color: var(--accent); }
+p.next { margin-top: 32px; font-weight: 600; }
+.kind-mark { font: 600 10px/1 var(--head); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+aside a.out { color: var(--accent); }
+.page { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px 40px; max-width: none;
+  margin: 0; padding-block: 16px 80px;
+  padding-left: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-left, 0px));
+  padding-right: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-right, 0px)); }
+.page.no-rail { grid-template-columns: minmax(0, 1fr); max-width: none;
+  padding-left: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-left, 0px));
+  padding-right: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-right, 0px)); }
+@media (min-width: 1100px) {
+  .page.no-rail:not(.flow-page) {
+    padding-left: calc(max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-left, 0px)) + 280px);
+  }
+}
+aside { position: sticky; top: calc(env(safe-area-inset-top, 0px) + var(--tabs-h) + 16px); align-self: start;
+  max-height: calc(100vh - var(--tabs-h) - 32px); overflow-y: auto; font-size: 14px; }
+aside .rail-title { font: 600 12px/1 var(--head); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted); padding-block: 6px; }
+aside ol { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 1px; }
+aside li.sub a { padding-left: 20px; }
+aside li.group { margin-top: 10px; font: 600 11px/1.2 var(--head); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted); padding: 2px 8px; }
+aside a { color: var(--muted); text-decoration: none; display: block; padding: 2px 8px; border-left: 2px solid transparent; }
+aside a .id { font-family: var(--mono); font-size: 12px; color: var(--ink); }
+aside a:hover, aside a:focus-visible { color: var(--ink); border-left-color: var(--rule); }
+aside a.active { color: var(--accent); border-left-color: var(--accent); }
+main { min-width: 0; display: grid; gap: 0; align-content: start; }
+main > section, main > header { min-width: 0; }
+
+header.top { display: grid; gap: 6px; margin-bottom: 28px; }
+.eyebrow, .kind { font: 600 12px/1 var(--head); letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+h1 { font: 600 36px/1.15 var(--head); margin: 0; text-wrap: balance; }
+h2 { font: 600 26px/1.25 var(--head); margin: 48px 0 12px; padding-top: 14px; border-top: 1px solid var(--rule);
+  text-wrap: balance; scroll-margin-top: 16px; }
+main:not(:has(> header.top)) > section:first-of-type > h2:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+h3 { font: 600 21px/1.3 var(--head); margin: 0 0 4px; text-wrap: balance; }
+h4 { font: 700 19px/1.3 var(--head); margin: 32px 0 10px; padding-bottom: 5px; border-bottom: 1px solid var(--rule); }
+.meta, .muted { color: var(--muted); font-size: 14px; }
+.meta code { font-size: 12px; }
+
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px;
+  padding: 20px 22px; display: grid; gap: 14px; scroll-margin-top: 16px; }
+.panel h2 { margin: 0; border: 0; padding: 0; font-size: 18px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 13px; color: var(--muted); }
+.legend > span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+  margin-right: 6px; vertical-align: 1px; background: currentColor; }
+.legend .animals, .onto.animals { color: var(--animals); } .legend .university, .onto.university { color: var(--university); }
+.chart-wrap { overflow-x: auto; }
+.chart { width: 100%; min-width: 520px; height: auto; display: block; }
+#f1 .chart { max-width: 1120px; margin-inline: auto; }
+.chart-scroll-box { display: flex; align-items: flex-start; min-width: 0; }
+.chart-yaxis { flex: 0 0 auto; width: 44px; min-width: 44px; height: auto; background: var(--surface);
+  border-right: 1px solid var(--rule); z-index: 1; }
+.chart-scroll { flex: 1 1 auto; min-width: 0; overflow-x: auto; padding-bottom: 4px; }
+.chart.scrollable { width: auto; min-width: 0; max-width: none; height: auto; }
+.chart-footnotes { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.chart-footnotes summary { cursor: pointer; user-select: none; }
+.chart-footnotes ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+.chart .grid { stroke: var(--rule); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font: 11px var(--mono); }
+.chart .model { fill: var(--ink); font: 600 11px var(--mono); }
+.chart .model-sep { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .exp { fill: var(--accent); }
+.chart .dot { fill-opacity: .8; stroke: var(--surface); stroke-width: 1; }
+.chart .dot.animals { fill: var(--animals); } .chart .dot.university { fill: var(--university); }
+.chart .dot.cut { fill: var(--surface); stroke-width: 1.6; fill-opacity: 1; }
+.chart .dot.cut.animals { stroke: var(--animals); } .chart .dot.cut.university { stroke: var(--university); }
+.chart .mean { stroke-width: 3; stroke-linecap: round; }
+.chart .mean.animals { stroke: var(--animals); } .chart .mean.university { stroke: var(--university); }
+.chart .best { fill: none; stroke-width: 1.2; stroke-dasharray: 4 3; opacity: .7; }
+.chart .record { fill: none; stroke-width: 1.6; }
+.chart .best.animals, .chart .record.animals { stroke: var(--animals); }
+.chart .best.university, .chart .record.university { stroke: var(--university); }
+.chart .record.both { stroke: var(--ink); fill: var(--surface); }
+table.highlights td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.highlights td.num.rec { font-weight: 700; }
+.note { color: var(--muted); font-size: 13px; margin: 0; max-width: 100ch; }
+.panel .note { max-width: none; }   /* as wide as the chart and table above it */
+
+.entry { padding-block: 26px; border-top: 1px solid var(--rule); scroll-margin-top: 8px; display: grid; gap: 0; }
+.entry .meta { margin-bottom: 10px; }
+.exp-id, .exp-tag { font-family: var(--mono); color: var(--accent); }
+.exp-id { font-size: 15px; margin-right: 4px; }
+.exp-tag { font-size: 12px; }
+.status { font: 500 11px/1 var(--mono); color: var(--warn); border: 1px solid currentColor; border-radius: 3px;
+  padding: 2px 5px; vertical-align: 3px; margin-left: 4px; }
+.status.submitted { color: var(--accent); }
+.finding { padding-block: 18px; border-top: 1px solid var(--rule); scroll-margin-top: 8px; }
+.finding h3 { margin: 0 0 8px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.finding .where { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+.verdict { font: 500 11px/1 var(--mono); border: 1px solid currentColor; border-radius: 3px; padding: 3px 5px;
+  color: var(--warn); white-space: nowrap; }
+.verdict.done, .verdict.wont-fix { color: var(--muted); } .verdict.fix { color: var(--accent); }
+.tally { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 0; }
+.fl-wrap { overflow-x: auto; margin: 10px 0 12px; }
+/* A chart with its legend beside it (.fl-side), centred together under the tabs.  The chart is at least its
+   natural width (--w) and grows with the window: as tall as it leaves room for under the tabs and the card
+   (--ar: its width / height), as wide as it leaves beside the legend.  Below 1400 px the legend goes under it. */
+.fl-view { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center;
+  column-gap: 36px; }
+.fl-view > .fl-title { grid-column: 1 / -1; }
+.fl-side { width: calc(240px * min(var(--fl-scale, 1), 1.4)); }
+.fl-side:has(.fl-example) { width: calc(270px * min(var(--fl-scale, 1), 1.4)); }   /* room for its statements */
+svg.fl { width: min(calc(100vw - 460px), max(var(--w, 960px), calc((100vh - 200px) * var(--ar, 1.25))));
+  height: auto; display: block; }
+@media (max-width: 1400px) {
+  .fl-view { grid-template-columns: minmax(0, 1fr); }
+  .fl-side { width: auto; }
+  svg.fl { width: min(100%, max(var(--w, 960px), calc((100vh - 300px) * var(--ar, 1.25)))); min-width: 600px;
+    margin-inline: auto; }
+  #fl-explorer .fl-legend { flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
+}
+.fl .fl-t { font: 11px var(--body); fill: var(--ink); }
+.fl .fl-lbl { font: 10px var(--mono); fill: var(--muted); paint-order: stroke; stroke: var(--bg);
+  stroke-width: 4px; stroke-linejoin: round; }
+.fl .fl-e { fill: none; stroke: var(--muted); stroke-width: 1.3; }
+.fl .fl-lblbg { fill: var(--bg); }                       /* a label sitting on a line hides it */
+.fl .fl-lbl-link { fill: var(--accent); }
+.fl .fl-node:hover > rect.fl-lbllink { stroke: var(--accent); stroke-width: 1.2; }
+.fl .fl-frame { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 6 4; opacity: .8; }
+.fl .fl-frametab { fill: color-mix(in srgb, var(--accent) 10%, var(--surface)); stroke: var(--accent); stroke-width: 1.2; }
+.fl .fl-framet { font: 600 12px var(--head); fill: var(--muted); letter-spacing: .04em; }
+.fl .fl-framet-link { fill: var(--accent); }
+.fl .fl-node:hover > rect.fl-frametab { fill: color-mix(in srgb, var(--accent) 18%, var(--surface)); stroke-width: 2; }
+.fl .fl-noarrow { marker-end: none; }
+.fl .fl-ah { fill: var(--muted); fill: context-stroke; }
+.fl circle.fl-ah { fill: var(--muted); }
+.fl .fl-step { fill: var(--surface); stroke: var(--rule); stroke-width: 1.2; }
+.fl .fl-model { fill: color-mix(in srgb, var(--accent) 12%, var(--surface)); stroke: var(--accent); stroke-width: 1.2; }
+.fl .fl-dec { fill: var(--surface); stroke: var(--ink); stroke-width: 1.1; }
+.fl .fl-pill { fill: var(--code-bg); stroke: var(--rule); stroke-width: 1.2; }
+.fl .fl-out { fill: color-mix(in srgb, var(--animals) 14%, var(--surface)); stroke: var(--animals); stroke-width: 1.2; }
+.fl .fl-stop { fill: color-mix(in srgb, var(--warn) 12%, var(--surface)); stroke: var(--warn); stroke-width: 1.2; }
+.fl .fl-done { fill: color-mix(in srgb, var(--ok) 14%, var(--surface)); stroke: var(--ok); stroke-width: 1.4; }
+.fl .fl-new { fill: color-mix(in srgb, var(--university) 12%, var(--surface)); stroke: var(--university);
+  stroke-width: 1.4; stroke-dasharray: 5 3; }
+.fl .fl-node { cursor: pointer; outline: none; }
+.fl .fl-node > rect, .fl .fl-node > polygon { transition: stroke-width .12s; }
+.fl .fl-node:hover > rect, .fl .fl-node:hover > polygon { stroke-width: 2.4; }
+.fl .fl-node:focus-visible > rect, .fl .fl-node:focus-visible > polygon { stroke: var(--accent); stroke-width: 3; }
+.fl .fl-node.sel > rect, .fl .fl-node.sel > polygon { stroke: var(--accent); stroke-width: 3; }
+.fl .fl-rule { fill: none; stroke: var(--muted); stroke-opacity: .45; stroke-width: 1.1; }
+.fl .fl-prop { stroke: var(--university); stroke-dasharray: 5 3; }
+#fl-explorer:not(.show-sug) .fl-sug { display: none; }
+#fl-explorer.show-sug .fl-nosug { display: none; }
+.fl-sug-btn { margin: 8px 0 0; padding: 4px 10px; font: 500 12px var(--body); color: var(--muted);
+  background: var(--surface); border: 1px dashed var(--university); border-radius: 6px; cursor: pointer; }
+.fl-sug-btn:hover, .fl-sug-btn[aria-pressed="true"] { color: var(--ink);
+  background: color-mix(in srgb, var(--university) 12%, var(--surface)); }
+.fl .fl-ghost { fill: var(--surface); stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.fl .fl-faint { opacity: .4; transition: opacity .15s; }
+.fl .fl-faint:hover, .fl .fl-faint:focus-visible, .fl .fl-faint.sel { opacity: .85; }
+.fl-legend .sw.sw-faint { opacity: .4; border-color: var(--ink); }
+.fl .fl-band { fill: var(--code-bg); opacity: .55; }
+.fl .fl-bandt { font: 600 11px var(--head); fill: var(--muted); letter-spacing: .03em; }
+.fl .fl-zi circle { fill: var(--accent); }
+.fl .fl-main > rect, .fl .fl-main > polygon { stroke-width: 2.4; }
+.fl .fl-main .fl-t { font-weight: 600; font-size: 12.5px; }
+.fl .fl-spine { stroke: var(--ink); stroke-width: 2.6; }
+.fl .fl-ahs { fill: var(--ink); fill: context-stroke; }
+.fl .fl-zi path { stroke: var(--surface); stroke-width: 1.8; fill: none; }
+#fl-explorer { margin-top: 6px; }
+.fl-crumbs { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font: 600 14px/1.4 var(--head);
+  letter-spacing: .02em; min-height: 22px; }
+.fl-crumbs button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; }
+.fl-crumbs .sep { color: var(--muted); }
+.fl-card:empty { display: none; }            /* nothing clicked yet: no card */
+.fl-card { border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 6px;
+  background: var(--surface); padding: 10px 14px; margin: 8px 0 4px; min-height: 64px; font-size: 14px; }
+.fl-card h3 { margin: 0 0 4px; font: 600 15px/1.3 var(--head); }
+.fl-card p { margin: 0; }
+#fl-explorer.js .fl-view:not(.on) { display: none; }
+#fl-explorer.js .fl-title { display: none; }
+#fl-explorer:not(.js) .fl-card, #fl-explorer:not(.js) .fl-crumbs { display: none; }
+#fl-explorer.js .fl-view.on { animation: fl-in .22s ease-out; }
+@keyframes fl-in { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+.fl .fl-link.fl-hi { animation: fl-hi-glow 2.4s ease-out; }
+.fl .fl-link.fl-hi .fl-e { animation: fl-hi-edge 2.4s ease-out; }
+.fl .fl-link.fl-hi .fl-lbl { animation: fl-hi-lbl 2.4s ease-out; }
+.fl .fl-node.fl-hi { animation: fl-hi-glow 2.4s ease-out; }
+.fl .fl-node.fl-hi > rect, .fl .fl-node.fl-hi > polygon { animation: fl-hi-node 2.4s ease-out; }
+@keyframes fl-hi-glow {
+  0% { filter: drop-shadow(0 0 7px var(--accent)); }
+  18% { filter: drop-shadow(0 0 3px var(--accent)); }
+  32% { filter: drop-shadow(0 0 7px var(--accent)); }
+  68% { filter: drop-shadow(0 0 4px var(--accent)); }
+  100% { filter: none; }
+}
+@keyframes fl-hi-edge {
+  0% { stroke: var(--accent); stroke-width: 5.6; }
+  18% { stroke: var(--accent); stroke-width: 4.2; }
+  32% { stroke: var(--accent); stroke-width: 5.2; }
+  68% { stroke: var(--accent); stroke-width: 4.2; }
+}
+@keyframes fl-hi-lbl {
+  0%, 68% { fill: var(--accent); font-weight: 700; font-size: 11px; }
+}
+@keyframes fl-hi-node {
+  0% { stroke: var(--accent); stroke-width: 4.5; }
+  18% { stroke: var(--accent); stroke-width: 3.4; }
+  32% { stroke: var(--accent); stroke-width: 4.2; }
+  68% { stroke: var(--accent); stroke-width: 3.4; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #fl-explorer.js .fl-view.on,
+  .fl .fl-link.fl-hi, .fl .fl-link.fl-hi .fl-e, .fl .fl-link.fl-hi .fl-lbl,
+  .fl .fl-node.fl-hi, .fl .fl-node.fl-hi > rect, .fl .fl-node.fl-hi > polygon { animation: none; }
+  .fl .fl-link.fl-hi .fl-e { stroke: var(--accent); stroke-width: 4.2; }
+  .fl .fl-link.fl-hi .fl-lbl { fill: var(--accent); font-weight: 700; }
+  .fl .fl-node.fl-hi > rect, .fl .fl-node.fl-hi > polygon { stroke: var(--accent); stroke-width: 3.5; }
+}
+.fl-legend svg.sw-zoom { display: inline-block; width: 22px; height: 14px; vertical-align: -2px; margin-right: 6px; }
+.fl-legend svg.sw-zoom circle { fill: var(--accent); }
+.fl-legend svg.sw-zoom path { stroke: var(--surface); stroke-width: 1.6; fill: none; }
+.fl-legend svg.sw-svg { border: 0; background: none; overflow: visible; }
+.fl-legend svg.sw-svg polygon { fill: var(--surface); stroke: var(--ink); stroke-width: 1.1; }
+.fl-legend { display: flex; flex-direction: column; gap: 8px; list-style: none; padding: 0; margin: 0; font-size: 13px; }
+.fl-symbols { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 4px; color: var(--muted); }
+.fl-example { margin: 18px 0 0; }
+.fl-example-t { font: 600 12px var(--head); letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+  margin: 0 0 6px; }
+.fl-ex-item { border-top: 1px solid var(--rule); padding: 6px 0; }
+.fl-ex-item:last-child { border-bottom: 1px solid var(--rule); }
+.fl-ex-item summary { cursor: pointer; font-weight: 600; color: var(--ink); padding: 2px 0; list-style: none;
+  display: flex; align-items: center; gap: 6px; }
+.fl-ex-item summary::-webkit-details-marker { display: none; }
+.fl-ex-item summary::before { content: "▸"; font-size: .85em; color: var(--muted); transition: transform .15s; }
+.fl-ex-item[open] summary::before { transform: rotate(90deg); }
+.fl-ex-item[open] summary { margin-bottom: 8px; }
+.fl-example ol { margin: 0; padding-left: 1.3em; display: grid; gap: 10px; }
+.fl-ex-given { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0 0 12px; }
+.fl-ex-given dt { font-weight: 600; }
+.fl-ex-given dd { margin: 0; }
+.fl-ex-step { display: block; font-weight: 600; margin-bottom: 2px; }
+.fl-ex-qa { display: grid; grid-template-columns: 1fr 3.4em; gap: 1px 10px; color: var(--muted); }  /* answers line up across steps */
+.fl-ex-qa .yes { color: var(--ok); font-weight: 600; }
+.fl-ex-qa .no { color: var(--warn); font-weight: 600; }
+.fl-legend .sw { display: inline-block; width: 22px; height: 14px; border-radius: 3px; vertical-align: -2px;
+  margin-right: 6px; border: 1.2px solid var(--rule); background: var(--surface); }
+/* The text grows with the chart (--fl-scale; beside it at most 1.4×) and the card spans chart and legend
+   (--fl-width): both set by the explorer's script from what is drawn; without it, natural sizes. */
+#fl-explorer .fl-card, #fl-explorer .fl-crumbs { max-width: var(--fl-width, none); margin-inline: auto; }
+#fl-explorer .fl-legend { font-size: calc(13px * min(var(--fl-scale, 1), 1.4)); }
+#fl-explorer .fl-legend .sw, #fl-explorer .fl-legend .sw-zoom { width: 1.7em; }
+#fl-explorer .fl-legend .sw:not(.sw-spine), #fl-explorer .fl-legend svg.sw-zoom { height: 1.08em; }
+#fl-explorer .fl-symbols, #fl-explorer .fl-example { font-size: calc(13px * min(var(--fl-scale, 1), 1.4)); }
+#fl-explorer .fl-card, #fl-explorer .fl-crumbs { font-size: calc(14px * var(--fl-scale, 1)); }
+#fl-explorer .fl-card h3 { font-size: calc(15px * var(--fl-scale, 1)); }
+.fl-legend .sw.fl-model { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border-color: var(--accent); }
+.fl-legend .sw.fl-out { background: color-mix(in srgb, var(--animals) 14%, var(--surface)); border-color: var(--animals); }
+.fl-legend .sw.fl-stop { background: color-mix(in srgb, var(--warn) 12%, var(--surface)); border-color: var(--warn); }
+.fl-legend .sw.fl-done { background: color-mix(in srgb, var(--ok) 14%, var(--surface)); border-color: var(--ok); }
+.fl-legend .sw.sw-spine { height: 0; border: 0; border-top: 3px solid var(--ink); border-radius: 0; vertical-align: 4px; }
+.fl-legend .sw.fl-ghost { background: var(--surface); border: 1.4px dashed var(--muted); opacity: .5; }
+.fl-legend .sw.fl-new { background: color-mix(in srgb, var(--university) 12%, var(--surface)); border: 1.4px dashed var(--university); }
+.runs { font-size: 13px; margin-bottom: 2px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+.runs:not(:has(+ .runs)) { margin-bottom: 10px; }
+.onto { font: 600 11px/1 var(--head); letter-spacing: .06em; text-transform: uppercase; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.entry.note { background: color-mix(in srgb, var(--accent) 4%, transparent); padding-inline: 18px;
+  border-radius: 6px; border: 1px solid var(--rule); margin-block: 14px; }
+.kind { margin-bottom: 6px; font-size: 11px; }
+.entry.setup { border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 6px;
+  padding-inline: 18px; margin-block: 14px; background: var(--surface); }
+
+p, ul { margin: 0 0 12px; }
+ul { padding-left: 22px; }
+li { margin-bottom: 4px; }
+li > ul { margin-top: 4px; margin-bottom: 0; }
+strong { font-weight: 600; }
+a { color: var(--accent); }
+code { font: 14px/1.5 var(--mono); background: var(--code-bg); padding: 1px 5px; border-radius: 3px; }
+pre { background: var(--code-bg); padding: 12px 14px; border-radius: 5px; overflow-x: auto; margin: 0 0 14px; }
+pre code { background: none; padding: 0; font-size: 13.5px; }
+.table-wrap { overflow-x: auto; margin: 4px 0 16px; border: 1px solid var(--rule); border-radius: 5px; background: var(--surface); }
+table { border-collapse: collapse; font-size: 14.5px; min-width: 100%; }
+th, td { padding: 7px 11px; border-bottom: 1px solid var(--rule); vertical-align: top; text-align: left; }
+tbody tr:last-child td { border-bottom: 0; }
+thead th { font: 600 12.5px/1.3 var(--head); letter-spacing: .05em; text-transform: uppercase;
+  color: var(--muted); background: var(--code-bg); white-space: nowrap; }
+td code { font-size: 13px; }
+tr.highlight td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+table.summary td:first-child a { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+
+/* Setup tree: connector lines on each nested list; the current option is the highlighted one. */
+.tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+.tree { margin: 6px 0 22px; max-width: none; }
+.tree ul { margin-left: 9px; padding-left: 20px; border-left: 1px solid var(--rule); }
+.tree li { position: relative; padding-top: 9px; margin: 0; }
+.tree ul > li::before { content: ""; position: absolute; left: -20px; top: 21px; width: 14px; border-top: 1px solid var(--rule); }
+.tree ul > li:last-child::after { content: ""; position: absolute; left: -21px; top: 22px; bottom: 0; width: 3px; background: var(--bg); }
+.tree .node { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.tree .name { font: 600 14.5px/1.4 var(--head); }
+.tree li.group > .node .name { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tree .choice, .tree .opts .cur { font: 500 12.5px/1.5 var(--mono); color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 4px; padding: 1px 7px; }
+.tree .opts { display: inline-flex; flex-wrap: wrap; gap: 2px 4px; font: 12px/1.5 var(--mono); color: var(--muted); }
+.tree .opts span:not(.cur) { padding: 1px 4px; opacity: .75; }
+.tree .var { font-size: 11.5px; color: var(--muted); background: none; border: 1px solid var(--rule); }
+.tree .changed { display: inline; font-size: 12px; color: var(--muted); }
+.tree .changed summary { display: inline; cursor: pointer; list-style: none; }
+.tree .changed summary::-webkit-details-marker { display: none; }
+.tree .changed summary::before { content: "▸ "; font-size: .85em; }
+.tree .changed[open] summary::before { content: "▾ "; }
+.tree .changed summary:hover { color: var(--ink); }
+.tree .changed-list { margin-left: 4px; }
+.tree .changed a { font-family: var(--mono); font-size: 11.5px; }
+.tree .nnote { color: var(--muted); font-size: 13px; max-width: 100ch; margin-top: 1px; }
+.outcomes { margin: 0 0 12px; }
+td.cxcell, th.cxhead { white-space: nowrap; }
+body:not(.cx-use-raw) .cx-raw { display: none; }
+body.cx-use-raw .cx-rev { display: none; }
+.cx-switch { display: inline-flex; align-items: center; gap: 7px; margin-left: 10px; padding: 2px 8px;
+  font: 500 12px var(--body); color: var(--muted); background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 999px; cursor: pointer; vertical-align: middle; }
+.cx-switch span { margin: 0; }
+.panel-head .cx-switch { margin-left: 0; }
+.cx-switch:hover { border-color: var(--accent); }
+.cx-sw-track { position: relative; box-sizing: border-box; width: 32px; height: 16px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 22%, var(--code-bg)); border: 1px solid var(--accent); flex: 0 0 auto; }
+.cx-sw-knob { position: absolute; top: 50%; left: 1px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--accent); transform: translateY(-50%); transition: transform .15s ease; }
+body.cx-use-raw .cx-sw-knob { transform: translate(16px, -50%); }
+body:not(.cx-use-raw) .cx-sw-rev, body.cx-use-raw .cx-sw-raw { color: var(--ink); font-weight: 600; }
+body:not(.cx-use-raw) .f1-o { color: var(--muted); }
+body:not(.cx-use-raw) .f1-o strong { font-weight: 500; }
+body.cx-use-raw .f1-rev { color: var(--muted); }
+body.cx-use-raw .f1-rev strong { font-weight: 500; }
+body.cx-use-raw .f1-o { color: var(--ink); }
+td.model-col { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+th.change-col, td.change-col { width: 350px; min-width: 260px; max-width: 400px; overflow-wrap: anywhere; }
+td.f1cell { min-width: 380px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.f1-line { line-height: 22px; min-height: 22px; white-space: nowrap; }
+.f1-line.f1-empty { color: var(--muted); }
+.cx { display: grid; grid-template-columns: 72px 110px 40px 10px auto; align-items: center; gap: 6px; line-height: 22px; min-height: 22px; }
+.cxhead .cxtitle { grid-column: 1 / 3; }
+.cxhead .cxn, .cxhead .cx6 { text-transform: none; letter-spacing: 0; font-family: var(--mono); font-size: 12px; }
+.cxo { font-size: 12.5px; color: var(--muted); }
+.bar { display: flex; height: 10px; border-radius: 2px; overflow: hidden; background: var(--code-bg); }
+.seg { height: 100%; display: block; }
+.s-unusable { background: var(--s-unusable); } .s-follows { background: var(--s-follows); }
+.s-stopped { background: var(--s-stopped); } .s-lost { background: var(--s-lost); }
+.s-kept { background: var(--s-kept); } .s-wrong { background: var(--s-wrong); }
+.cxn { color: var(--muted); text-align: right; font-size: 13px; }
+.cxsep { color: var(--rule); text-align: center; font-size: 12px; user-select: none; }
+.cx6 { display: grid; grid-template-columns: repeat(6, 40px); gap: 6px; font-size: 13px; font-weight: 600; text-align: right; }
+.cxv.c-s-unusable { color: var(--s-unusable); } .cxv.c-s-follows { color: var(--s-follows); }
+.cxv.c-s-stopped { color: var(--s-stopped); } .cxv.c-s-lost { color: var(--s-lost); }
+.cxv.c-s-kept { color: var(--s-kept); } .cxv.c-s-wrong { color: var(--s-wrong); }
+.cxv.zero { opacity: .3; font-weight: 400; }
+.cxl { font-size: 12px; white-space: nowrap; }
+.cxl .ok { color: var(--s-kept); } .cxl .no { color: var(--s-wrong); font-weight: 600; } .cxl .zero { color: var(--muted); }
+.cxlegend { margin: 0 0 10px; line-height: 1.9; max-width: none; }
+.cxlegend > span { white-space: nowrap; margin-left: 10px; }
+.cxlegend i { display: inline-block; width: 10px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.outcomes summary { cursor: pointer; color: var(--muted); font-size: 13px; padding-block: 2px; }
+table.otable td, table.otable th { white-space: nowrap; }
+table.otable td.bad, .bad { color: var(--warn); font-weight: 600; }
+.skip { color: var(--muted); text-decoration: line-through; }
+.via-h, .via-llm { display: inline-block; font: 600 11px/1.5 var(--mono); padding: 0 6px; border-radius: 3px; }
+.via-h { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.via-llm { background: var(--code-bg); color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule); }
+table.layers td.h, table.layers th.h { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+table.layers td.llm, table.layers th.llm { background: var(--code-bg); }
+table.layers tr.phase td { background: var(--bg); color: var(--muted); font-size: 13px; }
+table.layers tr.result td { background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--warn); font-weight: 600; font-size: 14.5px; border-top: 2px solid var(--warn); }
+.tree a.name { color: var(--ink); text-decoration: none; border-bottom: 1px dotted var(--rule); }
+.tree li.group > .node a.name { color: var(--muted); }
+.tree a.name:hover { color: var(--accent); border-bottom-color: var(--accent); }
+.tree .dflt { font: 11px var(--mono); color: var(--muted); font-style: italic; }
+.raw-config { margin: 0 0 18px; }
+.raw-config summary { cursor: pointer; color: var(--muted); font-size: 13px; padding-block: 4px; }
+.raw-config pre { margin-top: 8px; }
+.error { color: var(--warn); }
+.ogroup { padding-top: 6px; }
+.ogroup > .note { margin-bottom: 8px; }
+.option { padding: 18px 0 8px; border-top: 1px solid var(--rule); scroll-margin-top: 12px; }
+.ometa { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 12.5px; margin: 2px 0 8px; }
+.ometa .key { color: var(--accent); }
+.std { font: 600 10px/1 var(--head); letter-spacing: .08em; text-transform: uppercase; color: var(--accent);
+  border: 1px solid currentColor; border-radius: 3px; padding: 2px 4px; margin-left: 6px; vertical-align: 1px; }
+.story, .std-line { font-size: 13px; color: var(--muted); }
+.story summary { cursor: pointer; padding-block: 2px; }
+.story p { margin: 4px 0 0; }
+.story a { font-family: var(--mono); font-size: 12px; }
+
+/* Proofs page: statements, flows, and tree diagrams drawn in the theme's colours. */
+svg.defs { position: absolute; width: 0; height: 0; }
+/* Algorithm 1 as the paper prints it: black on white in both themes, so it stands apart
+   from the page. Its lines use --ink, --muted and --rule, redefined here for the white. */
+.algo-grid { display: grid; grid-template-columns: max-content minmax(220px, 1fr); column-gap: 24px;
+  align-items: baseline; margin: 10px 0 22px; overflow-x: auto; }
+.ag-code { --ink: #111418; --muted: #5d6573; --rule: #c9ced8; background: #ffffff; color: var(--ink);
+  border-left: 1px solid var(--rule); border-right: 1px solid var(--rule); padding: 2px 22px; line-height: 1.75; }
+.ag-code sub { color: inherit; }
+.ag-code.ag-top { border-top: 1px solid var(--rule); border-radius: 8px 8px 0 0; padding-top: 12px;
+  padding-bottom: 6px; border-bottom: 2px solid var(--ink); font-size: 16px; }
+.ag-code.ag-sep { border-bottom: 1px solid var(--rule); padding-bottom: 6px; margin-bottom: 4px; }
+.ag-code.ag-bot { border-bottom: 1px solid var(--rule); border-radius: 0 0 8px 8px; padding-bottom: 12px; }
+.ag-ln { display: inline-block; width: 2em; color: var(--muted); text-align: right; margin-right: 6px; }
+.ag-code.ag-i1 .ag-ln { margin-right: 1.8em; }
+.ag-code.ag-i2 .ag-ln { margin-right: 3.4em; }
+.ag-note { font-size: 14.5px; color: var(--muted); line-height: 1.5; padding-left: 12px; }
+.ag-note:not(:empty) { border-left: 2px solid var(--rule); }
+.algo { --ink: #111418; --muted: #5d6573; --rule: #c9ced8; background: #ffffff; color: var(--ink);
+  border: 1px solid var(--rule); border-radius: 8px; padding: 14px 24px 16px; margin: 10px 0 22px;
+  line-height: 1.75; width: fit-content; max-width: 100%; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+.algo > div:first-child { border-bottom: 2px solid var(--ink) !important; padding-bottom: 6px !important;
+  margin-bottom: 4px; font-size: 16px; }
+.algo sub { color: inherit; }
+.stmt { background: var(--surface); border: 1px solid var(--rule); border-left: 3px solid var(--accent);
+  border-radius: 0 6px 6px 0; padding: 12px 16px; margin: 0 0 14px; scroll-margin-top: 16px; }
+.stmt ol { margin: 6px 0 0; padding-left: 22px; }
+/* A concept read aloud, one line per node of its tree, indented by depth. */
+.stmt .nest { margin: 2px 0; }
+.stmt .nest.n1 { padding-left: 1.6em; }
+.stmt .nest.n2 { padding-left: 3.2em; }
+.stmt .nest.n3 { padding-left: 4.8em; color: var(--muted); }
+.stmt .muted { color: var(--muted); font-size: 13px; }
+.stmt .lab, .gap .lab, .flow .lab { display: block; font: 600 11px/1.4 var(--head); letter-spacing: .08em;
+  text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
+.gist { font-size: 17px; }
+.fig { margin: 6px 0 20px; max-width: 1100px; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 16px; }
+.svg-wrap { overflow-x: auto; }
+.fig svg { width: 100%; max-width: 960px; margin-inline: auto; min-width: 560px; height: auto; display: block; }
+#map .fig { max-width: 860px; }
+#map .fig svg { max-width: 820px; }
+#notation .table-wrap, #toolkit .table-wrap, .stmt, .slides, .flow, .example,
+#motivation > *, #map > *, #notation > *, #toolkit > *,
+#lemma-3 > *, #lemma-4 > *, #lemma-5 > *, #lemma-6 > *, #lemma-2 > *, #theorem-1 > *, #sources > * {
+  max-width: 1100px;
+}
+#lemma-3 > .example-pair, .example-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 14px; max-width: 1280px; margin: 0 0 14px; align-items: start; }
+.example-pair .example { margin: 0; max-width: none; }
+.example-pair .fig { max-width: none; }
+.example-pair .fig svg { min-width: 0; }
+.sym-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px;
+  max-width: 1100px; margin: 10px 0 18px; }
+.sym-card { background: var(--surface); border-left: 2px solid var(--rule); padding: 10px 14px;
+  border-radius: 0 5px 5px 0; }
+.sym-op { font: 600 17px/1.3 var(--mono); color: var(--accent); margin-bottom: 4px; }
+.sym-desc { font-size: 14.5px; color: var(--ink); line-height: 1.45; }
+.sym-ex { font: 13px/1.4 var(--mono); color: var(--muted); margin-top: 5px; }
+.contrast-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px;
+  max-width: 1100px; margin: 10px 0 18px; }
+.contrast-card { background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--muted);
+  border-radius: 6px; padding: 12px 16px; }
+.contrast-card.claim { border-top-color: var(--accent); }
+.contrast-head { font: 600 12px/1.3 var(--head); letter-spacing: .07em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 6px; }
+.contrast-card.claim .contrast-head { color: var(--accent); }
+.contrast-card p { font-size: 14.5px; color: var(--muted); margin: 0 0 10px; }
+.contrast-ex { margin-top: 8px; font-size: 14.5px; line-height: 1.5; }
+.contrast-ex span { color: var(--muted); font-size: 13.5px; }
+.dir-step { margin: 2px 0; }
+.dir-weak { font: 13px/1.45 var(--mono); color: var(--muted); }
+.dir-arrow { font: 600 11.5px/1.3 var(--head); letter-spacing: .05em; text-transform: uppercase;
+  color: var(--accent); margin: 4px 0; }
+.dir-strong { font-weight: 600; color: var(--ink); }
+.term-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px;
+  max-width: 1100px; margin: 10px 0 16px; }
+.term-card { background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--ok);
+  border-radius: 6px; padding: 12px 14px; }
+.term-card.no { border-top-color: var(--warn); background: color-mix(in srgb, var(--warn) 4%, var(--surface)); }
+.term-badge { font: 600 11.5px/1.2 var(--head); letter-spacing: .07em; text-transform: uppercase;
+  color: var(--ok); margin-bottom: 6px; }
+.term-card.no .term-badge { color: var(--warn); }
+.term-shape { font: 600 15px/1.3 var(--mono); color: var(--ink); margin-bottom: 6px; }
+.term-ex { font: 13px/1.45 var(--mono); color: var(--muted); }
+.term-note { font-size: 13.5px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+.fig figcaption { color: var(--muted); font-size: 14px; margin-top: 10px; }
+/* A caption that leads: above the drawing, in body text, read before it. */
+.fig figcaption.lead { color: var(--ink); font-size: inherit; margin: 0 0 12px; }
+.fig .n { fill: var(--surface); stroke: var(--ink); stroke-width: 1.5; }
+.fig .n.hit { fill: color-mix(in srgb, var(--accent) 18%, var(--surface)); stroke: var(--accent); }
+.fig .n.miss, .fig .tri.miss { fill: color-mix(in srgb, var(--warn) 14%, var(--surface)); stroke: var(--warn); stroke-dasharray: 3 2; }
+.fig .e { stroke: var(--muted); stroke-width: 1.5; }
+.fig .e.hl { stroke: var(--accent); stroke-width: 3; }
+.fig .e.ghost { stroke: var(--warn); stroke-dasharray: 4 3; }
+.fig .t { fill: var(--ink); font: 13px var(--mono); }
+.fig .t.lt { font-size: 11.5px; text-anchor: middle; }
+.fig .t.mut { fill: var(--muted); font: 12px var(--body); }
+.fig .hl, .fig .t.hl { fill: var(--accent); }
+.fig .t.warn { fill: var(--warn); font: 12px var(--body); }
+.fig .t.warn.lt { font: 600 12px var(--mono); }
+.fig .r { fill: var(--muted); font: italic 12px var(--body); }
+.fig .ptitle { fill: var(--muted); font: 600 11px var(--head); letter-spacing: .08em; text-transform: uppercase; }
+.fig .region { fill: none; stroke: var(--rule); stroke-width: 1.5; }
+.fig .grown { fill: color-mix(in srgb, var(--accent) 5%, transparent); stroke: var(--muted); stroke-dasharray: 5 4; }
+.fig .tri { fill: var(--code-bg); stroke: var(--muted); }
+.fig .tri.hl { fill: color-mix(in srgb, var(--accent) 14%, var(--surface)); stroke: var(--accent); }
+.fig .map { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; marker-end: url(#ah); }
+.ah { fill: var(--accent); } .ahm { fill: var(--muted); }
+/* Toolkit: C (orange) and D (accent) mapping into the canonical model. */
+.ahc { fill: var(--university); }
+.fig .map.cmap { stroke: var(--university); marker-end: url(#ahc); }
+.fig .n.cnode { fill: color-mix(in srgb, var(--university) 22%, var(--surface)); stroke: var(--university); }
+.fig .n.dnode { fill: color-mix(in srgb, var(--accent) 18%, var(--surface)); stroke: var(--accent); }
+.fig .t.cl, .fig tspan.cl, .fig .r.cl { fill: var(--university); font-weight: 600; } .fig .t.dl, .fig tspan.dl, .fig .r.dl { fill: var(--accent); font-weight: 600; }
+.fig .e.ce { stroke: var(--university); stroke-width: 3; } .fig .tri.c { fill: color-mix(in srgb, var(--university) 14%, var(--surface)); stroke: var(--university); } .fig .brk.c { stroke: var(--university); }
+.cc { color: var(--university); font-weight: 600; } .dd { color: var(--accent); font-weight: 600; }
+.fig .dep { stroke: var(--muted); stroke-width: 1.5; marker-end: url(#ahm); }
+/* "How the lemmas fit": one entry per lemma, its question and answer. */
+dl.why { margin: 6px 0 0; }
+dl.why dt { font-weight: 600; margin-top: 14px; }
+dl.why dt .line { font: 500 12px var(--mono); color: var(--muted); }
+dl.why dd { margin: 4px 0 0 0; padding-left: 14px; border-left: 2px solid var(--rule); }
+dl.why dd em { font-style: normal; font-weight: 600; color: var(--accent); }
+.fig .box rect { fill: var(--surface); stroke: var(--rule); stroke-width: 1.5; }
+.fig .box text { fill: var(--ink); font: 600 13px var(--head); }
+.fig .box text.sub { fill: var(--muted); font: 11.5px var(--body); }
+.fig .box:hover rect, .fig .box:focus-visible rect { stroke: var(--accent); }
+.fig .dbox rect { fill: var(--surface); stroke: var(--ink); stroke-width: 1.4; }
+.fig .dbox.start rect { fill: var(--code-bg); stroke: var(--rule); stroke-width: 1.4; }
+.fig .dbox.note rect { fill: color-mix(in srgb, var(--accent) 7%, var(--surface)); stroke: var(--accent); stroke-width: 1.4; }
+.fig .dbox.exit rect { fill: color-mix(in srgb, var(--ok) 11%, var(--surface)); stroke: var(--ok); stroke-width: 1.5; }
+.fig .dbox.rec rect { fill: color-mix(in srgb, var(--university) 10%, var(--surface)); stroke: var(--university); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.fig .dbox text { fill: var(--ink); font: 600 13px var(--body); }
+.fig .dbox.exit text.hd { fill: var(--ok); }
+.fig .dbox.rec text.hd { fill: var(--university); }
+.fig .dbox.note text.hd { fill: var(--accent); }
+.fig .dbox text.sub { fill: var(--muted); font: 400 11.5px var(--body); }
+.fig .dbox text.sub.mono { font-family: var(--mono); font-size: 11px; }
+.fig .darr { stroke: var(--muted); stroke-width: 1.5; fill: none; marker-end: url(#ahm); }
+.fig .darr.yes { stroke: var(--ok); marker-end: url(#ahm); }
+.fig .darr.rec { stroke: var(--university); stroke-dasharray: 5 3; marker-end: url(#ahc); }
+.fig .dlbl { font: 600 11.5px var(--mono); fill: var(--muted); }
+.fig .dlbl.yes { fill: var(--ok); }
+.fig .dlbl.rec { fill: var(--university); }
+.proof-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px;
+  max-width: 1100px; margin: 10px 0 18px; }
+.pcard { background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--rule);
+  border-radius: 6px; padding: 12px 14px; font-size: 14.5px; line-height: 1.5; }
+.pcard.exit { border-top-color: var(--ok); }
+.pcard.note { border-top-color: var(--accent); }
+.pcard.rec { border-top-color: var(--university); border-style: dashed; border-top-style: dashed; }
+.pcard.wide { grid-column: 1 / -1; }
+.pcard .phead { font: 600 12px/1.3 var(--head); letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 6px; }
+.pcard.exit .phead { color: var(--ok); }
+.pcard.note .phead { color: var(--accent); }
+.pcard.rec .phead { color: var(--university); }
+.pcard p { margin: 0; }
+.flow { list-style: none; padding: 0; margin: 4px 0 18px; display: grid; gap: 10px; position: relative; }
+.flow::before { content: ""; position: absolute; left: 14px; top: 8px; bottom: 8px; border-left: 2px solid var(--rule); }
+.flow li { position: relative; margin: 0 0 0 30px; background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 6px; padding: 8px 12px; }
+.flow li::before { content: ""; position: absolute; left: -21px; top: 15px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--bg); border: 2px solid var(--muted); }
+.flow li.q::before { border-color: var(--accent); }
+.flow .yes, .flow .no { display: inline-block; margin: 4px 8px 0 0; font: 500 12.5px/1.5 var(--mono); padding: 1px 7px;
+  border-radius: 4px; }
+.flow .yes { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.flow .no { color: var(--muted); background: var(--code-bg); }
+ol.steps { padding-left: 22px; margin: 0 0 14px; }
+ol.steps > li { margin-bottom: 8px; }
+.gap { border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--rule)); background: color-mix(in srgb, var(--warn) 6%, transparent);
+  border-radius: 6px; padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
+.gap .lab { color: var(--warn); }
+.code-ref { color: var(--muted); font-size: 13.5px; }
+.example { background: var(--surface); border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--rule)); border-radius: 6px;
+  padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
+.example .lab { display: block; font: 600 11px/1.4 var(--head); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--accent); margin-bottom: 4px; }
+.example ol, .example ul { margin: 6px 0 0; padding-left: 22px; }
+.example li { margin-bottom: 3px; }
+.example .plain { font-size: 15px; color: var(--ink); margin: 2px 0 8px; }
+.example ul.plain, .example ol.plain { margin: 0 0 8px; }
+.example .formal { color: var(--muted); font-size: 13px; margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--rule); }
+.example .fig.inline { margin: 8px 0 4px; background: transparent; border: 0; padding: 0; }
+.fig .set { fill: color-mix(in srgb, var(--muted) 8%, transparent); stroke: var(--muted); stroke-width: 1.5; }
+.fig .set.hl { fill: color-mix(in srgb, var(--accent) 16%, transparent); stroke: var(--accent); }
+.fig .dot { fill: var(--accent); }
+.fig .brk { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.fig .brk.hl { stroke: var(--accent); }
+.example .fig-note { color: var(--muted); font-size: 13px; margin: 2px 0 6px; }
+.example .flab { font: 600 10.5px/1 var(--head); letter-spacing: .08em; text-transform: uppercase; margin-right: 8px; }
+/* Slideshow: a group of examples side by side, one at a time (scroll, swipe, ‹ › or the chips). */
+.slides { margin: 0 0 18px; }
+.slides-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;
+  padding: 6px 8px; background: var(--code-bg); border: 1px solid var(--rule); border-radius: 6px; font-size: 13.5px; }
+.slides-bar button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 5px; padding: 5px 12px; cursor: pointer; transition: background .12s, border-color .12s; }
+.slides-bar button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.slides-bar button:disabled { opacity: .4; cursor: default; }
+.slides-bar .chip[aria-current="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.slides-bar .chip[aria-current="true"]:hover { color: #fff; }
+.slides-bar .nav-group { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.slides-bar .count { color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 0 2px; }
+.slides-track { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain;
+  align-items: flex-start; scrollbar-width: thin; }
+.slides-track > * { flex: 0 0 100%; scroll-snap-align: start; min-width: 0; margin-bottom: 0; box-sizing: border-box; }
+.slides-track:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 900px) {
+  .page { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-block: 12px 60px; }
+  .tabs { margin-top: -12px; overflow-x: auto; }
+  aside { position: static; max-height: none; border: 1px solid var(--rule); border-radius: 6px;
+    padding: 6px 12px; background: var(--surface); }
+  h1 { font-size: 27px; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+
+</head>
+<body>
+<div class="nav-wrap"><nav class="tabs" aria-label="Pages"><a href="index.html">The learning loop</a><a href="overview.html">Experiments</a><a href="exactlearner.html" aria-current="page">ExactLearner</a><a href="exploration-wrong.html">Exploration</a></nav>
+<nav class="subnav" aria-label="Sub-pages"><a href="exactlearner.html">Overview</a><a href="exactlearner-toolkit.html">Notation &amp; toolkit</a><a href="exactlearner-proofs.html" aria-current="page">Proofs</a></nav></div>
+<div class="page">
+<aside><div class="rail-title">Contents</div><ol><li><a href="#lemma-3">Lemma 3 · where ∃r.F comes from</a></li><li><a href="#lemma-4">Lemma 4 (= Lemma 1) · a name on one side</a></li><li><a href="#lemma-5">Lemma 5 · the right side</a></li><li><a href="#lemma-6">Lemma 6 · the left side</a></li><li><a href="#lemma-2">Lemma 2 · small counterexamples</a></li><li><a href="#theorem-1">Theorems 1 and 2 · termination</a></li><li><a href="#sources">Sources</a></li></ol></aside>
+<main>
+<!-- The ExactLearner proofs page's main column (scripts/eq_site.py wraps it in the site's shell).
+     A <section> with data-toc="…" gets a contents entry; data-sub="1" indents it.
+     A link to an id on the other ExactLearner page is pointed there when the site is built. -->
+<svg class="defs" aria-hidden="true" focusable="false" width="0" height="0">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ahm" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="ahc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ahc" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+</svg>
+
+<section id="lemma-3" data-toc="Lemma 3 · where ∃r.F comes from">
+  <h2>Lemma 3 · where an entailed ∃r.F comes from</h2>
+  <div class="stmt"><span class="lab">Statement</span>
+    Let O be an EL terminology. If O ⊨ C ⊑ ∃r.F, then either
+    <ol>
+      <li>C has a conjunct ∃r.F′ with O ⊨ F′ ⊑ F, or</li>
+      <li>O ⊨ C ⊑ A and O ⊨ A ⊑ ∃r.F for some concept name A ∈ Σ<sub>O</sub>.</li>
+    </ol>
+  </div>
+  <p class="gist">In words: an r-successor that satisfies F is either already written in C, or it is created by a name that C implies.</p>
+  <ul>
+    <li><strong>Case 1 (C says so itself):</strong> C has a top-level conjunct <code>∃r.F′</code> whose filler is at least as specific as F (<code>O ⊨ F′ ⊑ F</code>).</li>
+    <li><strong>Case 2 (a name supplies it):</strong> C implies some concept name <code>A ∈ Σ<sub>O</sub></code> whose inclusions in O force the successor (<code>O ⊨ C ⊑ A</code> and <code>O ⊨ A ⊑ ∃r.F</code>).</li>
+  </ul>
+  <div class="example-pair" aria-label="Lemma 3 two cases">
+  <figure class="fig">
+    <figcaption class="lead"><strong>Case 1:</strong> <span class="dd">∃r.F</span> lands on one of <span class="cc">C</span>’s own branches ∃r.F′, and F fits into F′’s subtree (<code>O ⊨ F′ ⊑ F</code>). Branches O grew are unused.</figcaption>
+    <div class="svg-wrap"><svg viewBox="0 0 480 255" role="img" aria-label="Case 1: the r-edge of ∃r.F lands on one of C's own r-edges, and F on C's subtree F′.">
+      <text class="ptitle" x="12" y="20">Case 1 · ∃r.F lands on C's own branch ∃r.F′</text>
+      <text class="t dl" x="56" y="44" text-anchor="middle">∃r.F</text>
+      <line class="e hl" x1="56" y1="77" x2="56" y2="143"/><text class="r dl" x="64" y="112">r</text>
+      <circle class="n" cx="56" cy="70" r="7"/><circle class="n" cx="56" cy="150" r="7"/>
+      <polygon class="tri hl" points="56,159 28,220 84,220"/><text class="t dl" x="56" y="208" text-anchor="middle">F</text>
+
+      <text class="t mut" x="296" y="44" text-anchor="middle">I<tspan dy="3" font-size="9">C,O</tspan></text>
+      <line class="e ce" x1="291" y1="76" x2="211" y2="144"/>
+      <line class="e hl" x1="291" y1="76" x2="211" y2="144" stroke-dasharray="6 6"/><text class="r cl" x="244" y="104" text-anchor="end">r</text>
+      <line class="e ce" x1="296" y1="77" x2="296" y2="143"/><text class="r cl" x="302" y="112">s</text>
+      <line class="e" x1="301" y1="76" x2="381" y2="144"/><text class="r" x="348" y="104">r</text>
+      <circle class="n" cx="296" cy="70" r="7"/>
+      <text class="t cl" x="282" y="74" text-anchor="end">C's names</text><text class="t" x="310" y="74">names O adds</text>
+      <circle class="n" cx="206" cy="150" r="7"/>
+      <polygon class="tri c" points="206,159 173,225 239,225"/><text class="t cl" x="206" y="219" text-anchor="middle">F′</text>
+      <polygon class="tri hl" points="206,159 186,199 226,199" stroke-dasharray="3 2"/><text class="t dl" x="206" y="192" text-anchor="middle" font-size="11.5">F</text>
+      <text class="t mut" x="206" y="242" text-anchor="middle">F fits inside F′ (O ⊨ F′ ⊑ F)</text>
+      <circle class="n" cx="296" cy="150" r="7"/>
+      <circle class="n" cx="386" cy="150" r="7"/><polygon class="tri" points="386,159 358,225 414,225"/><text class="t mut" x="386" y="242" text-anchor="middle">grown by O: not used</text>
+      <line class="map" x1="76" y1="110" x2="228" y2="102"/>
+      <line class="map" x1="84" y1="188" x2="184" y2="188"/>
+    </svg></div>
+  </figure>
+  <figure class="fig">
+    <figcaption class="lead"><strong>Case 2:</strong> <span class="dd">∃r.F</span> lands on a branch grown by O. In a terminology only a name A on the root can grow an edge, so <code>O ⊨ C ⊑ A</code> and <code>O ⊨ A ⊑ ∃r.F</code>.</figcaption>
+    <div class="svg-wrap"><svg viewBox="0 0 480 255" role="img" aria-label="Case 2: the r-edge of ∃r.F lands on an r-edge grown by O from a name A that O added to the root.">
+      <text class="ptitle" x="12" y="20">Case 2 · ∃r.F lands on a branch grown from a name A</text>
+      <text class="t mut" x="150" y="44" text-anchor="middle">I<tspan dy="3" font-size="9">C,O</tspan></text>
+      <text class="t mut" x="180" y="44">1. O adds A: O ⊨ C ⊑ A</text>
+      <line class="e ce" x1="145" y1="76" x2="66" y2="144"/><text class="r cl" x="98" y="104" text-anchor="end">r</text>
+      <line class="e ce" x1="148" y1="77" x2="124" y2="143"/><text class="r cl" x="140" y="116">s</text>
+      <line class="e" x1="153" y1="77" x2="184" y2="143"/><text class="r" x="174" y="114">t</text>
+      <line class="e" x1="156" y1="75" x2="272" y2="144" stroke-width="3"/>
+      <line class="e hl" x1="156" y1="75" x2="272" y2="144" stroke-dasharray="6 6"/><text class="r dl" x="224" y="102">r</text>
+      <circle class="n" cx="150" cy="70" r="7"/>
+      <text class="t cl" x="136" y="74" text-anchor="end">C's names</text><text class="t" x="164" y="74">A</text>
+      <circle class="n" cx="62" cy="150" r="7"/><polygon class="tri c" points="62,159 34,225 90,225"/><text class="t cl" x="62" y="213" text-anchor="middle">F′</text>
+      <text class="t mut" x="62" y="242" text-anchor="middle">not used</text>
+      <circle class="n" cx="122" cy="150" r="7"/>
+      <circle class="n" cx="186" cy="150" r="7"/><polygon class="tri" points="186,159 162,216 210,216"/>
+      <circle class="n" cx="276" cy="150" r="7"/>
+      <polygon class="tri" points="276,159 243,225 309,225"/>
+      <polygon class="tri hl" points="276,159 256,199 296,199" stroke-dasharray="3 2"/><text class="t dl" x="276" y="192" text-anchor="middle" font-size="11.5">F</text>
+      <text class="t mut" x="276" y="242" text-anchor="middle">2. grown from A: O ⊨ A ⊑ ∃r.F</text>
+
+      <text class="t dl" x="438" y="44" text-anchor="middle">∃r.F</text>
+      <line class="e hl" x1="438" y1="77" x2="438" y2="143"/><text class="r dl" x="430" y="112" text-anchor="end">r</text>
+      <circle class="n" cx="438" cy="70" r="7"/><circle class="n" cx="438" cy="150" r="7"/>
+      <polygon class="tri hl" points="438,159 410,220 466,220"/><text class="t dl" x="438" y="208" text-anchor="middle">F</text>
+      <line class="map" x1="418" y1="108" x2="246" y2="104"/>
+      <line class="map" x1="406" y1="188" x2="298" y2="188"/>
+    </svg></div>
+  </figure>
+  </div>
+  <h4>Worked examples</h4>
+  <div class="slides" aria-label="Lemma 3 examples">
+  <div class="example"><span class="lab">Example · case 1</span>
+    <p class="plain">O knows only one thing: <strong>every fish is an animal</strong>. It knows nothing about seals. Now take the description C = <strong>"a seal that eats some fish"</strong>. This is not a fact claimed about all seals; it describes the seals that happen to eat fish. Does such a seal eat an animal? Yes: the fish it eats is an animal. So O entails "a seal that eats a fish eats an animal", using nothing but "every fish is an animal". Where is the animal it eats? It is the fish that C itself mentions: the successor was already written in C, and O only had to confirm that it is an F.</p>
+    <figure class="fig">
+      <figcaption class="lead"><span class="cc">Orange</span>: C's own tree. <span class="dd">Blue</span>: ∃eats.Animal and where it lands. O's only inclusion, Fish ⊑ Animal, adds Animal to the fish. Then ∃eats.Animal's eats-edge lands on <em>C's own</em> eats-edge and its Animal on the fish: it is found inside C's own tree, on its branch ∃eats.Fish. Nothing has to be grown.</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 640 262" role="img" aria-label="Case 1 example. The inclusion Seal ⊓ ∃eats.Fish ⊑ ∃eats.Animal. Below, the canonical model of C: a Seal with an eats-edge to a Fish, to which O adds Animal. The tree of ∃eats.Animal, on the right, matches C's own eats-edge and the added Animal.">
+      <path class="brk c" d="M128,30 v-8 h96 v8"/><text class="t cl" x="176" y="14" text-anchor="middle">∃r.F′, inside C</text>
+      <path class="brk hl" d="M276,30 v-8 h110 v8"/><text class="t dl" x="331" y="14" text-anchor="middle">∃r.F, asked for</text>
+      <text class="t cl" font-size="16" x="60" y="50" text-anchor="middle">Seal</text>
+      <text class="t cl" font-size="16" x="104" y="50" text-anchor="middle">⊓</text>
+      <text class="t cl" font-size="16" x="176" y="50" text-anchor="middle">∃eats.Fish</text>
+      <text class="t" font-size="16" x="250" y="50" text-anchor="middle">⊑</text>
+      <text class="t dl" font-size="16" x="331" y="50" text-anchor="middle">∃eats.Animal</text>
+      <path class="brk" d="M30,60 v8 h196 v-8"/><text class="t mut" x="128" y="86" text-anchor="middle">C: "a seal that eats a fish"</text>
+      <path class="brk" d="M276,60 v8 h110 v-8"/><text class="t mut" x="331" y="86" text-anchor="middle">"something that eats an animal"</text>
+
+      <text class="ptitle" x="16" y="112">The canonical model I<tspan dy="3" font-size="9">C,O</tspan><tspan dy="-3">: C plus all O adds</tspan></text>
+      <line class="e ce" x1="90" y1="157" x2="90" y2="203"/><text class="r cl" x="98" y="184">eats</text>
+      <circle class="n" cx="90" cy="150" r="7"/><text class="t cl" x="104" y="154">Seal</text>
+      <circle class="n" cx="90" cy="210" r="7"/><text class="t" x="104" y="214"><tspan class="cl">Fish</tspan>, <tspan class="dl">Animal</tspan></text>
+      <text class="t mut" x="104" y="236">Animal: added by Fish ⊑ Animal</text>
+
+      <text class="ptitle" x="430" y="112">∃eats.Animal</text>
+      <line class="e hl" x1="560" y1="157" x2="560" y2="203"/><text class="r dl" x="552" y="184" text-anchor="end">eats</text>
+      <circle class="n" cx="560" cy="150" r="7"/><text class="t mut" x="546" y="154" text-anchor="end">something</text>
+      <circle class="n" cx="560" cy="210" r="7"/><text class="t dl" x="546" y="214" text-anchor="end">Animal</text>
+      <line class="map" x1="518" y1="180" x2="136" y2="180"/>
+      <line class="map" x1="490" y1="210" x2="208" y2="210"/>
+    </svg></div>
+    </figure>
+    
+    <p class="fig-note">F′ = Fish is the more specific concept and F = Animal the more general one: every fish is an animal, F′ ⊑ F. Compare with case 1 of the general figure above.</p>
+    <p class="formal"><span class="flab">In symbols</span>O = {Fish ⊑ Animal}, C = Seal ⊓ ∃eats.Fish, r = eats, F = Animal. The entailment is O ⊨ Seal ⊓ ∃eats.Fish ⊑ ∃eats.Animal. C's own conjunct ∃eats.F′ with F′ = Fish supplies the eats-successor, and O ⊨ F′ ⊑ F (Fish ⊑ Animal). That is case 1: F′, the concept written in C, is the more specific one, and F, the one asked for, is the more general one.</p>
+  </div>
+  <div class="example"><span class="lab">Example · case 2</span>
+    <p class="plain">O says <strong>every penguin is a bird</strong> and <strong>every bird has wings</strong>. Take the description C = <strong>"a penguin that lives on ice"</strong>. Does it have wings? Yes. But the description says nothing about wings, so the wing has to come from somewhere else. Penguins are birds, and birds have wings. The wing is supplied by the <em>name</em> Bird, which every penguin on ice falls under.</p>
+    <figure class="fig">
+      <figcaption class="lead"><span class="cc">Orange</span>: C's own tree. <span class="dd">Blue</span>: ∃has_part.Wing and where it lands. 1. O's Penguin ⊑ Bird adds Bird to the root. 2. Because the node is now a Bird, Bird ⊑ ∃has_part.Wing grows a has_part-edge to a wing from it. In the tree, each name sits on the side of the edge it gives: C's Penguin comes with lives_in Ice, O's Bird with has_part Wing. ∃has_part.Wing lands on that grown edge, <em>outside</em> C's own tree, and the name that grew it is A = Bird.</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 640 262" role="img" aria-label="Case 2 example. The inclusion Penguin ⊓ ∃lives_in.Ice ⊑ ∃has_part.Wing. Below, the canonical model of C: a Penguin with a lives_in-edge to Ice; O adds Bird to the root, and Bird grows a has_part-edge to a Wing. The tree of ∃has_part.Wing, on the right, matches that grown edge and the Wing.">
+      <text class="t mut" x="215" y="14" text-anchor="middle">no has_part branch in C</text>
+      <path class="brk hl" d="M326,30 v-8 h140 v8"/><text class="t dl" x="396" y="14" text-anchor="middle">∃r.F, asked for</text>
+      <text class="t cl" font-size="16" x="70" y="50" text-anchor="middle">Penguin</text>
+      <text class="t cl" font-size="16" x="130" y="50" text-anchor="middle">⊓</text>
+      <text class="t cl" font-size="16" x="215" y="50" text-anchor="middle">∃lives_in.Ice</text>
+      <text class="t" font-size="16" x="305" y="50" text-anchor="middle">⊑</text>
+      <text class="t dl" font-size="16" x="396" y="50" text-anchor="middle">∃has_part.Wing</text>
+      <path class="brk" d="M30,60 v8 h252 v-8"/><text class="t mut" x="156" y="86" text-anchor="middle">C: "a penguin that lives on ice"</text>
+      <path class="brk" d="M326,60 v8 h140 v-8"/><text class="t mut" x="396" y="86" text-anchor="middle">"something that has a wing"</text>
+
+      <text class="ptitle" x="16" y="112">The canonical model I<tspan dy="3" font-size="9">C,O</tspan><tspan dy="-3">: C plus all O adds</tspan></text>
+      <line class="e ce" x1="155" y1="156" x2="95" y2="204"/><text class="r cl" x="118" y="176" text-anchor="end">lives_in</text>
+      <line class="e hl" x1="165" y1="156" x2="225" y2="204"/><text class="r dl" x="202" y="176">has_part</text>
+      <circle class="n" cx="160" cy="150" r="7"/>
+      <text class="t cl" x="146" y="154" text-anchor="end">Penguin</text><text class="t" x="174" y="154">Bird</text>
+      <text class="t mut" x="174" y="134">1. Penguin ⊑ Bird adds Bird (= A)</text>
+      <circle class="n" cx="90" cy="210" r="7"/><text class="t cl" x="76" y="214" text-anchor="end">Ice</text>
+      <circle class="n" cx="230" cy="210" r="7"/><text class="t dl" x="244" y="214">Wing</text>
+      <text class="t mut" x="244" y="236">2. Bird ⊑ ∃has_part.Wing grows this from Bird</text>
+
+      <text class="ptitle" x="430" y="112">∃has_part.Wing</text>
+      <line class="e hl" x1="560" y1="157" x2="560" y2="203"/><text class="r dl" x="552" y="184" text-anchor="end">has_part</text>
+      <circle class="n" cx="560" cy="150" r="7"/><text class="t mut" x="546" y="154" text-anchor="end">something</text>
+      <circle class="n" cx="560" cy="210" r="7"/><text class="t dl" x="546" y="214" text-anchor="end">Wing</text>
+      <line class="map" x1="498" y1="172" x2="258" y2="172"/>
+      <line class="map" x1="504" y1="210" x2="284" y2="210"/>
+    </svg></div>
+    </figure>
+    <p class="fig-note">Compare with case 2 of the general figure above.</p>
+    <p class="formal"><span class="flab">In symbols</span>O = {Penguin ⊑ Bird, Bird ⊑ ∃has_part.Wing}, C = Penguin ⊓ ∃lives_in.Ice. C has no has_part conjunct, so case 1 is impossible. O ⊨ C ⊑ Bird and O ⊨ Bird ⊑ ∃has_part.Wing: case 2 with A = Bird. A = Penguin would also do; the lemma only promises <em>some</em> name.</p>
+  </div>
+  </div>
+  <p class="muted">Why a third case (a combination of names growing an edge together) cannot happen: see <a href="exactlearner-toolkit.html#toolkit">Why “terminology” matters</a> on Notation &amp; toolkit.</p>
+  <h4>What the lemma is for: finding the general reason</h4>
+  <p>Lemma 3 guarantees a simpler, more general <em>reason</em> behind <code>C ⊑ ∃r.F</code> that Lemma 4 can extract:</p>
+  <div class="contrast-grid">
+    <div class="contrast-card claim">
+      <div class="contrast-head">Case 1 · drop surrounding context</div>
+      <div class="dir-step"><span class="dir-weak">Seal ⊓ ∃eats.Fish ⊑ ∃eats.Animal</span></div>
+      <div class="dir-arrow">↓ more general</div>
+      <div class="dir-step"><code class="dir-strong">Fish ⊑ Animal</code></div>
+      <p style="margin-top:6px;margin-bottom:0">Freed from the seal context; now applies to any fish.</p>
+    </div>
+    <div class="contrast-card claim">
+      <div class="contrast-head">Case 2 · widen left side to a name</div>
+      <div class="dir-step"><span class="dir-weak">Penguin ⊓ ∃lives_in.Ice ⊑ ∃has_part.Wing</span></div>
+      <div class="dir-arrow">↓ more general</div>
+      <div class="dir-step"><code class="dir-strong">Bird ⊑ ∃has_part.Wing</code></div>
+      <p style="margin-top:6px;margin-bottom:0">Covers all birds (sparrows, eagles, …), not just penguins on ice.</p>
+    </div>
+  </div>
+  <p>In both cases the extracted rule implies the original (Case 2 together with <code>C ⊑ A</code>, already known to <code>H</code> by Lemma 4’s <code>(‡)</code>) and is smaller by dropping irrelevant padding.</p>
+
+  <h4>The proof, step by step</h4>
+  <ol class="steps">
+    <li><strong>Homomorphism into <code>I<sub>C,O</sub></code>:</strong> By the <a href="exactlearner-toolkit.html#toolkit">rooted-homomorphism characterization</a>, <code>O ⊨ C ⊑ ∃r.F</code> gives a homomorphism <code>h</code> mapping the tree of <code>∃r.F</code> (root →<sub>r</sub> <code>d</code> → subtree <code>F</code>) into <code>I<sub>C,O</sub></code> with root mapped to <code>C</code>’s root <code>ρ</code>.</li>
+    <li><strong>Two origins for <code>ρ →<sub>r</sub> h(d)</code>:</strong> Because <code>h</code> preserves edges, <code>ρ →<sub>r</sub> h(d)</code> is either one of <code>C</code>’s own edges or an edge grown by <code>O</code>.</li>
+    <li><strong>Case 1 (<code>C</code>’s own edge):</strong> <code>h(d)</code> is the root of a conjunct <code>∃r.F′</code> of <code>C</code>. Since EL has no inverse roles, the submodel below <code>h(d)</code> is exactly <code>I<sub>F′,O</sub></code>, and <code>h</code> maps <code>F</code> into it root-to-root → <code>O ⊨ F′ ⊑ F</code>.</li>
+    <li><strong>Case 2 (grown by <code>O</code>):</strong> In a terminology, <code>C′ ⊑ B</code> only adds labels; new edges come exclusively from <code>A ⊑ D ∈ O</code> glued at a node carrying <code>A</code>. Thus <code>ρ →<sub>r</sub> h(d)</code> belongs to a copy of <code>D</code> glued at <code>ρ</code> for some <code>A</code> in <code>ρ</code>’s label.</li>
+    <li><strong>Conclude Case 2 (property <code>(†)</code>):</strong> <code>A</code> in <code>ρ</code>’s label gives <code>O ⊨ C ⊑ A</code>; <code>∃r.F</code> mapping into <code>D</code>’s grown copy gives <code>O ⊨ D ⊑ ∃r.F</code>, and with <code>A ⊑ D ∈ O</code> yields <code>O ⊨ A ⊑ ∃r.F</code>.</li>
+  </ol>
+
+  <h4>How the learner uses it</h4>
+  <ul>
+    <li><strong>MQ search (no canonical model needed):</strong> test <code>O ⊨ F′ ⊑ F?</code> for each conjunct <code>∃r.F′</code> of <code>C</code>, and <code>O ⊨ A ⊑ ∃r.F?</code> for each name <code>A ∈ Σ<sub>O</sub></code>.</li>
+    <li><strong>Completeness guarantee:</strong> Lemma 3 guarantees at least one test succeeds — so <code>normalise_counterexample</code> returns <code>None</code> only when an unreliable (LLM) oracle contradicts itself.</li>
+  </ul>
+</section>
+
+<section id="lemma-4" data-toc="Lemma 4 (= Lemma 1) · a name on one side">
+  <h2>Lemma 4 (= Lemma 1) · a concept name on one side</h2>
+  <div class="stmt"><span class="lab">Statement</span>
+    From a positive counterexample C ⊑ D (O ⊨ C ⊑ D, H ⊭ C ⊑ D), MQs can find a positive counterexample C′ ⊑ D′ with |C′ ⊑ D′| ≤ |C ⊑ D| where C′ or D′ is a concept name. This takes time polynomial in |H|, |C| and |Σ<sub>O</sub>|.
+  </div>
+  <p class="gist">In words: because O is a terminology, the two complex sides can only "connect" through a concept name, and MQs can find that name.</p>
+  <h4>Why the algorithm needs it</h4>
+  <p>The teacher may hand over any true inclusion, e.g. Penguin ⊓ ∃lives_in.Ice ⊑ Swimmer ⊓ ∃has_part.Wing, with complex concepts on both sides. The shrinking rules of Lemmas 5 and 6 only work on inclusions with a concept name on one side (A ⊑ C or C ⊑ A). Lemma 4 is the bridge (line 4 of Algorithm 1): it finds such an inclusion inside the counterexample, still unknown to H, and no larger.</p>
+  <h4>How it works</h4>
+  <p>Each step is a fork in the road: either an exit returns an inclusion with a concept name on one side, or the search moves down to the next check (or recurses into a strictly smaller pair <code>F′ ⊑ F</code>).</p>
+  <figure class="fig">
+    <div class="svg-wrap"><svg viewBox="0 0 886 510" role="img" aria-label="Decision flowchart for Lemma 4: starting from C ⊑ D, fork (a) checks if C or D is already a concept name (yes exits with C ⊑ D); fork (b) checks if C implies any concept name A missed by H (yes exits with C ⊑ A); on no, (‡) guarantees H knows every name above C and picks a missed conjunct ∃r.F of D; fork (c) checks if C has a matching conjunct ∃r.F′ with O ⊨ F′ ⊑ F (yes recurses to Start with F′ ⊑ F; no exits via Lemma 3 case 2 with A ⊑ ∃r.F).">
+      <!-- Start -->
+      <g class="dbox start">
+        <rect x="85" y="12" width="310" height="42" rx="21"/>
+        <text class="hd" x="240" y="30" text-anchor="middle">Start: positive counterexample C ⊑ D</text>
+        <text class="sub mono" x="240" y="46" text-anchor="middle">O ⊨ C ⊑ D   and   H ⊭ C ⊑ D</text>
+      </g>
+      <path class="darr" d="M240,54 V78"/>
+
+      <!-- Fork (a) -->
+      <g class="dbox">
+        <rect x="40" y="80" width="400" height="52" rx="6"/>
+        <text class="hd" x="240" y="102" text-anchor="middle">(a) Is C or D already a concept name?</text>
+        <text class="sub" x="240" y="120" text-anchor="middle">No queries needed</text>
+      </g>
+      <path class="darr" d="M440,106 H528"/>
+      <text class="dlbl yes" x="484" y="99" text-anchor="middle">yes</text>
+      <g class="dbox exit">
+        <rect x="530" y="80" width="316" height="52" rx="6"/>
+        <text class="hd" x="688" y="102" text-anchor="middle">Exit 1 · return C ⊑ D</text>
+        <text class="sub" x="688" y="120" text-anchor="middle">Already has a concept name on one side</text>
+      </g>
+      <path class="darr" d="M240,132 V162"/>
+      <text class="dlbl" x="250" y="151">no</text>
+
+      <!-- Fork (b) -->
+      <g class="dbox">
+        <rect x="40" y="164" width="400" height="58" rx="6"/>
+        <text class="hd" x="240" y="187" text-anchor="middle">(b) Does C imply a name A that H misses?</text>
+        <text class="sub" x="240" y="206" text-anchor="middle">For each A ∈ Σ<tspan dy="2" font-size="9">O</tspan><tspan dy="-2">: ask MQ(C ⊑ A) and check H ⊭ C ⊑ A</tspan></text>
+      </g>
+      <path class="darr" d="M440,193 H528"/>
+      <text class="dlbl yes" x="484" y="186" text-anchor="middle">yes</text>
+      <g class="dbox exit">
+        <rect x="530" y="164" width="316" height="58" rx="6"/>
+        <text class="hd" x="688" y="187" text-anchor="middle">Exit 2 · return C ⊑ A</text>
+        <text class="sub" x="688" y="206" text-anchor="middle">Name on the right (true in O, new to H)</text>
+      </g>
+      <path class="darr" d="M240,222 V252"/>
+      <text class="dlbl" x="250" y="241">no</text>
+
+      <!-- Bridge (‡) -->
+      <g class="dbox note">
+        <rect x="40" y="254" width="400" height="64" rx="6"/>
+        <text class="hd" x="240" y="274" text-anchor="middle">(‡) H already knows every name above C</text>
+        <text class="sub mono" x="240" y="291" text-anchor="middle">O ⊨ C ⊑ A  ⇔  H ⊨ C ⊑ A  for all A ∈ Σ<tspan dy="2" font-size="9">O</tspan></text>
+        <text class="sub" x="240" y="308" text-anchor="middle">Pick a conjunct D<tspan dy="2" font-size="9">i</tspan><tspan dy="-2"> of D missed by H → cannot be a name, so D</tspan><tspan dy="2" font-size="9">i</tspan><tspan dy="-2"> = ∃r.F</tspan></text>
+      </g>
+      <path class="darr" d="M240,318 V348"/>
+
+      <!-- Fork (c) -->
+      <g class="dbox">
+        <rect x="40" y="350" width="400" height="58" rx="6"/>
+        <text class="hd" x="240" y="373" text-anchor="middle">(c) Does C have a conjunct ∃r.F′ with O ⊨ F′ ⊑ F?</text>
+        <text class="sub" x="240" y="392" text-anchor="middle">Ask MQ(F′ ⊑ F) for each r-conjunct ∃r.F′ of C</text>
+      </g>
+      <path class="darr rec" d="M440,379 H528"/>
+      <text class="dlbl rec" x="484" y="372" text-anchor="middle">yes</text>
+      <g class="dbox rec">
+        <rect x="530" y="350" width="316" height="58" rx="6"/>
+        <text class="hd" x="688" y="373" text-anchor="middle">Recurse · restart with F′ ⊑ F</text>
+        <text class="sub" x="688" y="392" text-anchor="middle">Lemma 3, case 1 · strictly smaller, still new to H</text>
+      </g>
+      <!-- Loop back to Start -->
+      <path class="darr rec" d="M846,379 H868 V33 H398"/>
+
+      <!-- Exit 3 (no from c) -->
+      <path class="darr" d="M240,408 V440"/>
+      <text class="dlbl" x="250" y="428">no (Lemma 3, case 2)</text>
+      <g class="dbox exit">
+        <rect x="40" y="442" width="400" height="58" rx="6"/>
+        <text class="hd" x="240" y="465" text-anchor="middle">Exit 3 · return A ⊑ ∃r.F</text>
+        <text class="sub" x="240" y="484" text-anchor="middle">Find A with H ⊨ C ⊑ A and MQ(A ⊑ ∃r.F) = yes (name on left)</text>
+      </g>
+    </svg></div>
+  </figure>
+  <h4>Proof · why every branch is valid</h4>
+  <p>The flowchart shows what the algorithm does; each card below proves why that branch preserves the invariant (true in O, new to H, no larger than <code>C ⊑ D</code>).</p>
+  <div class="proof-grid">
+    <div class="pcard exit">
+      <div class="phead">Exit 1 · C ⊑ D</div>
+      <p>Already true in O and new to H by assumption, and one side is already a concept name.</p>
+    </div>
+    <div class="pcard exit">
+      <div class="phead">Exit 2 · C ⊑ A</div>
+      <p>True in O (<code>MQ = yes</code>) and new to H (<code>H ⊭ C ⊑ A</code>) directly by the test in (b).</p>
+    </div>
+    <div class="pcard note">
+      <div class="phead">(‡) · Why a missed D<sub>i</sub> = ∃r.F exists</div>
+      <p>Failing (b) means <code>O ⊨ C ⊑ A ⇒ H ⊨ C ⊑ A</code> (and <code>⇐</code> always holds since <code>O ⊨ H</code>). Because H misses <code>C ⊑ D</code>, it must miss some conjunct <code>C ⊑ D<sub>i</sub></code>; by (‡), <code>D<sub>i</sub></code> cannot be a name, so <code>D<sub>i</sub> = ∃r.F</code>.</p>
+    </div>
+    <div class="pcard rec">
+      <div class="phead">Recurse · F′ ⊑ F is still new</div>
+      <p>True in O by the MQ in (c). If H already knew <code>F′ ⊑ F</code>, then since <code>∃r.F′</code> is a conjunct of C, H would entail <code>C ⊑ ∃r.F′ ⊑ ∃r.F</code>, contradicting that H missed <code>C ⊑ D<sub>i</sub></code>.</p>
+    </div>
+    <div class="pcard exit">
+      <div class="phead">Exit 3 · A ⊑ ∃r.F exists &amp; is new</div>
+      <p>Failing (c) rules out Lemma 3 case 1, so case 2 gives a name A with <code>O ⊨ C ⊑ A</code> and <code>O ⊨ A ⊑ ∃r.F</code>. By (‡), <code>H ⊨ C ⊑ A</code> — so if H also knew <code>A ⊑ ∃r.F</code>, it would entail <code>C ⊑ ∃r.F</code>, a contradiction.</p>
+    </div>
+    <div class="pcard">
+      <div class="phead">Size &amp; termination</div>
+      <p>Every output reuses pieces of <code>C ⊑ D</code> with at most one side replaced by a name (size 1), so <code>|C′ ⊑ D′| ≤ |C ⊑ D|</code>. Each recursion steps strictly inside C, giving at most <code>|C|</code> rounds of <code>O(|Σ<sub>O</sub>| + |C| + |D|)</code> MQs.</p>
+    </div>
+  </div>
+  <h4>Worked examples</h4>
+  <div class="slides" aria-label="Lemma 4 examples">
+  <div class="example"><span class="lab">Example · Exit 2 (name on the right)</span>
+    <p class="plain">O says <strong>women are human</strong> and <strong>anyone with a human child is a parent</strong>. The learner knows only that women are human. The teacher says: <strong>"a woman who has a human child is a human that is a parent."</strong> Being human is old news; being a parent is new. Step (b) finds it by trying the names one by one, and stops at Parent.</p>
+    <figure class="fig">
+      <figcaption class="lead"><span class="cc">Orange</span>: C. <span class="dd">Blue</span>: new to H. Grey ✓: what H already knows. Step (b) asks, for each name A, whether every C is an A (an MQ) and whether H knows it already (a check on H). Woman and Human are known; Parent is true in O and new to H, so the lemma stops at once with the name on the right.</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 640 96" role="img" aria-label="The counterexample Woman ⊓ ∃hasChild.Human ⊑ Human ⊓ Parent, with Human known to H and Parent new.">
+      <text class="t mut" x="370" y="14" text-anchor="middle">✓ H knows</text>
+      <path class="brk hl" d="M432,30 v-8 h72 v8"/><text class="t dl" x="468" y="14" text-anchor="middle">new to H</text>
+      <text class="t cl" font-size="16" x="54" y="50" text-anchor="middle">Woman</text>
+      <text class="t cl" font-size="16" x="100" y="50" text-anchor="middle">⊓</text>
+      <text class="t cl" font-size="16" x="200" y="50" text-anchor="middle">∃hasChild.Human</text>
+      <text class="t" font-size="16" x="300" y="50" text-anchor="middle">⊑</text>
+      <text class="t mut" font-size="16" x="370" y="50" text-anchor="middle">Human</text>
+      <text class="t" font-size="16" x="414" y="50" text-anchor="middle">⊓</text>
+      <text class="t dl" font-size="16" x="468" y="50" text-anchor="middle">Parent</text>
+      <path class="brk" d="M24,60 v8 h256 v-8"/><text class="t mut" x="152" y="86" text-anchor="middle">C: "a woman who has a human child"</text>
+      <path class="brk" d="M336,60 v8 h168 v-8"/><text class="t mut" x="420" y="86" text-anchor="middle">D: "a human that is a parent"</text>
+    </svg></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Name A tried by (b)</th><th>Every C is an A? (MQ)</th><th>H knows it?</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td>Woman</td><td>yes</td><td>✓ yes (C is a woman by its own words)</td><td>known, go on</td></tr>
+          <tr><td>Human</td><td>yes</td><td>✓ yes (Woman ⊑ Human is in H)</td><td>known, go on</td></tr>
+          <tr><td><span class="dd">Parent</span></td><td>yes</td><td>no</td><td><span class="dd">new: stop, output C ⊑ Parent</span></td></tr>
+        </tbody>
+      </table></div>
+    </figure>
+    <p class="plain">The output, <strong>"a woman who has a human child is a parent"</strong>, has a name on the right, but its left side is still a padded description: the woman is irrelevant. Shrinking it to <strong>"anyone with a human child is a parent"</strong> is the job of <a href="#lemma-6">Lemma 6</a>.</p>
+    <p class="formal"><span class="flab">In symbols</span>O = {Woman ⊑ Human, ∃hasChild.Human ⊑ Parent}, H = {Woman ⊑ Human}, counterexample Woman ⊓ ∃hasChild.Human ⊑ Human ⊓ Parent. (a) fails: the left side is not a name. (b): O ⊨ C ⊑ Woman and C ⊑ Human, but H knows both; O ⊨ C ⊑ Parent and H ⊭ it, so (b) returns C ⊑ Parent, with D′ = Parent a name. The name (b) finds need not occur in D; here it happens to.</p>
+  </div>
+  <div class="example"><span class="lab">Example · Exit 3 (name on the left)</span>
+    <p class="plain">The learner already knows that penguins are birds and that penguins are swimmers. The teacher says: <strong>"penguins that live on ice are swimmers and have wings."</strong> The swimmers part is old news. The wings are new, but "a penguin on ice" mentions no wings, so they must come from a <em>name</em> such penguins fall under. The learner tries the names and finds it: <strong>"birds have wings"</strong>, exactly the rule in O.</p>
+    <figure class="fig">
+      <figcaption class="lead"><span class="cc">Orange</span>: C. <span class="dd">Blue</span>: the part of D that is new to H. Grey ✓: what H already knows. D's Swimmer is known (Penguin ⊑ Swimmer is in H), so the new part is ∃has_part.Wing. C has no has_part-edge of its own, so the edge must have been grown by O from a name on the root: 1. O adds Bird and Swimmer, both known to H (‡); 2. Bird grows the has_part-edge. The MQ Bird ⊑ ∃has_part.Wing says yes, and H doesn't know it: that is the output.</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 640 300" role="img" aria-label="The counterexample Penguin ⊓ ∃lives_in.Ice ⊑ Swimmer ⊓ ∃has_part.Wing, with Swimmer known to H and ∃has_part.Wing new. Below, the canonical model: Penguin on the left of the root with a lives_in-edge to Ice; Bird and Swimmer, added by O, on the right, with Bird's has_part-edge to Wing, where ∃has_part.Wing lands. Output Bird ⊑ ∃has_part.Wing.">
+      <text class="t mut" x="330" y="14" text-anchor="middle">✓ H knows</text>
+      <path class="brk hl" d="M403,30 v-8 h134 v8"/><text class="t dl" x="470" y="14" text-anchor="middle">new to H</text>
+      <text class="t cl" font-size="16" x="60" y="50" text-anchor="middle">Penguin</text>
+      <text class="t cl" font-size="16" x="112" y="50" text-anchor="middle">⊓</text>
+      <text class="t cl" font-size="16" x="190" y="50" text-anchor="middle">∃lives_in.Ice</text>
+      <text class="t" font-size="16" x="268" y="50" text-anchor="middle">⊑</text>
+      <text class="t mut" font-size="16" x="330" y="50" text-anchor="middle">Swimmer</text>
+      <text class="t" font-size="16" x="382" y="50" text-anchor="middle">⊓</text>
+      <text class="t dl" font-size="16" x="470" y="50" text-anchor="middle">∃has_part.Wing</text>
+      <path class="brk" d="M24,60 v8 h232 v-8"/><text class="t mut" x="140" y="86" text-anchor="middle">C: "a penguin that lives on ice"</text>
+      <path class="brk" d="M294,60 v8 h246 v-8"/><text class="t mut" x="417" y="86" text-anchor="middle">D: "a swimmer that has a wing"</text>
+
+      <text class="ptitle" x="16" y="116">The canonical model I<tspan dy="3" font-size="9">C,O</tspan></text>
+      <text class="t mut" x="174" y="150">1. O adds Bird, Swimmer (✓ H knows both)</text>
+      <line class="e ce" x1="155" y1="176" x2="95" y2="224"/><text class="r cl" x="118" y="196" text-anchor="end">lives_in</text>
+      <line class="e hl" x1="165" y1="176" x2="225" y2="224"/><text class="r dl" x="202" y="196">has_part</text>
+      <circle class="n" cx="160" cy="170" r="7"/>
+      <text class="t cl" x="146" y="174" text-anchor="end">Penguin</text><text class="t" x="174" y="174">Bird, Swimmer</text>
+      <circle class="n" cx="90" cy="230" r="7"/><text class="t cl" x="76" y="234" text-anchor="end">Ice</text>
+      <circle class="n" cx="230" cy="230" r="7"/><text class="t dl" x="244" y="234">Wing</text>
+      <text class="t mut" x="244" y="256">2. grown by Bird ⊑ ∃has_part.Wing</text>
+
+      <text class="ptitle" x="430" y="132">∃has_part.Wing</text>
+      <line class="e hl" x1="560" y1="177" x2="560" y2="223"/><text class="r dl" x="552" y="204" text-anchor="end">has_part</text>
+      <circle class="n" cx="560" cy="170" r="7"/><text class="t mut" x="546" y="174" text-anchor="end">something</text>
+      <circle class="n" cx="560" cy="230" r="7"/><text class="t dl" x="546" y="234" text-anchor="end">Wing</text>
+      <line class="map" x1="498" y1="192" x2="258" y2="192"/>
+      <line class="map" x1="504" y1="230" x2="284" y2="230"/>
+
+      <text class="t dl" x="16" y="290">Output: Bird ⊑ ∃has_part.Wing (true in O, new to H)</text>
+    </svg></div>
+    </figure>
+    <p class="formal"><span class="flab">In symbols</span>O = {Penguin ⊑ Bird, Penguin ⊑ Swimmer, Bird ⊑ ∃has_part.Wing}, H = {Penguin ⊑ Bird, Penguin ⊑ Swimmer}, counterexample Penguin ⊓ ∃lives_in.Ice ⊑ Swimmer ⊓ ∃has_part.Wing. (a) fails, since the left side is not a name. (b) fails, because every name the left side implies (Penguin, Bird, Swimmer) H knows already, so (‡) holds. The new conjunct is ∃has_part.Wing. The left side has no has_part conjunct, so this is Lemma 3's case 2: the MQ Bird ⊑ ∃has_part.Wing says yes, and H doesn't know it. Output: Bird ⊑ ∃has_part.Wing.</p>
+  </div>
+  <div class="example"><span class="lab">Example · Recurse → Exit 1</span>
+    <p class="plain">O says only that <strong>penguins have wings</strong>. The teacher's counterexample: <strong>"a seal that eats a penguin eats something with wings."</strong> True, because the penguin it eats has wings. But the real lesson isn't about seals: the learner follows the "eats" edge one step down and finds it there, <strong>"penguins have wings"</strong>.</p>
+    <figure class="fig">
+      <figcaption class="lead">C's eats-edge (<span class="cc">orange</span>) and D's (<span class="dd">blue</span>) match, so the question moves one level down, to what lies below them (dashed box): is the penguin something that has a wing? The MQ Penguin ⊑ ∃has_part.Wing says yes, and H doesn't know it, so the lemma starts again there. That inclusion has a name on the left, so (a) ends it.</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 640 330" role="img" aria-label="The counterexample Seal ⊓ ∃eats.Penguin ⊑ ∃eats.∃has_part.Wing. Below, C's tree (Seal, eats, Penguin) and D's tree (something, eats, something, has_part, Wing); the eats-edges match, and the pair below them, Penguin and something that has a wing, is boxed as the new counterexample Penguin ⊑ ∃has_part.Wing.">
+      <path class="brk c" d="M118,30 v-8 h125 v8"/><text class="t cl" x="180" y="14" text-anchor="middle">∃r.F′ with F′ = Penguin</text>
+      <path class="brk hl" d="M304,30 v-8 h192 v8"/><text class="t dl" x="400" y="14" text-anchor="middle">∃r.F with F = ∃has_part.Wing</text>
+      <text class="t cl" font-size="16" x="60" y="50" text-anchor="middle">Seal</text>
+      <text class="t cl" font-size="16" x="100" y="50" text-anchor="middle">⊓</text>
+      <text class="t cl" font-size="16" x="180" y="50" text-anchor="middle">∃eats.Penguin</text>
+      <text class="t" font-size="16" x="270" y="50" text-anchor="middle">⊑</text>
+      <text class="t dl" font-size="16" x="400" y="50" text-anchor="middle">∃eats.∃has_part.Wing</text>
+      <path class="brk" d="M30,60 v8 h214 v-8"/><text class="t mut" x="137" y="86" text-anchor="middle">C: "a seal that eats a penguin"</text>
+      <path class="brk" d="M304,60 v8 h192 v-8"/><text class="t mut" x="420" y="86" text-anchor="middle">D: "something that eats something that has a wing"</text>
+
+      <text class="ptitle" x="16" y="116">Follow the eats-edge one level down</text>
+      <rect class="grown" x="108" y="204" width="420" height="94" rx="8"/>
+      <rect class="tri c" x="124" y="207" width="98" height="28" rx="6"/>
+      <text class="t cl" x="230" y="226" style="font-weight: 600">F′</text>
+      <rect class="tri hl" x="372" y="207" width="112" height="86" rx="6"/>
+      <text class="t dl" x="492" y="254" style="font-weight: 600">F</text>
+      <line class="e ce" x1="140" y1="157" x2="140" y2="213"/><text class="r cl" x="148" y="188">eats</text>
+      <circle class="n" cx="140" cy="150" r="7"/><text class="t cl" x="154" y="154">Seal</text>
+      <circle class="n" cx="140" cy="220" r="7"/><text class="t cl" x="154" y="224">Penguin</text>
+      <text class="t mut" x="320" y="254" text-anchor="middle" style="font-size: 16px">⊑ ?</text>
+
+      <line class="e hl" x1="470" y1="157" x2="470" y2="213"/><text class="r dl" x="462" y="188" text-anchor="end">eats</text>
+      <line class="e hl" x1="470" y1="227" x2="470" y2="273"/><text class="r dl" x="462" y="254" text-anchor="end">has_part</text>
+      <circle class="n" cx="470" cy="150" r="7"/><text class="t mut" x="456" y="154" text-anchor="end">something</text>
+      <circle class="n" cx="470" cy="220" r="7"/><text class="t mut" x="456" y="224" text-anchor="end">something</text>
+      <circle class="n" cx="470" cy="280" r="7"/><text class="t dl" x="456" y="284" text-anchor="end">Wing</text>
+      <line class="map" x1="428" y1="184" x2="182" y2="184"/>
+
+      <text class="t dl" x="16" y="322">Start again with F′ ⊑ F: Penguin ⊑ ∃has_part.Wing (true in O, new to H)</text>
+    </svg></div>
+    </figure>
+    <p class="formal"><span class="flab">In symbols</span>O = {Penguin ⊑ ∃has_part.Wing}, H = ∅, counterexample Seal ⊓ ∃eats.Penguin ⊑ ∃eats.∃has_part.Wing. (a) and (b) fail. The only conjunct of D is ∃eats.F with F = ∃has_part.Wing. C has the conjunct ∃eats.Penguin, and the MQ Penguin ⊑ ∃has_part.Wing says yes, so the lemma starts again with F′ ⊑ F = Penguin ⊑ ∃has_part.Wing. Its left side is a name, so (a) ends it there.</p>
+  </div>
+  </div>
+  <p class="code-ref">In the code: <code>normalise_counterexample</code>, which follows these cases in order. With an LLM oracle the answers can contradict each other, so no case may fire; the function then returns None and the counterexample is skipped.</p>
+</section>
+
+<section id="lemma-5" data-toc="Lemma 5 · the right side">
+  <h2>Lemma 5 · a name on the left: the right O-essential inclusion</h2>
+  <div class="stmt"><span class="lab">Statement</span>
+    From a positive counterexample A ⊑ C, MQs can find a positive counterexample A′ ⊑ C′ whose tree has no more nodes than the largest concept in O: |Δ<sup>I<sub>C′</sub></sup>| ≤ |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|. This takes time polynomial in |H|, |C| and |Σ<sub>O</sub>|.
+  </div>
+  <p class="gist">In words: apply three rewriting rules until none applies. Each keeps the inclusion a counterexample, and when none applies, C fits one-to-one inside the definition of A.</p>
+  <ul>
+    <li><strong>Why it’s needed:</strong> <code>A ⊑ C</code> can still be arbitrarily deep (e.g. infinitely many <code>Human ⊑ ∃hasParent.…⊤</code> chains); rewriting bounds <code>C′</code>’s tree to at most <code>|Δ<sup>I<sub>C<sub>O</sub></sub></sup>|</code> nodes.</li>
+    <li><strong>Right O-essential:</strong> none of the three rules applies anymore, so every node of <code>C′</code> is needed.</li>
+    <li><strong>Node bound &amp; name change:</strong> counts <em>nodes</em> (Lemma 2 converts to size); decomposition may switch the left name from <code>A</code> to another name <code>A′</code>.</li>
+  </ul>
+  <h4>What each rule does to the tree</h4>
+  <figure class="fig">
+    <figcaption class="lead">The three tree rewrites side by side. Each rewrite is kept only if its MQ confirms O still entails it. Rules 1 and 2 make C more specific (stronger); Rule 3 either switches to A′'s own branch or cuts a branch H already knows. Accent: what changes.</figcaption>
+    <div class="svg-wrap"><svg viewBox="0 0 680 530" role="img" aria-label="Three rules, one per row. 1, concept saturation: add a name B′ to a node. 2, sibling merging: two r-children B and E become one child labelled B, E. 3, decomposition: a node labelled A′ explains the subtree below it; either switch to A′ ⊑ ∃r.C_d′, or cut the subtree off.">
+      <text class="ptitle" x="12" y="20">1. Concept saturation</text>
+      <text class="t mut" x="12" y="42">Add a name to a node.</text>
+      <text class="t" x="12" y="64" style="font-size:12px">MQ: O ⊨ A ⊑ the result?</text>
+      <text class="t" x="12" y="84" style="font-size:12px;font-weight:600">Right side says more.</text>
+      <text class="t mut" x="12" y="106" style="font-style:italic">"every human has a parent" →</text>
+      <text class="t mut" x="12" y="124" style="font-style:italic">"every human has a human parent"</text>
+      <line class="e" x1="360" y1="47" x2="360" y2="113"/><text class="r" x="352" y="84" text-anchor="end">r</text>
+      <circle class="n" cx="360" cy="40" r="7"/><text class="t" x="372" y="44">A</text>
+      <circle class="n" cx="360" cy="120" r="7"/><text class="t" x="372" y="124">B</text>
+      <text class="t mut" x="450" y="84" text-anchor="middle" style="font-size:20px">⇒</text>
+      <line class="e" x1="540" y1="47" x2="540" y2="113"/><text class="r" x="532" y="84" text-anchor="end">r</text>
+      <circle class="n" cx="540" cy="40" r="7"/><text class="t" x="552" y="44">A</text>
+      <circle class="n hit" cx="540" cy="120" r="7"/><text class="t" x="552" y="124">B, <tspan class="hl">B′</tspan></text>
+      <line class="e" x1="12" y1="162" x2="668" y2="162" stroke-dasharray="2 4"/>
+      <text class="ptitle" x="12" y="190">2. Sibling merging</text>
+      <text class="t mut" x="12" y="212">Two r-children become one,</text>
+      <text class="t mut" x="12" y="230">with both labels.</text>
+      <text class="t" x="12" y="252" style="font-size:12px">MQ: O ⊨ A ⊑ the result?</text>
+      <text class="t" x="12" y="272" style="font-size:12px;font-weight:600">Fewer nodes, says as much.</text>
+      <text class="t mut" x="12" y="294" style="font-style:italic">"has a male parent and a human parent" →</text>
+      <text class="t mut" x="12" y="312" style="font-style:italic">"has a parent that is male and human"</text>
+      <line class="e" x1="360" y1="217" x2="330" y2="283"/><text class="r" x="336" y="252" text-anchor="end">r</text>
+      <line class="e" x1="360" y1="217" x2="390" y2="283"/><text class="r" x="384" y="252">r</text>
+      <circle class="n" cx="360" cy="210" r="7"/><text class="t" x="372" y="214">A</text>
+      <circle class="n hit" cx="330" cy="290" r="7"/><text class="t" x="318" y="294" text-anchor="end">B</text>
+      <circle class="n hit" cx="390" cy="290" r="7"/><text class="t" x="402" y="294">E</text>
+      <text class="t mut" x="450" y="254" text-anchor="middle" style="font-size:20px">⇒</text>
+      <line class="e" x1="540" y1="217" x2="540" y2="283"/><text class="r" x="532" y="254" text-anchor="end">r</text>
+      <circle class="n" cx="540" cy="210" r="7"/><text class="t" x="552" y="214">A</text>
+      <circle class="n hit" cx="540" cy="290" r="7"/><text class="t hl" x="552" y="294">B, E</text>
+      <line class="e" x1="12" y1="332" x2="668" y2="332" stroke-dasharray="2 4"/>
+      <text class="ptitle" x="12" y="360">3. Decomposition on the right</text>
+      <text class="t mut" x="12" y="382">A name A′ inside the tree already</text>
+      <text class="t mut" x="12" y="400">explains the subtree below it.</text>
+      <text class="t" x="12" y="422" style="font-size:12px">MQ: O ⊨ A′ ⊑ ∃r.C<tspan dy='3' font-size='9'>d′</tspan><tspan dy='-3'>?</tspan></text>
+      <text class="t" x="12" y="442" style="font-size:12px;font-weight:600">(a) H lacks it: switch to it.</text>
+      <text class="t" x="12" y="460" style="font-size:12px;font-weight:600">(b) H has it: cut the subtree.</text>
+      <text class="t mut" x="12" y="482" style="font-style:italic">in "has a human parent with a human parent",</text>
+      <text class="t mut" x="12" y="500" style="font-style:italic">the parent’s Human explains the grandparent</text>
+      <line class="e" x1="350" y1="387" x2="350" y2="433"/><text class="r" x="342" y="414" text-anchor="end">s</text>
+      <line class="e hl" x1="350" y1="447" x2="350" y2="483"/><text class="r" x="342" y="470" text-anchor="end">r</text>
+      <circle class="n" cx="350" cy="380" r="7"/><text class="t" x="362" y="384">A</text>
+      <circle class="n" cx="350" cy="440" r="7"/><text class="t hl" x="362" y="444">A′</text>
+      <circle class="n hit" cx="350" cy="490" r="7"/><polygon class="tri hl" points="350,499 332,525 368,525"/><text class="t" x="362" y="494">d′</text>
+      <text class="t mut" x="415" y="444" text-anchor="middle" style="font-size:20px">⇒</text>
+      <text class="t" x="490" y="362" text-anchor="middle" style="font-size:12px;font-weight:600">(a) switch to</text>
+      <text class="t hl" x="490" y="380" text-anchor="middle" style="font-size:12px">A′ ⊑ ∃r.C<tspan dy="3" font-size="9">d′</tspan></text>
+      <line class="e hl" x1="490" y1="447" x2="490" y2="483"/><text class="r" x="482" y="470" text-anchor="end">r</text>
+      <circle class="n" cx="490" cy="440" r="7"/><text class="t hl" x="502" y="444">A′</text>
+      <circle class="n hit" cx="490" cy="490" r="7"/><polygon class="tri hl" points="490,499 472,525 508,525"/>
+      <text class="t mut" x="555" y="444" text-anchor="middle">or</text>
+      <text class="t" x="620" y="362" text-anchor="middle" style="font-size:12px;font-weight:600">(b) cut it</text>
+      <line class="e" x1="620" y1="387" x2="620" y2="433"/><text class="r" x="612" y="414" text-anchor="end">s</text>
+      <line class="e ghost" x1="620" y1="447" x2="620" y2="483"/>
+      <circle class="n" cx="620" cy="380" r="7"/><text class="t" x="632" y="384">A</text>
+      <circle class="n" cx="620" cy="440" r="7"/><text class="t" x="632" y="444">A′</text>
+      <circle class="n miss" cx="620" cy="490" r="7"/><polygon class="tri miss" points="620,499 602,525 638,525"/>
+    </svg></div>
+  </figure>
+  <h4>How the three rules work together</h4>
+  <figure class="fig">
+    <figcaption class="lead">The three rules run in a loop until none applies. <strong>1. Saturation</strong> fills in the implied names <code>A′</code> that <strong>3. Decomposition</strong> needs; when Rule 3 fires, <code>H</code> decides whether to <strong>switch</strong> to the smaller fact (<code>3a</code>) or <strong>cut</strong> the branch (<code>3b</code>).</figcaption>
+    <div class="svg-wrap"><svg viewBox="0 0 896 410" role="img" aria-label="Loop flowchart for Lemma 5: Start with A ⊑ C, apply 1. Saturation, then 2. Sibling merging, then check 3. Decomposition. If no decomposition applies, exit with right O-essential A′ ⊑ C′. If 3. applies, branch on H: if H lacks A′ ⊑ ∃r.C_d′, switch to it (3a); if H knows it, cut the branch (3b). Both 3a and 3b loop back to 1.">
+      <!-- Start -->
+      <g class="dbox start">
+        <rect x="75" y="12" width="310" height="42" rx="21"/>
+        <text class="hd" x="230" y="30" text-anchor="middle">Start: positive counterexample A ⊑ C</text>
+        <text class="sub mono" x="230" y="46" text-anchor="middle">O ⊨ A ⊑ C   and   H ⊭ A ⊑ C</text>
+      </g>
+      <path class="darr" d="M230,54 V78"/>
+
+      <!-- 1. Saturation -->
+      <g class="dbox note">
+        <rect x="30" y="80" width="390" height="52" rx="6"/>
+        <text class="hd" x="225" y="102" text-anchor="middle">1. Concept saturation</text>
+        <text class="sub" x="225" y="120" text-anchor="middle">Add each B′ ∈ Σ<tspan dy="2" font-size="9">O</tspan><tspan dy="-2"> to any node where MQ(A ⊑ C + B′) = yes</tspan></text>
+      </g>
+      <path class="darr" d="M225,132 V154"/>
+
+      <!-- 2. Merging -->
+      <g class="dbox">
+        <rect x="30" y="156" width="390" height="52" rx="6"/>
+        <text class="hd" x="225" y="178" text-anchor="middle">2. Sibling merging</text>
+        <text class="sub" x="225" y="196" text-anchor="middle">Fuse two r-children whenever MQ(A ⊑ merged) = yes</text>
+      </g>
+      <path class="darr" d="M225,208 V230"/>
+
+      <!-- 3. Decomposition fork -->
+      <g class="dbox">
+        <rect x="30" y="232" width="390" height="66" rx="6"/>
+        <text class="hd" x="225" y="253" text-anchor="middle">3. Decomposition: does a node d (with A′)</text>
+        <text class="hd" x="225" y="271" text-anchor="middle">have an r-child d′ with MQ(A′ ⊑ ∃r.C<tspan dy="2" font-size="9">d′</tspan><tspan dy="-2">) = yes?</tspan></text>
+        <text class="sub" x="225" y="289" text-anchor="middle">At the root, require A′ ≢<tspan dy="2" font-size="9">O</tspan><tspan dy="-2"> A</tspan></text>
+      </g>
+
+      <!-- Yes split to 3a and 3b -->
+      <path class="darr rec" d="M420,265 H472 V186 H558"/>
+      <path class="darr rec" d="M472,265 V275 H558"/>
+      <text class="dlbl rec" x="446" y="257" text-anchor="middle">yes</text>
+      <text class="dlbl rec" x="515" y="178" text-anchor="middle">H lacks it</text>
+      <text class="dlbl rec" x="515" y="267" text-anchor="middle">H knows it</text>
+
+      <g class="dbox rec">
+        <rect x="560" y="156" width="296" height="60" rx="6"/>
+        <text class="hd" x="708" y="179" text-anchor="middle">3a Switch → A′ ⊑ ∃r.C<tspan dy="2" font-size="9">d′</tspan></text>
+        <text class="sub" x="708" y="198" text-anchor="middle">Smaller counterexample, now about A′</text>
+      </g>
+
+      <g class="dbox rec">
+        <rect x="560" y="245" width="296" height="60" rx="6"/>
+        <text class="hd" x="708" y="268" text-anchor="middle">3b Cut → A ⊑ C|⁻<tspan dy="2" font-size="9">d′↓</tspan></text>
+        <text class="sub" x="708" y="287" text-anchor="middle">Drop the branch; H derives it from A′</text>
+      </g>
+
+      <!-- Loop back from 3a and 3b to 1. -->
+      <path class="darr rec" d="M856,186 H876 V106 H422"/>
+      <path class="darr rec" d="M856,275 H876 V186" style="marker-end: none"/>
+      <text class="dlbl rec" x="650" y="98" text-anchor="middle">repeat until no rule applies</text>
+
+      <!-- No -> Exit -->
+      <path class="darr" d="M225,298 V334"/>
+      <text class="dlbl" x="235" y="320">no (none fires)</text>
+      <g class="dbox exit">
+        <rect x="30" y="336" width="390" height="58" rx="6"/>
+        <text class="hd" x="225" y="359" text-anchor="middle">Done · return right O-essential A′ ⊑ C′</text>
+        <text class="sub" x="225" y="378" text-anchor="middle">Every node is needed; |Δ<tspan dy="-3" font-size="9">I_C′</tspan><tspan dy="3">| ≤ |Δ</tspan><tspan dy="-3" font-size="9">I_C_O</tspan><tspan dy="3">|</tspan></text>
+      </g>
+    </svg></div>
+  </figure>
+  <h4>Worked examples</h4>
+  <div class="slides" aria-label="Lemma 5 examples">
+  <div class="example"><span class="lab">Example · saturation, then decomposition</span>
+    <p class="plain">O says <strong>"every human has a human parent."</strong> The teacher, unhelpfully, says "every human has a parent, who has a parent": true, but so are chains of three, four or a hundred parents. The learner first fills in what O says about each person in the chain, then spots the repetition, and learns only <strong>"every human has a human parent"</strong>.</p>
+    <figure class="fig">
+      <figcaption class="lead"><span class="cc">Orange</span>: the name on the left. Accent: what a rule changes. 1. Saturation asks, node by node, which names O implies there: both parents are Human. 2. At the parent, its name Human already explains everything below it (O ⊨ Human ⊑ ∃hasParent.Human), and H doesn't know that, so the learner switches to it: decomposition, case (a). Every chain the teacher could send shrinks to this one rule.</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 640 354" role="img" aria-label="Human ⊑ ∃hasParent.∃hasParent.⊤. Saturation labels both parents Human; decomposition at the parent switches to Human ⊑ ∃hasParent.Human.">
+      <text class="t cl" font-size="16" x="80" y="50" text-anchor="middle">Human</text>
+      <text class="t" font-size="16" x="140" y="50" text-anchor="middle">⊑</text>
+      <text class="t" font-size="16" x="300" y="50" text-anchor="middle">∃hasParent.∃hasParent.⊤</text>
+      <path class="brk" d="M50,60 v8 h60 v-8"/><text class="t mut" x="80" y="86" text-anchor="middle">"a human"</text>
+      <path class="brk" d="M185,60 v8 h230 v-8"/><text class="t mut" x="300" y="86" text-anchor="middle">"something that has a parent that has a parent"</text>
+      <text class="ptitle" x="16" y="124">Start</text><text class="t mut" x="16" y="142">what the teacher sent</text>
+      <line class="e" x1="60" y1="177" x2="60" y2="223"/><text class="r" x="68" y="204">hasParent</text><line class="e" x1="60" y1="237" x2="60" y2="283"/><text class="r" x="68" y="264">hasParent</text>
+      <circle class="n" cx="60" cy="170" r="7"/><text class="t cl" x="74" y="174">Human</text><circle class="n" cx="60" cy="230" r="7"/><text class="t mut" x="74" y="234">something</text><circle class="n" cx="60" cy="290" r="7"/><text class="t mut" x="74" y="294">something</text>
+      <text class="ptitle" x="236" y="124">1. Saturation</text><text class="t mut" x="236" y="142">each parent is Human (MQs)</text>
+      <line class="e" x1="280" y1="177" x2="280" y2="223"/><text class="r" x="288" y="204">hasParent</text><line class="e" x1="280" y1="237" x2="280" y2="283"/><text class="r" x="288" y="264">hasParent</text>
+      <circle class="n" cx="280" cy="170" r="7"/><text class="t cl" x="294" y="174">Human</text><circle class="n hit" cx="280" cy="230" r="7"/><text class="t hl" x="294" y="234">Human</text><circle class="n hit" cx="280" cy="290" r="7"/><text class="t hl" x="294" y="294">Human</text>
+      <text class="ptitle" x="456" y="124">2. Decomposition (a)</text><text class="t mut" x="456" y="142">its Human explains the rest</text>
+      <line class="e hl" x1="500" y1="177" x2="500" y2="223"/><text class="r dl" x="508" y="204">hasParent</text>
+      <circle class="n" cx="500" cy="170" r="7"/><text class="t hl" x="514" y="174">Human</text><circle class="n hit" cx="500" cy="230" r="7"/><text class="t hl" x="514" y="234">Human</text>
+      <text class="t dl" x="16" y="326">Output: Human ⊑ ∃hasParent.Human</text><text class="t mut" x="16" y="346">"every human has a human parent"</text>
+    </svg></div>
+    </figure>
+    <p class="formal"><span class="flab">In symbols</span>The paper's example 1. O = {Human ⊑ ∃hasParent.Human}, H = ∅, counterexample Human ⊑ ∃hasParent.∃hasParent.⊤. Saturation adds Human to both nodes below the root: Human ⊑ ∃hasParent.(Human ⊓ ∃hasParent.Human). Decomposition at the first hasParent-child d, whose label holds A′ = Human, with d′ its child: O ⊨ Human ⊑ ∃hasParent.Human and H ⊭ it, so (a) continues with Human ⊑ ∃hasParent.Human.</p>
+  </div>
+  <div class="example"><span class="lab">Example · merging</span>
+    <p class="plain">The learner knows "every human has a human parent". The teacher adds <strong>"every human has a male parent"</strong>. Together, the two facts could be about two different parents. The learner asks whether it is the <em>same</em> parent, and it is: <strong>"every human has a parent who is a human male"</strong>.</p>
+    <figure class="fig">
+      <figcaption class="lead"><span class="cc">Orange</span>: the name on the left. <span class="dd">Blue</span>: new from the teacher. Grey ✓: what H already knows. Line 6 of Algorithm 1 first adds H's own right side for Human, so the tree has two hasParent-children. 2. Sibling merging asks whether one parent can be both, an MQ says yes, and the two children become one.</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 640 318" role="img" aria-label="Human ⊑ ∃hasParent.Male, with H's Human ⊑ ∃hasParent.Human added: two hasParent-children, Male and Human, merge into one child labelled Human, Male.">
+      <text class="t cl" font-size="16" x="80" y="50" text-anchor="middle">Human</text>
+      <text class="t" font-size="16" x="140" y="50" text-anchor="middle">⊑</text>
+      <text class="t dl" font-size="16" x="240" y="50" text-anchor="middle">∃hasParent.Male</text>
+      <text class="t mut" x="400" y="50">✓ H knows Human ⊑ ∃hasParent.Human</text>
+      <path class="brk" d="M50,60 v8 h60 v-8"/><text class="t mut" x="80" y="86" text-anchor="middle">"a human"</text>
+      <path class="brk" d="M168,60 v8 h144 v-8"/><text class="t mut" x="240" y="86" text-anchor="middle">"something that has a male parent"</text>
+      <text class="ptitle" x="16" y="124">Line 6: add what H knows</text><text class="t mut" x="16" y="142">H's right side for Human (✓)</text>
+      <line class="e" x1="110" y1="177" x2="70" y2="233"/><text class="r" x="82" y="208" text-anchor="end">hasParent</text><line class="e" x1="110" y1="177" x2="150" y2="233"/><text class="r" x="138" y="208">hasParent</text>
+      <circle class="n" cx="110" cy="170" r="7"/><text class="t cl" x="124" y="174">Human</text><circle class="n" cx="70" cy="240" r="7"/><text class="t dl" x="56" y="244" text-anchor="end">Male</text><circle class="n" cx="150" cy="240" r="7"/><text class="t mut" x="164" y="244">Human ✓</text>
+      <text class="ptitle" x="330" y="124">2. Sibling merging</text><text class="t mut" x="330" y="142">one parent that is both? MQ: yes</text>
+      <line class="e hl" x1="420" y1="177" x2="420" y2="233"/><text class="r dl" x="428" y="209">hasParent</text>
+      <circle class="n" cx="420" cy="170" r="7"/><text class="t cl" x="434" y="174">Human</text><circle class="n hit" cx="420" cy="240" r="7"/><text class="t hl" x="434" y="244">Human, Male</text>
+      <text class="t dl" x="16" y="290">Output: Human ⊑ ∃hasParent.(Human ⊓ Male)</text><text class="t mut" x="16" y="310">"every human has a parent who is a human male"</text>
+    </svg></div>
+    </figure>
+    <p class="formal"><span class="flab">In symbols</span>The paper's example 2. O = {Human ⊑ ∃hasParent.(Human ⊓ Male)}, H = {Human ⊑ ∃hasParent.Human}, counterexample Human ⊑ ∃hasParent.Male. Line 6 of Algorithm 1 conjoins H's right side for Human: Human ⊑ ∃hasParent.Male ⊓ ∃hasParent.Human. Sibling merging fuses the two hasParent-children, and the MQ confirms the result: Human ⊑ ∃hasParent.(Human ⊓ Male).</p>
+  </div>
+  <div class="example"><span class="lab">Example · decomposition at the root</span>
+    <p class="plain">The teacher says <strong>"every woman is a human with a human parent, who has a human parent"</strong>. The part about parents has nothing to do with being a woman: women only get it <em>because</em> they are human. So the learner learns it about <strong>humans</strong>, where it belongs, and shrinks it from there as in the first example. "Every woman is a human" is a separate fact, learned on its own.</p>
+    <figure class="fig">
+      <figcaption class="lead">Rule 3's parts, found in the right side's tree. <strong>d</strong>, the node where the rule fires, is here the root itself. <strong>A′</strong> is a name in d's label: Human. <strong>r</strong> is an edge out of d: hasParent, to its child <strong>d′</strong>, and <strong>C<sub>d′</sub></strong> is everything below d′ (dashed). The MQ asks whether A′ alone already gives d that branch: yes, so the branch is Human's, not Woman's. At the root the rule also needs A′ ≢ A, and Human is not equivalent to Woman. H doesn't know the inclusion, so case (a): it becomes the next counterexample.</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 640 380" role="img" aria-label="Woman ⊑ Human ⊓ ∃hasParent.(Human ⊓ ∃hasParent.Human). The right side's tree: root d labelled Human (A′), a hasParent edge r to its child d′, and below d′ the concept C_d′ = Human ⊓ ∃hasParent.Human. The MQ Human ⊑ ∃hasParent.(Human ⊓ ∃hasParent.Human) says yes, H doesn't know it, so it becomes the next counterexample.">
+      <text class="t cl" font-size="16" x="60" y="50" text-anchor="middle">Woman</text>
+      <text class="t" font-size="16" x="110" y="50" text-anchor="middle">⊑</text>
+      <text class="t" font-size="16" x="340" y="50" text-anchor="middle">Human ⊓ ∃hasParent.(Human ⊓ ∃hasParent.Human)</text>
+      <path class="brk" d="M30,60 v8 h60 v-8"/><text class="t mut" x="60" y="86" text-anchor="middle">A: "a woman"</text>
+      <path class="brk" d="M129,60 v8 h422 v-8"/><text class="t mut" x="340" y="86" text-anchor="middle">C: "a human that has a human parent who has a human parent"</text>
+
+      <text class="ptitle" x="16" y="124">The tree of C, with Rule 3's parts</text>
+      <rect class="grown" x="96" y="226" width="200" height="108" rx="8"/>
+      <text class="t mut" x="286" y="326" text-anchor="end">C<tspan dy="3" font-size="9">d′</tspan></text>
+      <line class="e hl" x1="140" y1="177" x2="140" y2="233"/><text class="r dl" x="148" y="209">r = hasParent</text>
+      <line class="e" x1="140" y1="247" x2="140" y2="293"/><text class="r" x="148" y="274">hasParent</text>
+      <circle class="n hit" cx="140" cy="170" r="7"/><text class="t mut" x="126" y="174" text-anchor="end">d</text><text class="t hl" x="154" y="174">Human</text><text class="t mut" x="206" y="174">← A′</text>
+      <circle class="n" cx="140" cy="240" r="7"/><text class="t mut" x="126" y="244" text-anchor="end">d′</text><text class="t" x="154" y="244">Human</text>
+      <circle class="n" cx="140" cy="300" r="7"/><text class="t" x="154" y="304">Human</text>
+
+      <text class="ptitle" x="340" y="124">3. Decomposition at d</text>
+      <text class="t" x="340" y="162" style="font-size:12px">MQ: O ⊨ A′ ⊑ ∃r.C<tspan dy="3" font-size="8">d′</tspan><tspan dy="-3">?</tspan></text>
+      <text class="t dl" x="356" y="184" style="font-size:12px">Human ⊑ ∃hasParent.(Human ⊓</text>
+      <text class="t dl" x="356" y="202" style="font-size:12px">∃hasParent.Human)</text>
+      <text class="t" x="530" y="202" style="font-size:12px;font-weight:600">yes</text>
+      <text class="t" x="340" y="232" style="font-size:12px">At the root: A′ ≢ A?</text>
+      <text class="t mut" x="356" y="252">Human is not equivalent to Woman</text>
+      <text class="t" x="530" y="232" style="font-size:12px;font-weight:600">yes</text>
+      <text class="t" x="340" y="282" style="font-size:12px">H knows it?</text>
+      <text class="t" x="530" y="282" style="font-size:12px;font-weight:600">no → (a)</text>
+
+      <text class="t dl" x="16" y="358">Next: Human ⊑ ∃hasParent.(Human ⊓ ∃hasParent.Human)</text>
+      <text class="t mut" x="16" y="376">a counterexample about Human, not Woman; then it shrinks as in the first example</text>
+    </svg></div>
+    </figure>
+    <p class="formal"><span class="flab">In symbols</span>The paper's example 3. O = {Woman ⊑ Human, Human ⊑ ∃hasParent.Human}, H = ∅, counterexample Woman ⊑ Human ⊓ ∃hasParent.(Human ⊓ ∃hasParent.Human). The root's label holds Human, which is not equivalent to Woman, and O ⊨ Human ⊑ ∃hasParent.(Human ⊓ ∃hasParent.Human), which H doesn't know. So (a) continues with that inclusion, which is about Human, not Woman.</p>
+  </div>
+  </div>
+  <h4>Proof · why the rules stop and bound the tree</h4>
+  <div class="proof-grid">
+    <div class="pcard note">
+      <div class="phead">Rules 1 &amp; 2 preserve the counterexample</div>
+      <p>Saturation and merging replace C by a more specific C′ (<code>⊨ C′ ⊑ C</code>), and the MQ checks <code>O ⊨ A ⊑ C′</code>. If H already knew <code>A ⊑ C′</code>, it would entail <code>A ⊑ C</code> — contradiction, so <code>H ⊭ A ⊑ C′</code>.</p>
+    </div>
+    <div class="pcard rec">
+      <div class="phead">Rule 3 preserves the counterexample</div>
+      <p>Together, <code>{A ⊑ C|<sup>−</sup><sub>d′↓</sub>, A′ ⊑ ∃r.C<sub>d′</sub>} ⊨ A ⊑ C</code>. Since H misses <code>A ⊑ C</code>, it misses at least one of the two: <strong>3a</strong> switches to <code>A′ ⊑ ∃r.C<sub>d′</sub></code> when H lacks it; <strong>3b</strong> cuts to <code>A ⊑ C|<sup>−</sup><sub>d′↓</sub></code> when H already knows it.</p>
+    </div>
+    <div class="pcard">
+      <div class="phead">Termination &amp; polynomial cost</div>
+      <p>Saturation adds at most <code>|Σ<sub>O</sub>|</code> names per node; merging and cutting strictly remove nodes. In all, the paper bounds the loop by <code>|C|² · |Σ<sub>O</sub>|</code> rule applications — polynomial in <code>|H|</code>, <code>|C|</code>, and <code>|Σ<sub>O</sub>|</code>.</p>
+    </div>
+    <div class="pcard exit wide">
+      <div class="phead">Size bound · C fits 1-to-1 into A’s own definition in O</div>
+      <p>Since <code>O ⊨ A ⊑ C</code>, the counterexample’s right side <code>C</code> must map into <code>A</code>’s canonical model <code>I<sub>A,O</sub></code>. That model has two layers: a finite <strong>top layer <code>D₀</code></strong> (the direct definitions in <code>O</code> for <code>A</code> and its superclasses) plus a <strong>grown part</strong> (everything <code>O</code> expands further down from deeper nodes — which can even be infinite, like <code>Human → hasParent → …</code>). Once Rules 1–3 stop firing, <strong>Rule 3</strong> keeps <code>C</code> out of the grown part and splits off strict superclasses at the root, <strong>Rule 2</strong> prevents two siblings from colliding, and <strong>Rule 1</strong> fills every implied name so left-hand inclusions can’t hide extra structure. What remains for <code>C</code> to map into is just <code>A</code>’s own single definition in <code>O</code> — which by definition has at most as many nodes as the largest concept in <code>O</code> (<code>C<sub>O</sub></code>).</p>
+    </div>
+  </div>
+  <figure class="fig">
+    <figcaption class="lead"><strong>Why the node bound holds (on <code>A = Bird</code>):</strong> <code>Bird</code>’s canonical model <code>I<sub>Bird,O</sub></code> has a finite <strong>top layer <code>D₀</code></strong> — built directly from <code>O</code>’s axioms for <code>Bird</code> (<code>D<sub>Bird</sub></code>: <code>Wing</code>, <code>Egg</code>) and its superclass <code>Vertebrate</code> (<code>D<sub>Vertebrate</sub></code>: <code>Backbone</code>) — plus a <strong>grown part</strong> below it (e.g. <code>Egg → Shell</code>). After Rules 1–3 stop firing, each numbered node of <code>C</code> maps 1-to-1 into <code>D<sub>Bird</sub></code> alone. Because <code>D<sub>Bird</sub></code> is taken directly from <code>O</code>, by definition <code>#nodes(C) ≤ #nodes(D<sub>Bird</sub>) ≤ #nodes(C<sub>O</sub>)</code>.</figcaption>
+    <div class="svg-wrap"><svg viewBox="0 0 860 332" role="img" aria-label="Concrete Bird example of the Lemma 5 node bound: Bird's canonical model I_{Bird,O} splits into the top layer D0 (D_Bird + D_Vertebrate) and the grown part (Shell). Numbered nodes 1, 2, 3 of C map one-to-one into D_Bird alone.">
+      <!-- Left: C after Rules 1-3 -->
+      <text class="ptitle" x="16" y="22">C (counterexample’s right side)</text>
+      <line class="e" x1="120" y1="78" x2="64" y2="152"/><text class="r" x="82" y="112" text-anchor="end">has_part</text>
+      <line class="e" x1="120" y1="78" x2="176" y2="152"/><text class="r" x="158" y="112">lays</text>
+      <circle class="n hit" cx="120" cy="78" r="11"/><text class="t lt" x="120" y="82">1</text>
+      <text class="t cl" x="120" y="58" text-anchor="middle">Bird, Vertebrate</text>
+      <circle class="n hit" cx="64" cy="152" r="11"/><text class="t lt" x="64" y="156">2</text>
+      <text class="t" x="64" y="178" text-anchor="middle">Wing</text>
+      <circle class="n hit" cx="176" cy="152" r="11"/><text class="t lt" x="176" y="156">3</text>
+      <text class="t" x="176" y="178" text-anchor="middle">Egg</text>
+      <text class="t mut" x="120" y="224" text-anchor="middle">Rule 2 (merging):</text>
+      <text class="t mut" x="120" y="240" text-anchor="middle">no two siblings can</text>
+      <text class="t mut" x="120" y="256" text-anchor="middle">map to the same node</text>
+
+      <!-- Mapping arrow -->
+      <line class="map" x1="142" y1="78" x2="452" y2="78"/>
+      <text class="t hl" x="282" y="66" text-anchor="middle">h: 1→1, 2→2, 3→3</text>
+      <text class="t mut" x="282" y="96" text-anchor="middle">one-to-one, root to root</text>
+      <text class="t mut" x="282" y="114" text-anchor="middle">#nodes(C) ≤ #nodes(D<tspan dy="2" font-size="9">Bird</tspan><tspan dy="-2">)</tspan></text>
+      <text class="t mut" x="282" y="130" text-anchor="middle">≤ #nodes(C<tspan dy="2" font-size="9">O</tspan><tspan dy="-2">)</tspan></text>
+      <text class="t mut" x="282" y="146" text-anchor="middle">(C<tspan dy="2" font-size="9">O</tspan><tspan dy="-2"> = largest in O)</tspan></text>
+
+      <!-- Right: I_{Bird,O} = D0 (top layer) + grown part -->
+      <text class="ptitle" x="380" y="22">I_Bird,O  =  top layer D₀ (D_Bird ⊓ D_Vertebrate)  +  grown part</text>
+      <rect x="378" y="32" width="466" height="176" rx="8" fill="none" stroke="var(--rule)" stroke-width="1.3"/>
+
+      <!-- Inner green highlight box around Bird's own definition (D_Bird) -->
+      <rect x="390" y="42" width="218" height="156" rx="6" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.2" stroke-dasharray="4 3"/>
+      <text class="t" x="400" y="188" style="fill: var(--ok); font-size: 11px; font-weight: 600">D<tspan dy="2" font-size="8.5">Bird</tspan><tspan dy="-2"> (one def. in O, ≤ C</tspan><tspan dy="2" font-size="8.5">O</tspan><tspan dy="-2">)</tspan></text>
+
+      <!-- Grown part region below D0 -->
+      <rect class="grown" x="378" y="224" width="466" height="94" rx="6"/>
+      <text class="t mut" x="660" y="252" text-anchor="middle">grown part (e.g. Egg ⊑ ∃has_part.Shell)</text>
+      <text class="t warn" x="660" y="272" text-anchor="middle">Rule 3 keeps C out of here</text>
+      <text class="t mut" x="660" y="290" text-anchor="middle">(Egg already explains Shell)</text>
+
+      <!-- Edges in D0 -->
+      <line class="e" x1="476" y1="78" x2="430" y2="148"/><text class="r" x="444" y="112" text-anchor="end">has_part</text>
+      <line class="e" x1="476" y1="78" x2="534" y2="148"/><text class="r" x="514" y="112">lays</text>
+      <!-- Grown edge from Egg to Shell -->
+      <line class="e ghost" x1="534" y1="159" x2="486" y2="270"/><text class="r" x="502" y="216" text-anchor="end">has_part</text>
+      <!-- Strict superclass branch (D_Vertebrate) -->
+      <line class="e ghost" x1="487" y1="82" x2="672" y2="148"/><text class="r" x="596" y="108">has_part</text>
+
+      <!-- Nodes in D0 -->
+      <circle class="n hit" cx="476" cy="78" r="11"/><text class="t lt" x="476" y="82">1</text>
+      <text class="t cl" x="476" y="58" text-anchor="middle">Bird, Vertebrate</text>
+      <circle class="n hit" cx="430" cy="148" r="11"/><text class="t lt" x="430" y="152">2</text>
+      <text class="t" x="430" y="172" text-anchor="middle">Wing</text>
+      <circle class="n hit" cx="534" cy="148" r="11"/><text class="t lt" x="534" y="152">3</text>
+      <text class="t" x="550" y="152">Egg</text>
+      <circle class="n miss" cx="486" cy="270" r="11"/><text class="t warn" x="486" y="298" text-anchor="middle">Shell</text>
+      <circle class="n miss" cx="672" cy="148" r="11"/><text class="t warn" x="672" y="174" text-anchor="middle">Backbone</text>
+
+      <!-- Superclass annotation -->
+      <text class="t warn" x="766" y="124" text-anchor="middle" style="font-weight:600">D<tspan dy="2" font-size="9">Vertebrate</tspan></text>
+      <text class="t mut" x="766" y="142" text-anchor="middle">(strict superclass)</text>
+      <text class="t mut" x="766" y="158" text-anchor="middle">Rule 3 at root</text>
+      <text class="t mut" x="766" y="174" text-anchor="middle">splits it off</text>
+    </svg></div>
+  </figure>
+  <div class="gap"><span class="lab">Technical note · the one edge case the paper’s sketch skips</span>
+    Because O is an EL terminology, <code>Bird</code> has at most one axiom of its own, and strict superclasses like <code>Vertebrate</code> are pruned by Rule 3 at the root — leaving a single definition of size at most <code>C<sub>O</sub></code>. The one edge case the sketch skips is a <em>synonym</em> equivalent to A (e.g. <code>Avian ≡<sub>O</sub> Bird</code>): Rule 3 excludes equivalent names at the root to prevent cycles, so their right sides could still combine in <code>D₀</code>. The full proof handling this bound is in Lemma 4 of Konev et al. (2014).
+  </div>
+  <p class="code-ref">In the code: <code>compute_right_essential</code>, built from <code>saturate_concept_rhs</code>, <code>sibling_merge</code> and <code>decompose_rhs</code>.</p>
+</section>
+
+<section id="lemma-6" data-toc="Lemma 6 · the left side">
+  <h2>Lemma 6 · a name on the right: the left O-essential inclusion</h2>
+  <div class="stmt"><span class="lab">Statement</span>
+    From a positive counterexample C ⊑ A, MQs can find a positive counterexample C′ ⊑ A′ whose tree has no more nodes than the largest concept in O: |Δ<sup>I<sub>C′</sub></sup>| ≤ |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|. This takes time polynomial in |H|, |C| and |Σ<sub>O</sub>|.
+  </div>
+  <p class="gist">In words: apply two rules until neither applies. Each keeps the inclusion a counterexample, and when neither applies, every node of C is "used" by the left side of some inclusion of O, so C cannot be bigger than that left side.</p>
+  <ul>
+    <li><strong>Why it’s needed:</strong> mirror of Lemma 5 — the teacher can pad the <em>left</em> side with irrelevant details (e.g. living in a city or owning a dog to be a <code>Parent</code>); rewriting strips <code>C</code> to what <code>O</code> actually needs.</li>
+    <li><strong>Left O-essential:</strong> cutting parts from <code>C</code> makes <code>C ⊑ A</code> <em>stronger</em>; when neither rule applies, every node of <code>C′</code> is needed.</li>
+    <li><strong>Node bound &amp; name change:</strong> counts <em>nodes</em> (Lemma 2 converts to size); zoom may switch the right name from <code>A</code> to another name <code>A′</code>.</li>
+  </ul>
+  <figure class="fig">
+    <figcaption class="lead">The two rules, tried on C ⊑ A until neither applies. Rule 1 uses no MQ: it only writes down what H already knows. Rule 2 is where the left side shrinks: it either cuts a subtree O doesn't need, or moves to a smaller fact hidden inside a subtree. Accent: what the rule changes.</figcaption>
+    <div class="svg-wrap"><svg viewBox="0 0 680 350" role="img" aria-label="Two rules, one per row. 1, concept saturation for H: add to a node a name B′ that H already implies there. 2, decomposition on the left: at a non-root node d, either cut d and its subtree when O still entails the result ⊑ A, or zoom in to C_d ⊑ A′ when that is true in O and new to H.">
+      <text class="ptitle" x="12" y="20">1. Concept saturation for H</text>
+      <text class="t mut" x="12" y="42">Add to a node a name that</text>
+      <text class="t mut" x="12" y="60">H already implies there.</text>
+      <text class="t" x="12" y="82" style="font-size:12px">No MQ: H ⊨ C<tspan dy='3' font-size='9'>node</tspan><tspan dy='-3'> ⊑ B′?</tspan></text>
+      <text class="t" x="12" y="102" style="font-size:12px;font-weight:600">Means the same to H; names visible.</text>
+      <text class="t mut" x="12" y="124" style="font-style:italic">"whose child has a parent" →</text>
+      <text class="t mut" x="12" y="142" style="font-style:italic">"whose human child has a parent"</text>
+      <line class="e" x1="360" y1="47" x2="360" y2="113"/><text class="r" x="352" y="84" text-anchor="end">r</text>
+      <circle class="n" cx="360" cy="40" r="7"/><text class="t mut" x="372" y="44">⊑ A</text>
+      <circle class="n" cx="360" cy="120" r="7"/><text class="t" x="372" y="124">B</text>
+      <text class="t mut" x="450" y="84" text-anchor="middle" style="font-size:20px">⇒</text>
+      <line class="e" x1="540" y1="47" x2="540" y2="113"/><text class="r" x="532" y="84" text-anchor="end">r</text>
+      <circle class="n" cx="540" cy="40" r="7"/><text class="t mut" x="552" y="44">⊑ A</text>
+      <circle class="n hit" cx="540" cy="120" r="7"/><text class="t" x="552" y="124">B, <tspan class="hl">B′</tspan></text>
+      <line class="e" x1="12" y1="162" x2="668" y2="162" stroke-dasharray="2 4"/>
+      <text class="ptitle" x="12" y="190">2. Decomposition on the left</text>
+      <text class="t mut" x="12" y="212">At a non-root node d: is d needed,</text>
+      <text class="t mut" x="12" y="230">or does it hide a smaller fact?</text>
+      <text class="t" x="12" y="252" style="font-size:12px">MQ: O ⊨ C|<tspan dy='-5' font-size='9'>−</tspan><tspan dy='8' font-size='9'>d↓</tspan><tspan dy='-3'> ⊑ A?</tspan></text>
+      <text class="t" x="12" y="272" style="font-size:12px;font-weight:600">(a) yes: cut d and its subtree.</text>
+      <text class="t" x="12" y="290" style="font-size:12px;font-weight:600">(b) no: zoom to C<tspan dy='3' font-size='9'>d</tspan><tspan dy='-3'> ⊑ A′ if new.</tspan></text>
+      <text class="t mut" x="12" y="312" style="font-style:italic">"a woman in a city with a human child</text>
+      <text class="t mut" x="12" y="330" style="font-style:italic">is a parent": the city isn't needed, cut it</text>
+      <line class="e" x1="350" y1="217" x2="350" y2="263"/><text class="r" x="342" y="244" text-anchor="end">s</text>
+      <circle class="n" cx="350" cy="210" r="7"/><text class="t mut" x="362" y="214">⊑ A</text>
+      <circle class="n hit" cx="350" cy="270" r="7"/><text class="t hl" x="362" y="274">d</text>
+      <polygon class="tri hl" points="350,279 332,305 368,305"/>
+      <text class="t mut" x="415" y="274" text-anchor="middle" style="font-size:20px">⇒</text>
+      <text class="t" x="490" y="190" text-anchor="middle" style="font-size:12px;font-weight:600">(a) cut it</text>
+      <line class="e ghost" x1="490" y1="217" x2="490" y2="263"/>
+      <circle class="n" cx="490" cy="210" r="7"/><text class="t mut" x="502" y="214">⊑ A</text>
+      <circle class="n miss" cx="490" cy="270" r="7"/><polygon class="tri miss" points="490,279 472,305 508,305"/>
+      <text class="t mut" x="555" y="274" text-anchor="middle">or</text>
+      <text class="t" x="620" y="190" text-anchor="middle" style="font-size:12px;font-weight:600">(b) zoom in to</text>
+      <text class="t hl" x="620" y="208" text-anchor="middle" style="font-size:12px">C<tspan dy="3" font-size="9">d</tspan><tspan dy="-3"> ⊑ A′</tspan></text>
+      <circle class="n hit" cx="620" cy="270" r="7"/><text class="t hl" x="632" y="274">⊑ A′</text>
+      <polygon class="tri hl" points="620,279 602,305 638,305"/>
+    </svg></div>
+  </figure>
+  <h4>The two rules, one by one</h4>
+  <ul>
+    <li><strong>Concept saturation for H.</strong> Take a node of C and a name B′. If H ⊨ C<sub>node</sub> ⊑ B′, add B′ to the node's label. C means exactly the same to H before and after, so H still misses the inclusion. This uses no MQ, only a check on H. Its job is to make names <em>visible</em> in the tree, so that a later cut can see them (second example below).</li>
+    <li><strong>Decomposition on the left for O.</strong> Take a non-root node d of C.
+      <ul>
+        <li>(a) <em>Cut:</em> if O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A, drop d and everything below it. The left side says less, so it is more general (⊨ C ⊑ C|<sup>−</sup><sub>d↓</sub>), and the inclusion is stronger.</li>
+        <li>(b) <em>Zoom:</em> otherwise, if O ⊨ C<sub>d</sub> ⊑ A′ but H ⊭ C<sub>d</sub> ⊑ A′ for some name A′, continue with C<sub>d</sub> ⊑ A′ instead: a smaller counterexample, about what lies below d.</li>
+      </ul>
+      The rule as printed on page 3 gives "C<sub>d</sub> ⊑ A′" for both cases. That is a typo, and the proof's own wording gives the cut.</li>
+  </ul>
+  <div class="slides" aria-label="Lemma 6 examples">
+  <div class="example"><span class="lab">Example · cutting the padding</span>
+    <p class="plain">This picks up where <a href="#lemma-4">Lemma 4</a>'s first example left off. O says <strong>"anyone with a human child is a parent"</strong>. The teacher says: <strong>"a woman who lives in a city and has a human child with a pet dog is a parent."</strong> The learner tries dropping each detail and asks whether the statement stays true. Without the city: still a parent. Without the dog: still a parent. Without the child: just "a woman", and not every woman is a parent, so the child stays. What is left is <strong>"a woman with a human child is a parent"</strong>.</p>
+    <figure class="fig">
+      <figcaption class="lead"><span class="cc">Orange</span>: the name on the right. Accent: what a rule changes. Each cut is an MQ: does O still entail the smaller left side ⊑ Parent? Rules 1 and 2 say yes. Cutting the child would leave Woman ⊑ Parent, which O does not entail, so the child stays. Two nodes are left, as many as in O's left side ∃hasChild.Human.</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 640 390" role="img" aria-label="Woman ⊓ ∃livesIn.City ⊓ ∃hasChild.(Human ⊓ ∃hasPet.Dog) ⊑ Parent. The tree has a root Woman with a livesIn-child City and a hasChild-child Human, which has a hasPet-child Dog. Cutting City, then Dog, leaves Woman ⊓ ∃hasChild.Human ⊑ Parent.">
+      <text class="t" font-size="14" x="250" y="50" text-anchor="middle">Woman ⊓ ∃livesIn.City ⊓ ∃hasChild.(Human ⊓ ∃hasPet.Dog)</text>
+      <text class="t" font-size="16" x="505" y="50" text-anchor="middle">⊑</text>
+      <text class="t cl" font-size="16" x="560" y="50" text-anchor="middle">Parent</text>
+      <path class="brk" d="M20,60 v8 h460 v-8"/><text class="t mut" x="250" y="86" text-anchor="middle">C: "a woman in a city with a human child who has a pet dog"</text>
+      <path class="brk" d="M530,60 v8 h60 v-8"/><text class="t mut" x="560" y="86" text-anchor="middle">A: "a parent"</text>
+
+      <text class="ptitle" x="16" y="124">Start</text><text class="t mut" x="16" y="142">what the teacher sent</text>
+      <line class="e" x1="80" y1="177" x2="50" y2="233"/><text class="r" x="58" y="204" text-anchor="end">livesIn</text>
+      <line class="e" x1="80" y1="177" x2="110" y2="233"/><text class="r" x="102" y="204">hasChild</text>
+      <line class="e" x1="110" y1="247" x2="110" y2="293"/><text class="r" x="118" y="274">hasPet</text>
+      <circle class="n" cx="80" cy="170" r="7"/><text class="t" x="94" y="174">Woman</text>
+      <circle class="n" cx="50" cy="240" r="7"/><text class="t" x="36" y="244" text-anchor="end">City</text>
+      <circle class="n" cx="110" cy="240" r="7"/><text class="t" x="124" y="244">Human</text>
+      <circle class="n" cx="110" cy="300" r="7"/><text class="t" x="124" y="304">Dog</text>
+
+      <text class="ptitle" x="236" y="124">1. Cut the city</text><text class="t mut" x="236" y="142">still a parent? MQ: yes</text>
+      <line class="e ghost" x1="300" y1="177" x2="270" y2="233"/>
+      <line class="e" x1="300" y1="177" x2="330" y2="233"/><text class="r" x="322" y="204">hasChild</text>
+      <line class="e" x1="330" y1="247" x2="330" y2="293"/><text class="r" x="338" y="274">hasPet</text>
+      <circle class="n" cx="300" cy="170" r="7"/><text class="t" x="314" y="174">Woman</text>
+      <circle class="n miss" cx="270" cy="240" r="7"/><text class="t mut" x="256" y="244" text-anchor="end">City</text>
+      <circle class="n" cx="330" cy="240" r="7"/><text class="t" x="344" y="244">Human</text>
+      <circle class="n" cx="330" cy="300" r="7"/><text class="t" x="344" y="304">Dog</text>
+
+      <text class="ptitle" x="456" y="124">2. Cut the dog</text><text class="t mut" x="456" y="142">still a parent? MQ: yes</text>
+      <line class="e" x1="520" y1="177" x2="550" y2="233"/><text class="r" x="542" y="204">hasChild</text>
+      <line class="e ghost" x1="550" y1="247" x2="550" y2="293"/>
+      <circle class="n" cx="520" cy="170" r="7"/><text class="t" x="534" y="174">Woman</text>
+      <circle class="n" cx="550" cy="240" r="7"/><text class="t" x="564" y="244">Human</text>
+      <circle class="n miss" cx="550" cy="300" r="7"/><text class="t mut" x="564" y="304">Dog</text>
+
+      <text class="t dl" x="16" y="350">Output: Woman ⊓ ∃hasChild.Human ⊑ Parent</text><text class="t mut" x="16" y="370">"a woman with a human child is a parent": 2 nodes, as many as ∃hasChild.Human</text>
+    </svg></div>
+    </figure>
+    <p class="plain">The name <em>Woman</em> is still there. The lemma bounds the number of <em>nodes</em>, not the names in a label, and neither rule removes a name from the root. Our implementation also runs the paper's desaturation heuristic, which tries removing each name and would drop Woman here.</p>
+    <p class="formal"><span class="flab">In symbols</span>O = {∃hasChild.Human ⊑ Parent}, H = ∅, counterexample Woman ⊓ ∃livesIn.City ⊓ ∃hasChild.(Human ⊓ ∃hasPet.Dog) ⊑ Parent. Saturation for H adds nothing (H = ∅). Cut at the City node: O ⊨ Woman ⊓ ∃hasChild.(Human ⊓ ∃hasPet.Dog) ⊑ Parent. Cut at the Dog node: O ⊨ Woman ⊓ ∃hasChild.Human ⊑ Parent. At the Human node, the cut gives Woman ⊑ Parent, which O doesn't entail, and no zoom applies: the only name O gives Human ⊓ ∃hasPet.Dog is Human, already in its label. Output: Woman ⊓ ∃hasChild.Human ⊑ Parent.</p>
+  </div>
+  <div class="example"><span class="lab">Example · saturation makes a cut possible (from the paper)</span>
+    <p class="plain">The learner knows <strong>"anything that has a parent is human"</strong>. The teacher says: <strong>"anyone whose child has a parent is human."</strong> The phrase "whose child has a parent" looks important, but the learner reasons it through. That child has a parent, so by what the learner already knows, the child is human: write that in. Now "has a parent" was only there to make the child human, and the child is marked human anyway, so drop it. The result, <strong>"anyone with a human child is human"</strong>, is the rule in O.</p>
+    <figure class="fig">
+      <figcaption class="lead"><span class="cc">Orange</span>: the name on the right. Accent: what a rule changes. Grey ✓: what H already knows. 1. Saturation for H writes Human into the child, because H knows that anything with a parent is human; no MQ is needed. 2. Now the cut works: the MQ ∃hasChild.Human ⊑ Human says yes. Without Rule 1, the same cut would ask ∃hasChild.⊤ ⊑ Human ("anyone with <em>some</em> child is human"), and O says no.</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 640 354" role="img" aria-label="∃hasChild.∃hasParent.⊤ ⊑ Human. Saturation for H labels the child Human; then the hasParent branch is cut, leaving ∃hasChild.Human ⊑ Human.">
+      <text class="t" font-size="16" x="130" y="50" text-anchor="middle">∃hasChild.∃hasParent.⊤</text>
+      <text class="t" font-size="16" x="250" y="50" text-anchor="middle">⊑</text>
+      <text class="t cl" font-size="16" x="300" y="50" text-anchor="middle">Human</text>
+      <text class="t mut" x="370" y="50">✓ H knows ∃hasParent.⊤ ⊑ Human</text>
+      <path class="brk" d="M30,60 v8 h200 v-8"/><text class="t mut" x="130" y="86" text-anchor="middle">C: "anyone whose child has a parent"</text>
+      <path class="brk" d="M270,60 v8 h60 v-8"/><text class="t mut" x="300" y="86" text-anchor="middle">A: "a human"</text>
+      <text class="ptitle" x="16" y="124">Start</text><text class="t mut" x="16" y="142">what the teacher sent</text>
+      <line class="e" x1="60" y1="177" x2="60" y2="223"/><text class="r" x="68" y="204">hasChild</text><line class="e" x1="60" y1="237" x2="60" y2="283"/><text class="r" x="68" y="264">hasParent</text>
+      <circle class="n" cx="60" cy="170" r="7"/><text class="t mut" x="74" y="174">anyone</text><circle class="n" cx="60" cy="230" r="7"/><text class="t mut" x="74" y="234">something</text><circle class="n" cx="60" cy="290" r="7"/><text class="t mut" x="74" y="294">something</text>
+      <text class="ptitle" x="236" y="124">1. Saturation for H</text><text class="t mut" x="236" y="142">child is Human (✓ no MQ)</text>
+      <line class="e" x1="280" y1="177" x2="280" y2="223"/><text class="r" x="288" y="204">hasChild</text><line class="e" x1="280" y1="237" x2="280" y2="283"/><text class="r" x="288" y="264">hasParent</text>
+      <circle class="n" cx="280" cy="170" r="7"/><text class="t mut" x="294" y="174">anyone</text><circle class="n hit" cx="280" cy="230" r="7"/><text class="t hl" x="294" y="234">Human</text><circle class="n" cx="280" cy="290" r="7"/><text class="t mut" x="294" y="294">something</text>
+      <text class="ptitle" x="456" y="124">2. Cut</text><text class="t mut" x="456" y="142">still human? MQ: yes</text>
+      <line class="e" x1="500" y1="177" x2="500" y2="223"/><text class="r" x="508" y="204">hasChild</text><line class="e ghost" x1="500" y1="237" x2="500" y2="283"/>
+      <circle class="n" cx="500" cy="170" r="7"/><text class="t mut" x="514" y="174">anyone</text><circle class="n" cx="500" cy="230" r="7"/><text class="t" x="514" y="234">Human</text><circle class="n miss" cx="500" cy="290" r="7"/><text class="t mut" x="514" y="294">something</text>
+      <text class="t dl" x="16" y="326">Output: ∃hasChild.Human ⊑ Human</text><text class="t mut" x="16" y="346">"anyone with a human child is human"</text>
+    </svg></div>
+    </figure>
+    <p class="formal"><span class="flab">In symbols</span>H = {∃hasParent.⊤ ⊑ Human}, O = H ∪ {∃hasChild.Human ⊑ Human}, counterexample ∃hasChild.∃hasParent.⊤ ⊑ Human. Cutting the hasParent branch at once gives ∃hasChild.⊤ ⊑ Human, which O does not entail. Saturation for H adds Human to the child: ∃hasChild.(Human ⊓ ∃hasParent.⊤) ⊑ Human. Now the cut works: ∃hasChild.Human ⊑ Human.</p>
+  </div>
+  <div class="example"><span class="lab">Example · zoom</span>
+    <p class="plain">The teacher says: <strong>"someone whose child has a human child is a grandparent."</strong> Nothing can be dropped: without the grandchild there is no grandparent. But the learner spots a smaller fact hidden inside. The middle person, "a child who has a human child", is a <em>parent</em>, and the learner doesn't know that rule yet. So it learns <strong>"someone with a human child is a parent"</strong> first. That is not what the teacher said, and the learner still can't derive the grandparent statement, so the teacher may send it again. The next example shows what happens then.</p>
+    <figure class="fig">
+      <figcaption class="lead">Rule 2's parts, found in the left side's tree. <strong>d</strong> is the node where the rule fires: the child. <strong>C<sub>d</sub></strong> is d with everything below it (dashed): "someone with a human child". The cut fails, since without d the left side is just "someone", and not everyone is a grandparent. The zoom asks whether C<sub>d</sub> falls under some name A′: yes, Parent, and H doesn't know it, so C<sub>d</sub> ⊑ Parent becomes the next counterexample.</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 640 380" role="img" aria-label="∃hasChild.∃hasChild.Human ⊑ Grandparent. The tree: root, a hasChild edge to d, a hasChild edge from d to Human; d and below boxed as C_d. Cut at d fails; zoom: O ⊨ ∃hasChild.Human ⊑ Parent and H doesn't know it, so it becomes the next counterexample.">
+      <text class="t" font-size="16" x="140" y="50" text-anchor="middle">∃hasChild.∃hasChild.Human</text>
+      <text class="t" font-size="16" x="280" y="50" text-anchor="middle">⊑</text>
+      <text class="t cl" font-size="16" x="350" y="50" text-anchor="middle">Grandparent</text>
+      <path class="brk" d="M20,60 v8 h240 v-8"/><text class="t mut" x="140" y="86" text-anchor="middle">C: "whose child has a human child"</text>
+      <path class="brk" d="M297,60 v8 h106 v-8"/><text class="t mut" x="350" y="86" text-anchor="middle">A: "a grandparent"</text>
+
+      <text class="ptitle" x="16" y="124">The tree of C, with Rule 2's parts</text>
+      <rect class="grown" x="96" y="216" width="200" height="108" rx="8"/>
+      <text class="t mut" x="286" y="316" text-anchor="end">C<tspan dy="3" font-size="9">d</tspan></text>
+      <line class="e" x1="140" y1="177" x2="140" y2="223"/><text class="r" x="148" y="204">hasChild</text>
+      <line class="e" x1="140" y1="237" x2="140" y2="283"/><text class="r" x="148" y="264">hasChild</text>
+      <circle class="n" cx="140" cy="170" r="7"/><text class="t mut" x="154" y="174">someone</text>
+      <circle class="n hit" cx="140" cy="230" r="7"/><text class="t mut" x="126" y="234" text-anchor="end">d</text><text class="t mut" x="154" y="234">something</text>
+      <circle class="n" cx="140" cy="290" r="7"/><text class="t" x="154" y="294">Human</text>
+
+      <text class="ptitle" x="340" y="124">2. Decomposition at d</text>
+      <text class="t" x="340" y="162" style="font-size:12px">(a) Cut: O ⊨ C|<tspan dy="-5" font-size="8">−</tspan><tspan dy="8" font-size="8">d↓</tspan><tspan dy="-3"> ⊑ A?</tspan></text>
+      <text class="t mut" x="356" y="182">⊤ ⊑ Grandparent</text>
+      <text class="t" x="560" y="162" style="font-size:12px;font-weight:600">no</text>
+      <text class="t" x="340" y="212" style="font-size:12px">(b) Zoom: O ⊨ C<tspan dy="3" font-size="8">d</tspan><tspan dy="-3"> ⊑ A′?</tspan></text>
+      <text class="t dl" x="356" y="232" style="font-size:12px">∃hasChild.Human ⊑ Parent</text>
+      <text class="t" x="560" y="212" style="font-size:12px;font-weight:600">yes</text>
+      <text class="t" x="340" y="262" style="font-size:12px">H knows it?</text>
+      <text class="t" x="560" y="262" style="font-size:12px;font-weight:600">no → zoom</text>
+
+      <text class="t dl" x="16" y="358">Next: ∃hasChild.Human ⊑ Parent</text>
+      <text class="t mut" x="16" y="376">about Parent, not Grandparent; O's other rule comes in a later round</text>
+    </svg></div>
+    </figure>
+    <p class="formal"><span class="flab">In symbols</span>O = {∃hasChild.Human ⊑ Parent, ∃hasChild.Parent ⊑ Grandparent}, H = ∅, counterexample ∃hasChild.∃hasChild.Human ⊑ Grandparent. Cuts fail (O ⊭ ⊤ ⊑ Grandparent, O ⊭ ∃hasChild.⊤ ⊑ Grandparent). Zoom at the child d: C<sub>d</sub> = ∃hasChild.Human, O ⊨ C<sub>d</sub> ⊑ Parent, and H ⊭ it. Output: ∃hasChild.Human ⊑ Parent. The original inclusion is still a positive counterexample: O ⊨ it, and H = {∃hasChild.Human ⊑ Parent} ⊭ it, because H says nothing about Grandparent.</p>
+  </div>
+  <div class="example"><span class="lab">Example · the same counterexample, sent again</span>
+    <p class="plain">After the zoom, the learner knows <strong>"someone with a human child is a parent"</strong>, but nothing about grandparents. So the teacher can send the same statement again: <strong>"someone whose child has a human child is a grandparent."</strong> This time the learner reads the middle person differently. That person has a human child, so by what the learner already knows, they are a parent: write that in. Now the human grandchild was only there to make the middle person a parent, and that is marked anyway, so drop it. The result, <strong>"someone whose child is a parent is a grandparent"</strong>, is O's second rule.</p>
+    <figure class="fig">
+      <figcaption class="lead"><span class="cc">Orange</span>: the name on the right. Accent: what a rule changes. Grey ✓: what H already knows. Lemma 4 passes the counterexample on unchanged: step (b) finds C ⊑ Grandparent true in O and new to H. 1. Saturation for H writes Parent into the child, because H knows that anyone with a human child is a parent; no MQ is needed. 2. At the child, the cut still fails (⊤ ⊑ Grandparent), and the zoom finds no new name, since Parent is already in its label. At the grandchild, the cut asks ∃hasChild.Parent ⊑ Grandparent, and the MQ says yes. This is the second example's pattern: saturation makes the cut possible.</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 640 354" role="img" aria-label="∃hasChild.∃hasChild.Human ⊑ Grandparent again, with H knowing ∃hasChild.Human ⊑ Parent. Saturation for H labels the child Parent; then the grandchild Human is cut, leaving ∃hasChild.Parent ⊑ Grandparent.">
+      <text class="t mut" x="630" y="14" text-anchor="end">✓ H knows ∃hasChild.Human ⊑ Parent</text>
+      <text class="t" font-size="16" x="140" y="50" text-anchor="middle">∃hasChild.∃hasChild.Human</text>
+      <text class="t" font-size="16" x="280" y="50" text-anchor="middle">⊑</text>
+      <text class="t cl" font-size="16" x="350" y="50" text-anchor="middle">Grandparent</text>
+      <path class="brk" d="M20,60 v8 h240 v-8"/><text class="t mut" x="140" y="86" text-anchor="middle">C: "whose child has a human child"</text>
+      <path class="brk" d="M297,60 v8 h106 v-8"/><text class="t mut" x="350" y="86" text-anchor="middle">A: "a grandparent"</text>
+      <text class="ptitle" x="16" y="124">Start</text><text class="t mut" x="16" y="142">the same counterexample</text>
+      <line class="e" x1="60" y1="177" x2="60" y2="223"/><text class="r" x="68" y="204">hasChild</text><line class="e" x1="60" y1="237" x2="60" y2="283"/><text class="r" x="68" y="264">hasChild</text>
+      <circle class="n" cx="60" cy="170" r="7"/><text class="t mut" x="74" y="174">someone</text><circle class="n" cx="60" cy="230" r="7"/><text class="t mut" x="74" y="234">something</text><circle class="n" cx="60" cy="290" r="7"/><text class="t" x="74" y="294">Human</text>
+      <text class="ptitle" x="236" y="124">1. Saturation for H</text><text class="t mut" x="236" y="142">child is a Parent (✓ no MQ)</text>
+      <line class="e" x1="280" y1="177" x2="280" y2="223"/><text class="r" x="288" y="204">hasChild</text><line class="e" x1="280" y1="237" x2="280" y2="283"/><text class="r" x="288" y="264">hasChild</text>
+      <circle class="n" cx="280" cy="170" r="7"/><text class="t mut" x="294" y="174">someone</text><circle class="n hit" cx="280" cy="230" r="7"/><text class="t hl" x="294" y="234">Parent</text><circle class="n" cx="280" cy="290" r="7"/><text class="t" x="294" y="294">Human</text>
+      <text class="ptitle" x="456" y="124">2. Cut the grandchild</text><text class="t mut" x="456" y="142">grandparent? MQ: yes</text>
+      <line class="e" x1="500" y1="177" x2="500" y2="223"/><text class="r" x="508" y="204">hasChild</text><line class="e ghost" x1="500" y1="237" x2="500" y2="283"/>
+      <circle class="n" cx="500" cy="170" r="7"/><text class="t mut" x="514" y="174">someone</text><circle class="n" cx="500" cy="230" r="7"/><text class="t" x="514" y="234">Parent</text><circle class="n miss" cx="500" cy="290" r="7"/><text class="t mut" x="514" y="294">Human</text>
+      <text class="t dl" x="16" y="326">Output: ∃hasChild.Parent ⊑ Grandparent</text><text class="t mut" x="16" y="346">"someone whose child is a parent is a grandparent": O's second rule</text>
+    </svg></div>
+    </figure>
+    <p class="plain">After this round H holds both rules, and together they give the original statement: a child with a human child is a parent, so its parent is a grandparent. The teacher can't send it a third time. This holds in general. A counterexample can come back as long as H can't derive it, but every round adds something new to H, so it can only come back a bounded number of times, each time teaching a different small rule. With an LLM oracle that bound isn't guaranteed: a wrong "no" to the cut's MQ would stop this round early, and the same counterexample could come back without H gaining anything. That is one reason our runs cap the number of EQs. Our learner can also skip waiting for the teacher: with the option <code>learner.reuse_counterexamples</code> (not in the paper, off by default), a counterexample H still can't derive after its round is processed again at once, without an EQ (cex38).</p>
+    <p class="formal"><span class="flab">In symbols</span>O = {∃hasChild.Human ⊑ Parent, ∃hasChild.Parent ⊑ Grandparent}, H = {∃hasChild.Human ⊑ Parent}, counterexample ∃hasChild.∃hasChild.Human ⊑ Grandparent, as before. Lemma 4's step (b) returns it unchanged. Saturation for H: H ⊨ ∃hasChild.Human ⊑ Parent, so ∃hasChild.(Parent ⊓ ∃hasChild.Human) ⊑ Grandparent. At the child d, the cut gives ⊤ ⊑ Grandparent (O ⊭) and the zoom finds no A′ (Parent ∈ d's label, O ⊭ C<sub>d</sub> ⊑ Grandparent). At the grandchild, the cut gives ∃hasChild.Parent ⊑ Grandparent, and O ⊨ it. Output: ∃hasChild.Parent ⊑ Grandparent. Afterwards H ⊨ ∃hasChild.∃hasChild.Human ⊑ Grandparent, so it is no longer a counterexample.</p>
+  </div>
+  </div>
+  <h4>The proof, step by step</h4>
+  <ol class="steps">
+    <li><strong>Each rule keeps a positive counterexample.</strong> Saturation for H adds only names H already implies, so C means the same to H before and after: if H knew the new inclusion, it would have known the old one. The cut replaces C by C|<sup>−</sup><sub>d↓</sub> with ⊨ C ⊑ C|<sup>−</sup><sub>d↓</sub>, and O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A is checked by the MQ. H ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A would give H ⊨ C ⊑ A, so H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A. The zoom takes C<sub>d</sub> ⊑ A′ only when the MQ says O ⊨ it and H ⊭ it: a positive counterexample by construction.</li>
+    <li><strong>The rules stop.</strong> The paper counts at most |C|·|Σ<sub>O</sub>| applications. Saturation adds at most |Σ<sub>O</sub>| names per node, a cut removes at least one node, and a zoom moves to a strictly smaller tree.</li>
+    <li><strong>The size bound.</strong> O ⊨ C ⊑ A and the case is not trivial, so in the canonical model I<sub>C,O</sub> some inclusion D′ ⊑ E of O fires at the root: the root satisfies D′ but does not have E in C's own label. So D′'s tree maps into I<sub>C,O</sub> root to root, by some h. <strong>Claim 1:</strong> when no rule applies, h hits every node of C. Then C has at most as many nodes as D′, which is at most C<sub>O</sub>. Suppose instead that a node d′ is missed (figure below). Cut it off: G = C|<sup>−</sup><sub>d′↓</sub>. The proof shows that h still maps D′ into I<sub>G,O</sub>:
+      <ul>
+        <li><strong>C's own tree:</strong> every descendant of d′ is missed too, so the parts of D′ that land in C's tree land in G's tree (Point 3).</li>
+        <li><strong>Grown regions:</strong> parts of D′ that land in a grown region hang off a name A′ at some node with O ⊨ A′ ⊑ ∃s.F. Below the root, exhaustive decomposition and H-saturation already put every name O implies into the labels (Point 4). At the root, the name is in C's label (Point 2). Either way the name is still there in G, so G grows the same region.</li>
+      </ul>
+      So G alone already makes D′ ⊑ E fire. The proof calls this a contradiction with exhaustive decomposition on the left.</li>
+  </ol>
+  <p><strong>The intuition behind step 3.</strong> O ⊨ C ⊑ A happens because some left side D′ of O "matches" C. A node of C that the match doesn't use is padding: removing it leaves the match intact, so O still entails the result. The cut removes exactly such padding, so after the rules no padding is left (the city and the dog in the first example). Every node of C is then used by D′, and C can't have more nodes than D′. Saturation for H is what makes this airtight: a node that matters only through a name H can derive (the child "who has a parent" in the second example) gets that name written in, so the match can use the name instead of the subtree that produced it.</p>
+  <figure class="fig">
+    <div class="svg-wrap"><svg viewBox="0 0 680 230" role="img" aria-label="D-prime's nodes a, b, c map onto C's nodes; one node of C, d-prime, is not hit, and cutting it off would leave a G that still triggers D-prime.">
+      <text class="ptitle" x="16" y="20">D′, the left side that fires</text>
+      <text class="ptitle" x="380" y="20">C after the rules</text>
+      <line class="e" x1="110" y1="60" x2="70" y2="135"/><line class="e" x1="110" y1="60" x2="150" y2="135"/>
+      <circle class="n hit" cx="110" cy="60" r="11"/><text class="t lt" x="110" y="64">a</text>
+      <circle class="n hit" cx="70" cy="135" r="11"/><text class="t lt" x="70" y="139">b</text>
+      <circle class="n hit" cx="150" cy="135" r="11"/><text class="t lt" x="150" y="139">c</text>
+      <line class="e" x1="500" y1="60" x2="430" y2="135"/><line class="e" x1="500" y1="60" x2="570" y2="135"/><line class="e ghost" x1="500" y1="60" x2="500" y2="135"/>
+      <circle class="n hit" cx="500" cy="60" r="11"/><text class="t lt" x="500" y="64">a</text>
+      <circle class="n hit" cx="430" cy="135" r="11"/><text class="t lt" x="430" y="139">b</text>
+      <circle class="n hit" cx="570" cy="135" r="11"/><text class="t lt" x="570" y="139">c</text>
+      <circle class="n miss" cx="500" cy="135" r="11"/><text class="t warn lt" x="500" y="139">?</text>
+      <polygon class="tri miss" points="500,150 480,195 520,195"/>
+      <text class="t warn" x="527" y="182">d′ and below:</text>
+      <text class="t warn" x="527" y="200">nothing maps here</text>
+      <line class="map" x1="124" y1="60" x2="486" y2="60"/><text class="t mut" x="300" y="50" text-anchor="middle">h, root to root</text>
+    </svg></div>
+    <figcaption>If a node d′ of C were missed, cutting it off would leave a G that still triggers D′ ⊑ E. The rules should then have cut d′ already. So when they have run to the end, every node of C is used, and C has at most as many nodes as D′.</figcaption>
+  </figure>
+  <div class="gap"><span class="lab">Worth checking in the full version</span>
+    The contradiction yields O ⊨ G ⊑ E for the name E of the inclusion that fires, and E need not be the target A. The cut, as the proof states it earlier ("we take C|<sup>−</sup><sub>d↓</sub> ⊑ A"), and as <code>decompose_left</code> implements it, only tests the target A. The rule as printed on page 3 allows any name A′ ∈ Σ<sub>O</sub> (O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′), and that reading is the one under which the contradiction goes through. One way the gap might close, which I haven't checked: E = A when D′ ⊑ E is the inclusion that puts A at the root.
+  </div>
+  <p class="code-ref">In the code: <code>compute_left_essential</code>, alternating <code>saturate_left</code> (saturation for H) with <code>decompose_left</code>, whose docstring records the typo. Our implementation also runs the paper's two extra heuristics, desaturation and sibling branching (<code>desaturate_left</code>), which the size argument does not need.</p>
+</section>
+
+<section id="lemma-2" data-toc="Lemma 2 · small counterexamples">
+  <h2>Lemma 2 · every counterexample can be made small</h2>
+  <div class="stmt"><span class="lab">Statement</span>
+    From a positive counterexample C ⊑ D, MQs can find a positive counterexample C′ ⊑ D′ with |C′ ⊑ D′| ≤ ♯O = |C<sub>O</sub>|·|Σ<sub>O</sub>| + 1, in time polynomial in |C ⊑ D|, |Σ<sub>O</sub>| and |H|.
+  </div>
+  <p class="gist">In words: however large the teacher's counterexample, the learner can turn it into one whose size depends only on O (its largest concept and its vocabulary), never on the counterexample.</p>
+  <h4>Reading the statement</h4>
+  <p>♯O depends on O alone, not on the counterexample or on H. That is the point: whatever the teacher sends, what goes into H is bounded by a number fixed in advance. Lemma 2 combines the three lemmas above.</p>
+  <h4>The proof, step by step</h4>
+  <ol class="steps">
+    <li><a href="#lemma-4">Lemma 4</a> puts a concept name on one side.</li>
+    <li>Then <a href="#lemma-5">Lemma 5</a> (name on the left) or <a href="#lemma-6">Lemma 6</a> (name on the right) bounds the complex side's <em>nodes</em> by the nodes of C<sub>O</sub>, so at most |C<sub>O</sub>|.</li>
+    <li><strong>From nodes to size</strong>, which the paper leaves implicit. Each node contributes its incoming role and at most the |Σ<sub>O</sub>| names in its label, so the complex side has size at most about |C<sub>O</sub>|·|Σ<sub>O</sub>|. The "+ 1" is the concept name on the other side.</li>
+  </ol>
+  <div class="example"><span class="lab">Example · the bound for animals.owl</span>
+    animals has 17 concept names and 4 roles, so |Σ<sub>O</sub>| = 21. Its concepts are small: the right side of Bird ⊑ ∃has_part.Leg ⊓ ∃has_part.Wing has size 4 (two roles, two names). With |C<sub>O</sub>| around 4, ♯O ≈ 4·21 + 1 = 85. So the learner never needs to add an inclusion larger than that, whatever the teacher sends. In practice the essential inclusions are much smaller: they look like O's own.
+  </div>
+</section>
+
+<section id="theorem-1" data-toc="Theorems 1 and 2 · termination">
+  <h2>Theorems 1 and 2 · termination and run time</h2>
+  <div class="stmt"><span class="lab">Theorem 1</span>
+    EL terminologies are exactly learnable by Algorithm 1 in O(|Σ<sub>O</sub>|<sup>2|C<sub>O</sub>|·|Σ<sub>O</sub>|+2</sup> · |C ⊑ D|<sup>2</sup>) time.
+  </div>
+  <h4>Reading the statement</h4>
+  <p>"Exactly learnable" means the algorithm always stops, and when it does, H ≡ O: the same entailments, not merely the same inclusions. The time bound has three parts:</p>
+  <ul>
+    <li>|Σ<sub>O</sub>| and |C<sub>O</sub>| sit in the <em>exponent</em>. A larger vocabulary or larger concepts in O can make learning exponentially slower.</li>
+    <li>|C ⊑ D| is the largest counterexample seen. It appears only <em>polynomially</em>, because each counterexample is shrunk in polynomial time.</li>
+    <li>The number of inclusions in O doesn't appear at all.</li>
+  </ul>
+  <h4>The proof, step by step</h4>
+  <ol class="steps">
+    <li>Each pass of the loop adds one inclusion α of size ≤ ♯O (Lemma 2).</li>
+    <li>α is a positive counterexample, so H ⊭ α before it is added: <strong>no inclusion is ever added twice</strong>.</li>
+    <li>There are at most |Σ<sub>O</sub>|<sup>♯O</sup> inclusions of size ♯O over Σ<sub>O</sub>, so there are at most that many passes. Each pass is polynomial, which gives the exponent in the bound. The bound is exponential in |C<sub>O</sub>| and |Σ<sub>O</sub>|, but not in the number of inclusions in O.</li>
+  </ol>
+  <p><strong>Why "no inclusion added twice" gives termination.</strong> The argument doesn't measure progress towards O directly. It only counts. Every inclusion the loop adds is new to H, comes from a finite pool (inclusions of size ≤ ♯O over Σ<sub>O</sub>), and stays in H. So the loop runs at most as often as the pool is large. When it stops, the teacher answered "yes" to the EQ, so H ≡ O.</p>
+  <p><strong>What this means for our runs.</strong> The bound holds for a teacher that answers correctly. With an LLM as the oracle, none of these lemmas is guaranteed. A wrong MQ answer can let a false inclusion into H, or make the rules stop early, so our runs cap the number of EQs (<code>learner.max_eqs</code>) instead of relying on the theorem.</p>
+  <p class="code-ref">This is the "despite the algorithm being exponential" in the paper. The paper's own experiments find the signature's size to be the bottleneck, which matches the |Σ<sub>O</sub>| in the exponent.</p>
+  <div class="stmt" id="lemma-7"><span class="lab">Lemma 7 (for Theorem 2)</span>
+    If A ⊑ C<sub>1</sub> and A ⊑ C<sub>2</sub> are both right O-essential, a right O-essential A ⊑ C with ∅ ⊨ C ⊑ C<sub>1</sub> ⊓ C<sub>2</sub> can be built in time polynomial in |C<sub>1</sub>| + |C<sub>2</sub>|.
+  </div>
+  <h4>Theorem 2: why EL<sub>rhs</sub> is easier</h4>
+  <p>EL<sub>rhs</sub> ontologies only have inclusions A ⊑ C, with a name on the left. Then the learner never needs Lemma 6, and for each name A it can keep just <em>one</em> inclusion A ⊑ C<sub>A</sub> in H. Lemma 7 says that a new right O-essential inclusion for A can be merged with the one H already has, and the result is again right O-essential and strictly stronger. So instead of counting all possible inclusions (exponentially many), progress can be measured per name, which the earlier paper (Konev et al. 2014) shows is polynomial.</p>
+  <figure class="fig">
+    <div class="svg-wrap"><svg viewBox="0 0 680 200" role="img" aria-label="Two right O-essential inclusions for A are conjoined, then sibling merging joins their r-children into one.">
+      <line class="e" x1="60" y1="57" x2="60" y2="123"/><text class="r" x="54" y="94" text-anchor="end">r</text>
+      <circle class="n" cx="60" cy="50" r="7"/><text class="t" x="72" y="54">A</text><circle class="n" cx="60" cy="130" r="7"/><text class="t" x="72" y="134">B</text>
+      <line class="e" x1="170" y1="57" x2="170" y2="123"/><text class="r" x="164" y="94" text-anchor="end">r</text>
+      <circle class="n" cx="170" cy="50" r="7"/><text class="t" x="182" y="54">A</text><circle class="n" cx="170" cy="130" r="7"/><text class="t" x="182" y="134">E</text>
+      <text class="t mut" x="245" y="94" text-anchor="middle">⇒ conjoin</text>
+      <line class="e" x1="330" y1="57" x2="305" y2="123"/><line class="e" x1="330" y1="57" x2="355" y2="123"/>
+      <text class="r" x="309" y="94" text-anchor="end">r</text><text class="r" x="352" y="94">r</text>
+      <circle class="n" cx="330" cy="50" r="7"/><text class="t" x="342" y="54">A</text>
+      <circle class="n" cx="305" cy="130" r="7"/><text class="t" x="293" y="134" text-anchor="end">B</text>
+      <circle class="n" cx="355" cy="130" r="7"/><text class="t" x="367" y="134">E</text>
+      <text class="t mut" x="430" y="94" text-anchor="middle">⇒ merge</text>
+      <line class="e" x1="520" y1="57" x2="520" y2="123"/><text class="r" x="514" y="94" text-anchor="end">r</text>
+      <circle class="n" cx="520" cy="50" r="7"/><text class="t" x="532" y="54">A</text>
+      <circle class="n hit" cx="520" cy="130" r="7"/><text class="t hl" x="532" y="134">B, E</text>
+      <text class="t mut" x="60" y="180" text-anchor="middle">A ⊑ C₁</text>
+      <text class="t mut" x="170" y="180" text-anchor="middle">A ⊑ C₂</text>
+      <text class="t mut" x="330" y="180" text-anchor="middle">A ⊑ C₁ ⊓ C₂</text>
+      <text class="t mut" x="520" y="180" text-anchor="middle">right O-essential A ⊑ C</text>
+    </svg></div>
+    <figcaption>The conjunction of two right O-essential inclusions is still saturated and decomposed, so only sibling merging can apply, and merging keeps both properties. So for each name A, H needs only one right-hand inclusion, which grows monotonically. This is why EL<sub>rhs</sub> (only inclusions A ⊑ C) is learnable in polynomial time: <strong>Theorem 2</strong>. Merging happens only when O ⊨ A ⊑ ∃r.(B ⊓ E), which an MQ checks.</figcaption>
+  </figure>
+  <p class="code-ref">In the code: line 6 of Algorithm 1, the conjunction with H's right sides for the same name, is in <code>compute_right_essential</code>. The proof of Lemma 7 rests on Lemmas 2 and 30 of Konev et al. 2014, which this paper only cites.</p>
+</section>
+
+<section id="sources" data-toc="Sources">
+  <h2>Sources</h2>
+  <ul>
+    <li>R. Duarte, B. Konev, A. Ozaki. <em>ExactLearner: a Tool for Exact Learning of EL Ontologies.</em> KR 2018. In the repo as <code>krpaper.pdf</code>. The proofs are in its appendix, "Proofs for Section".</li>
+    <li>B. Konev, C. Lutz, A. Ozaki, F. Wolter. <em>Exact learning of lightweight description logic ontologies.</em> KR 2014 / JMLR 2018. Lemmas 5 and 7 follow its Lemmas 2, 4 and 30.</li>
+  </ul>
+  <p class="note">The figures are sketches of the proofs' ideas, not formal objects. The two boxes headed "A step the sketch skips" and "Worth checking in the full version" are my own reading of where the short proofs leave gaps; they are not claims from the paper.</p>
+</section>
+
+</main>
+</div>
+
+<script>
+(function () {
+  const links = new Map([...document.querySelectorAll("aside a")].map((a) => [a.hash.slice(1), a]));
+  const targets = [...links.keys()].map((id) => document.getElementById(id)).filter(Boolean);
+  const seen = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) {
+      for (const a of links.values()) a.classList.remove("active");
+      const a = links.get(e.target.id); if (a) a.classList.add("active");
+    }
+  }, { rootMargin: "0px 0px -80% 0px" });
+  targets.forEach((t) => seen.observe(t));
+})();
+(function () {
+  const alignSubnav = () => {
+    const sub = document.querySelector(".subnav");
+    const active = document.querySelector('.tabs a[aria-current="page"]');
+    if (!sub || !active) return;
+    sub.style.paddingLeft = "";
+    const left = Math.round(active.getBoundingClientRect().left);
+    const itemsW = [...sub.children].reduce((s, el) => s + el.getBoundingClientRect().width + 4, 0);
+    const pad = Math.max(16, Math.min(left, window.innerWidth - itemsW - 24));
+    sub.style.paddingLeft = pad + "px";
+  };
+  alignSubnav();
+  window.addEventListener("resize", alignSubnav);
+})();
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-toggle-cx-ref]");
+  if (!btn) return;
+  const raw = document.body.classList.toggle("cx-use-raw");
+  document.querySelectorAll("[data-toggle-cx-ref]").forEach((b) => {
+    b.setAttribute("aria-checked", String(raw));
+  });
+  document.querySelectorAll(".chart-scroll[data-scroll-end]").forEach((el) => {
+    if (el.scrollWidth > el.clientWidth) el.scrollLeft = el.scrollWidth;
+  });
+});
+(function () {
+  // Slideshows: wrap the children of each .slides in a snapping track, with ‹ ›, a counter and a chip per slide.
+  for (const box of document.querySelectorAll(".slides")) {
+    const slides = [...box.children];
+    if (slides.length < 2) continue;
+    const track = document.createElement("div");
+    track.className = "slides-track"; track.tabIndex = 0;
+    track.setAttribute("role", "region");
+    track.setAttribute("aria-label", box.getAttribute("aria-label") || "Examples");
+    slides.forEach((s) => track.appendChild(s));
+    const bar = document.createElement("div"); bar.className = "slides-bar";
+    const button = (text, label) => { const b = document.createElement("button"); b.type = "button";
+      b.textContent = text; if (label) b.setAttribute("aria-label", label); return b; };
+    const prev = button("← Prev", "Previous example"), next = button("Next →", "Next example");
+    const count = document.createElement("span"); count.className = "count";
+    const chips = slides.map((s, i) => { const lab = s.querySelector(".lab");
+      const title = lab ? lab.textContent.replace(/^Example\s*·\s*/i, "") : "Example " + (i + 1);
+      const b = button((i + 1) + " · " + title);
+      b.className = "chip"; b.addEventListener("click", () => go(i)); return b; });
+    const nav = document.createElement("span"); nav.className = "nav-group";
+    nav.append(prev, count, next);
+    bar.append(...chips, nav);
+    box.append(bar, track);
+    const step = () => slides.length > 1 ? slides[1].offsetLeft - slides[0].offsetLeft : track.clientWidth;
+    const index = () => Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / step())));
+    const go = (i) => track.scrollTo({ left: i * step(), behavior: "smooth" });
+    const show = () => { const i = index();
+      count.textContent = (i + 1) + " / " + slides.length;
+      prev.disabled = i === 0; next.disabled = i === slides.length - 1;
+      chips.forEach((c, k) => c.setAttribute("aria-current", k === i ? "true" : "false")); };
+    prev.addEventListener("click", () => go(index() - 1));
+    next.addEventListener("click", () => go(index() + 1));
+    track.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") { e.preventDefault(); go(index() - 1); }
+      if (e.key === "ArrowRight") { e.preventDefault(); go(index() + 1); } });
+    let pending = false;
+    track.addEventListener("scroll", () => { if (!pending) { pending = true;
+      requestAnimationFrame(() => { pending = false; show(); }); } });
+    show();
+  }
+})();
+</script>
+
+</body>
+</html>

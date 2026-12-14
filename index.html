@@ -1,0 +1,863 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EL Ontology Learner · The learning loop</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+
+<style>
+/* Lab notebook: a contents rail beside one reading column; the chart and summary lead, the record follows. */
+:root {
+  --bg: #f4f6f9; --surface: #ffffff; --ink: #18202e; --muted: #5a6476; --rule: #d8dde6;
+  --accent: #3446c9; --code-bg: #eceff5; --animals: #0d8576; --university: #b8610c; --warn: #a3332b; --ok: #2e7d32;
+  --s-unusable: #cfd3da; --s-follows: #aab6f5; --s-stopped: #4a5468; --s-lost: #e0a43a; --s-kept: #3446c9; --s-wrong: #c0392b;
+  --head: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10131a; --surface: #171b24; --ink: #e3e7ef; --muted: #98a2b4; --rule: #2a313d;
+  --accent: #93a1ff; --code-bg: #1f2531; --animals: #3cc3ae; --university: #eda04f; --warn: #f08a80; --ok: #7bd389;
+  --s-unusable: #3e4451; --s-follows: #4a5596; --s-stopped: #a9b3c6; --s-lost: #e9b54f; --s-kept: #93a1ff; --s-wrong: #f0786b; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #10131a; --surface: #171b24; --ink: #e3e7ef; --muted: #98a2b4; --rule: #2a313d;
+  --accent: #93a1ff; --code-bg: #1f2531; --animals: #3cc3ae; --university: #eda04f; --warn: #f08a80; --ok: #7bd389;
+  --s-unusable: #3e4451; --s-follows: #4a5596; --s-stopped: #a9b3c6; --s-lost: #e9b54f; --s-kept: #93a1ff; --s-wrong: #f0786b; color-scheme: dark }
+
+body { background: var(--bg); color: var(--ink); font: 16.5px/1.6 var(--body); }
+/* The page tabs stay at the top while scrolling; the rail and anchor jumps sit below them. */
+html { --tabs-h: 76px; scroll-padding-top: var(--tabs-h); scrollbar-gutter: stable; }
+.nav-wrap { position: sticky; top: 0; z-index: 10; background: var(--bg);
+  padding-top: calc(6px + env(safe-area-inset-top, 0px)); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.tabs a { font: 600 14px/1 var(--head); letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+  text-decoration: none; padding: 10px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
+/* Second row for sub-pages of the active tab, so top-level tabs never shift horizontally. */
+.subnav { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--rule); background: var(--surface);
+  padding: 5px max(16px, env(safe-area-inset-right, 0px)) 5px max(24px, env(safe-area-inset-left, 0px)); }
+.subnav a { font: 500 13.5px/1.2 var(--body); color: var(--muted); text-decoration: none;
+  padding: 4px 10px; border-radius: 5px; white-space: nowrap; }
+.subnav a:hover { color: var(--ink); background: var(--code-bg); }
+.subnav a[aria-current="page"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 600; }
+.subtabs { display: none; }
+.subtabs { display: flex; } }
+.subtabs { flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.subtabs a { font: 500 13px/1 var(--body); color: var(--muted); text-decoration: none; padding: 7px 12px;
+  border: 1px solid var(--rule); border-radius: 999px; }
+.subtabs a:hover { color: var(--ink); border-color: var(--muted); }
+.subtabs a[aria-current="page"] { color: var(--accent); border-color: var(--accent); }
+p.next { margin-top: 32px; font-weight: 600; }
+.kind-mark { font: 600 10px/1 var(--head); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+aside a.out { color: var(--accent); }
+.page { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px 40px; max-width: none;
+  margin: 0; padding-block: 16px 80px;
+  padding-left: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-left, 0px));
+  padding-right: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-right, 0px)); }
+.page.no-rail { grid-template-columns: minmax(0, 1fr); max-width: none;
+  padding-left: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-left, 0px));
+  padding-right: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-right, 0px)); }
+@media (min-width: 1100px) {
+  .page.no-rail:not(.flow-page) {
+    padding-left: calc(max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-left, 0px)) + 280px);
+  }
+}
+aside { position: sticky; top: calc(env(safe-area-inset-top, 0px) + var(--tabs-h) + 16px); align-self: start;
+  max-height: calc(100vh - var(--tabs-h) - 32px); overflow-y: auto; font-size: 14px; }
+aside .rail-title { font: 600 12px/1 var(--head); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted); padding-block: 6px; }
+aside ol { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 1px; }
+aside li.sub a { padding-left: 20px; }
+aside li.group { margin-top: 10px; font: 600 11px/1.2 var(--head); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted); padding: 2px 8px; }
+aside a { color: var(--muted); text-decoration: none; display: block; padding: 2px 8px; border-left: 2px solid transparent; }
+aside a .id { font-family: var(--mono); font-size: 12px; color: var(--ink); }
+aside a:hover, aside a:focus-visible { color: var(--ink); border-left-color: var(--rule); }
+aside a.active { color: var(--accent); border-left-color: var(--accent); }
+main { min-width: 0; display: grid; gap: 0; align-content: start; }
+main > section, main > header { min-width: 0; }
+
+header.top { display: grid; gap: 6px; margin-bottom: 28px; }
+.eyebrow, .kind { font: 600 12px/1 var(--head); letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+h1 { font: 600 36px/1.15 var(--head); margin: 0; text-wrap: balance; }
+h2 { font: 600 26px/1.25 var(--head); margin: 48px 0 12px; padding-top: 14px; border-top: 1px solid var(--rule);
+  text-wrap: balance; scroll-margin-top: 16px; }
+main:not(:has(> header.top)) > section:first-of-type > h2:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+h3 { font: 600 21px/1.3 var(--head); margin: 0 0 4px; text-wrap: balance; }
+h4 { font: 700 19px/1.3 var(--head); margin: 32px 0 10px; padding-bottom: 5px; border-bottom: 1px solid var(--rule); }
+.meta, .muted { color: var(--muted); font-size: 14px; }
+.meta code { font-size: 12px; }
+
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px;
+  padding: 20px 22px; display: grid; gap: 14px; scroll-margin-top: 16px; }
+.panel h2 { margin: 0; border: 0; padding: 0; font-size: 18px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 13px; color: var(--muted); }
+.legend > span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+  margin-right: 6px; vertical-align: 1px; background: currentColor; }
+.legend .animals, .onto.animals { color: var(--animals); } .legend .university, .onto.university { color: var(--university); }
+.chart-wrap { overflow-x: auto; }
+.chart { width: 100%; min-width: 520px; height: auto; display: block; }
+#f1 .chart { max-width: 1120px; margin-inline: auto; }
+.chart-scroll-box { display: flex; align-items: flex-start; min-width: 0; }
+.chart-yaxis { flex: 0 0 auto; width: 44px; min-width: 44px; height: auto; background: var(--surface);
+  border-right: 1px solid var(--rule); z-index: 1; }
+.chart-scroll { flex: 1 1 auto; min-width: 0; overflow-x: auto; padding-bottom: 4px; }
+.chart.scrollable { width: auto; min-width: 0; max-width: none; height: auto; }
+.chart-footnotes { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.chart-footnotes summary { cursor: pointer; user-select: none; }
+.chart-footnotes ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+.chart .grid { stroke: var(--rule); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font: 11px var(--mono); }
+.chart .model { fill: var(--ink); font: 600 11px var(--mono); }
+.chart .model-sep { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .exp { fill: var(--accent); }
+.chart .dot { fill-opacity: .8; stroke: var(--surface); stroke-width: 1; }
+.chart .dot.animals { fill: var(--animals); } .chart .dot.university { fill: var(--university); }
+.chart .dot.cut { fill: var(--surface); stroke-width: 1.6; fill-opacity: 1; }
+.chart .dot.cut.animals { stroke: var(--animals); } .chart .dot.cut.university { stroke: var(--university); }
+.chart .mean { stroke-width: 3; stroke-linecap: round; }
+.chart .mean.animals { stroke: var(--animals); } .chart .mean.university { stroke: var(--university); }
+.chart .best { fill: none; stroke-width: 1.2; stroke-dasharray: 4 3; opacity: .7; }
+.chart .record { fill: none; stroke-width: 1.6; }
+.chart .best.animals, .chart .record.animals { stroke: var(--animals); }
+.chart .best.university, .chart .record.university { stroke: var(--university); }
+.chart .record.both { stroke: var(--ink); fill: var(--surface); }
+table.highlights td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.highlights td.num.rec { font-weight: 700; }
+.note { color: var(--muted); font-size: 13px; margin: 0; max-width: 100ch; }
+.panel .note { max-width: none; }   /* as wide as the chart and table above it */
+
+.entry { padding-block: 26px; border-top: 1px solid var(--rule); scroll-margin-top: 8px; display: grid; gap: 0; }
+.entry .meta { margin-bottom: 10px; }
+.exp-id, .exp-tag { font-family: var(--mono); color: var(--accent); }
+.exp-id { font-size: 15px; margin-right: 4px; }
+.exp-tag { font-size: 12px; }
+.status { font: 500 11px/1 var(--mono); color: var(--warn); border: 1px solid currentColor; border-radius: 3px;
+  padding: 2px 5px; vertical-align: 3px; margin-left: 4px; }
+.status.submitted { color: var(--accent); }
+.finding { padding-block: 18px; border-top: 1px solid var(--rule); scroll-margin-top: 8px; }
+.finding h3 { margin: 0 0 8px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.finding .where { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+.verdict { font: 500 11px/1 var(--mono); border: 1px solid currentColor; border-radius: 3px; padding: 3px 5px;
+  color: var(--warn); white-space: nowrap; }
+.verdict.done, .verdict.wont-fix { color: var(--muted); } .verdict.fix { color: var(--accent); }
+.tally { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 0; }
+.fl-wrap { overflow-x: auto; margin: 10px 0 12px; }
+/* A chart with its legend beside it (.fl-side), centred together under the tabs.  The chart is at least its
+   natural width (--w) and grows with the window: as tall as it leaves room for under the tabs and the card
+   (--ar: its width / height), as wide as it leaves beside the legend.  Below 1400 px the legend goes under it. */
+.fl-view { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center;
+  column-gap: 36px; }
+.fl-view > .fl-title { grid-column: 1 / -1; }
+.fl-side { width: calc(240px * min(var(--fl-scale, 1), 1.4)); }
+.fl-side:has(.fl-example) { width: calc(270px * min(var(--fl-scale, 1), 1.4)); }   /* room for its statements */
+svg.fl { width: min(calc(100vw - 460px), max(var(--w, 960px), calc((100vh - 200px) * var(--ar, 1.25))));
+  height: auto; display: block; }
+@media (max-width: 1400px) {
+  .fl-view { grid-template-columns: minmax(0, 1fr); }
+  .fl-side { width: auto; }
+  svg.fl { width: min(100%, max(var(--w, 960px), calc((100vh - 300px) * var(--ar, 1.25)))); min-width: 600px;
+    margin-inline: auto; }
+  #fl-explorer .fl-legend { flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
+}
+.fl .fl-t { font: 11px var(--body); fill: var(--ink); }
+.fl .fl-lbl { font: 10px var(--mono); fill: var(--muted); paint-order: stroke; stroke: var(--bg);
+  stroke-width: 4px; stroke-linejoin: round; }
+.fl .fl-e { fill: none; stroke: var(--muted); stroke-width: 1.3; }
+.fl .fl-lblbg { fill: var(--bg); }                       /* a label sitting on a line hides it */
+.fl .fl-lbl-link { fill: var(--accent); }
+.fl .fl-node:hover > rect.fl-lbllink { stroke: var(--accent); stroke-width: 1.2; }
+.fl .fl-frame { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 6 4; opacity: .8; }
+.fl .fl-frametab { fill: color-mix(in srgb, var(--accent) 10%, var(--surface)); stroke: var(--accent); stroke-width: 1.2; }
+.fl .fl-framet { font: 600 12px var(--head); fill: var(--muted); letter-spacing: .04em; }
+.fl .fl-framet-link { fill: var(--accent); }
+.fl .fl-node:hover > rect.fl-frametab { fill: color-mix(in srgb, var(--accent) 18%, var(--surface)); stroke-width: 2; }
+.fl .fl-noarrow { marker-end: none; }
+.fl .fl-ah { fill: var(--muted); fill: context-stroke; }
+.fl circle.fl-ah { fill: var(--muted); }
+.fl .fl-step { fill: var(--surface); stroke: var(--rule); stroke-width: 1.2; }
+.fl .fl-model { fill: color-mix(in srgb, var(--accent) 12%, var(--surface)); stroke: var(--accent); stroke-width: 1.2; }
+.fl .fl-dec { fill: var(--surface); stroke: var(--ink); stroke-width: 1.1; }
+.fl .fl-pill { fill: var(--code-bg); stroke: var(--rule); stroke-width: 1.2; }
+.fl .fl-out { fill: color-mix(in srgb, var(--animals) 14%, var(--surface)); stroke: var(--animals); stroke-width: 1.2; }
+.fl .fl-stop { fill: color-mix(in srgb, var(--warn) 12%, var(--surface)); stroke: var(--warn); stroke-width: 1.2; }
+.fl .fl-done { fill: color-mix(in srgb, var(--ok) 14%, var(--surface)); stroke: var(--ok); stroke-width: 1.4; }
+.fl .fl-new { fill: color-mix(in srgb, var(--university) 12%, var(--surface)); stroke: var(--university);
+  stroke-width: 1.4; stroke-dasharray: 5 3; }
+.fl .fl-node { cursor: pointer; outline: none; }
+.fl .fl-node > rect, .fl .fl-node > polygon { transition: stroke-width .12s; }
+.fl .fl-node:hover > rect, .fl .fl-node:hover > polygon { stroke-width: 2.4; }
+.fl .fl-node:focus-visible > rect, .fl .fl-node:focus-visible > polygon { stroke: var(--accent); stroke-width: 3; }
+.fl .fl-node.sel > rect, .fl .fl-node.sel > polygon { stroke: var(--accent); stroke-width: 3; }
+.fl .fl-rule { fill: none; stroke: var(--muted); stroke-opacity: .45; stroke-width: 1.1; }
+.fl .fl-prop { stroke: var(--university); stroke-dasharray: 5 3; }
+#fl-explorer:not(.show-sug) .fl-sug { display: none; }
+#fl-explorer.show-sug .fl-nosug { display: none; }
+.fl-sug-btn { margin: 8px 0 0; padding: 4px 10px; font: 500 12px var(--body); color: var(--muted);
+  background: var(--surface); border: 1px dashed var(--university); border-radius: 6px; cursor: pointer; }
+.fl-sug-btn:hover, .fl-sug-btn[aria-pressed="true"] { color: var(--ink);
+  background: color-mix(in srgb, var(--university) 12%, var(--surface)); }
+.fl .fl-ghost { fill: var(--surface); stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.fl .fl-faint { opacity: .4; transition: opacity .15s; }
+.fl .fl-faint:hover, .fl .fl-faint:focus-visible, .fl .fl-faint.sel { opacity: .85; }
+.fl-legend .sw.sw-faint { opacity: .4; border-color: var(--ink); }
+.fl .fl-band { fill: var(--code-bg); opacity: .55; }
+.fl .fl-bandt { font: 600 11px var(--head); fill: var(--muted); letter-spacing: .03em; }
+.fl .fl-zi circle { fill: var(--accent); }
+.fl .fl-main > rect, .fl .fl-main > polygon { stroke-width: 2.4; }
+.fl .fl-main .fl-t { font-weight: 600; font-size: 12.5px; }
+.fl .fl-spine { stroke: var(--ink); stroke-width: 2.6; }
+.fl .fl-ahs { fill: var(--ink); fill: context-stroke; }
+.fl .fl-zi path { stroke: var(--surface); stroke-width: 1.8; fill: none; }
+#fl-explorer { margin-top: 6px; }
+.fl-crumbs { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font: 600 14px/1.4 var(--head);
+  letter-spacing: .02em; min-height: 22px; }
+.fl-crumbs button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; }
+.fl-crumbs .sep { color: var(--muted); }
+.fl-card:empty { display: none; }            /* nothing clicked yet: no card */
+.fl-card { border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 6px;
+  background: var(--surface); padding: 10px 14px; margin: 8px 0 4px; min-height: 64px; font-size: 14px; }
+.fl-card h3 { margin: 0 0 4px; font: 600 15px/1.3 var(--head); }
+.fl-card p { margin: 0; }
+#fl-explorer.js .fl-view:not(.on) { display: none; }
+#fl-explorer.js .fl-title { display: none; }
+#fl-explorer:not(.js) .fl-card, #fl-explorer:not(.js) .fl-crumbs { display: none; }
+#fl-explorer.js .fl-view.on { animation: fl-in .22s ease-out; }
+@keyframes fl-in { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+.fl .fl-link.fl-hi { animation: fl-hi-glow 2.4s ease-out; }
+.fl .fl-link.fl-hi .fl-e { animation: fl-hi-edge 2.4s ease-out; }
+.fl .fl-link.fl-hi .fl-lbl { animation: fl-hi-lbl 2.4s ease-out; }
+.fl .fl-node.fl-hi { animation: fl-hi-glow 2.4s ease-out; }
+.fl .fl-node.fl-hi > rect, .fl .fl-node.fl-hi > polygon { animation: fl-hi-node 2.4s ease-out; }
+@keyframes fl-hi-glow {
+  0% { filter: drop-shadow(0 0 7px var(--accent)); }
+  18% { filter: drop-shadow(0 0 3px var(--accent)); }
+  32% { filter: drop-shadow(0 0 7px var(--accent)); }
+  68% { filter: drop-shadow(0 0 4px var(--accent)); }
+  100% { filter: none; }
+}
+@keyframes fl-hi-edge {
+  0% { stroke: var(--accent); stroke-width: 5.6; }
+  18% { stroke: var(--accent); stroke-width: 4.2; }
+  32% { stroke: var(--accent); stroke-width: 5.2; }
+  68% { stroke: var(--accent); stroke-width: 4.2; }
+}
+@keyframes fl-hi-lbl {
+  0%, 68% { fill: var(--accent); font-weight: 700; font-size: 11px; }
+}
+@keyframes fl-hi-node {
+  0% { stroke: var(--accent); stroke-width: 4.5; }
+  18% { stroke: var(--accent); stroke-width: 3.4; }
+  32% { stroke: var(--accent); stroke-width: 4.2; }
+  68% { stroke: var(--accent); stroke-width: 3.4; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #fl-explorer.js .fl-view.on,
+  .fl .fl-link.fl-hi, .fl .fl-link.fl-hi .fl-e, .fl .fl-link.fl-hi .fl-lbl,
+  .fl .fl-node.fl-hi, .fl .fl-node.fl-hi > rect, .fl .fl-node.fl-hi > polygon { animation: none; }
+  .fl .fl-link.fl-hi .fl-e { stroke: var(--accent); stroke-width: 4.2; }
+  .fl .fl-link.fl-hi .fl-lbl { fill: var(--accent); font-weight: 700; }
+  .fl .fl-node.fl-hi > rect, .fl .fl-node.fl-hi > polygon { stroke: var(--accent); stroke-width: 3.5; }
+}
+.fl-legend svg.sw-zoom { display: inline-block; width: 22px; height: 14px; vertical-align: -2px; margin-right: 6px; }
+.fl-legend svg.sw-zoom circle { fill: var(--accent); }
+.fl-legend svg.sw-zoom path { stroke: var(--surface); stroke-width: 1.6; fill: none; }
+.fl-legend svg.sw-svg { border: 0; background: none; overflow: visible; }
+.fl-legend svg.sw-svg polygon { fill: var(--surface); stroke: var(--ink); stroke-width: 1.1; }
+.fl-legend { display: flex; flex-direction: column; gap: 8px; list-style: none; padding: 0; margin: 0; font-size: 13px; }
+.fl-symbols { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 4px; color: var(--muted); }
+.fl-example { margin: 18px 0 0; }
+.fl-example-t { font: 600 12px var(--head); letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+  margin: 0 0 6px; }
+.fl-ex-item { border-top: 1px solid var(--rule); padding: 6px 0; }
+.fl-ex-item:last-child { border-bottom: 1px solid var(--rule); }
+.fl-ex-item summary { cursor: pointer; font-weight: 600; color: var(--ink); padding: 2px 0; list-style: none;
+  display: flex; align-items: center; gap: 6px; }
+.fl-ex-item summary::-webkit-details-marker { display: none; }
+.fl-ex-item summary::before { content: "▸"; font-size: .85em; color: var(--muted); transition: transform .15s; }
+.fl-ex-item[open] summary::before { transform: rotate(90deg); }
+.fl-ex-item[open] summary { margin-bottom: 8px; }
+.fl-example ol { margin: 0; padding-left: 1.3em; display: grid; gap: 10px; }
+.fl-ex-given { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0 0 12px; }
+.fl-ex-given dt { font-weight: 600; }
+.fl-ex-given dd { margin: 0; }
+.fl-ex-step { display: block; font-weight: 600; margin-bottom: 2px; }
+.fl-ex-qa { display: grid; grid-template-columns: 1fr 3.4em; gap: 1px 10px; color: var(--muted); }  /* answers line up across steps */
+.fl-ex-qa .yes { color: var(--ok); font-weight: 600; }
+.fl-ex-qa .no { color: var(--warn); font-weight: 600; }
+.fl-legend .sw { display: inline-block; width: 22px; height: 14px; border-radius: 3px; vertical-align: -2px;
+  margin-right: 6px; border: 1.2px solid var(--rule); background: var(--surface); }
+/* The text grows with the chart (--fl-scale; beside it at most 1.4×) and the card spans chart and legend
+   (--fl-width): both set by the explorer's script from what is drawn; without it, natural sizes. */
+#fl-explorer .fl-card, #fl-explorer .fl-crumbs { max-width: var(--fl-width, none); margin-inline: auto; }
+#fl-explorer .fl-legend { font-size: calc(13px * min(var(--fl-scale, 1), 1.4)); }
+#fl-explorer .fl-legend .sw, #fl-explorer .fl-legend .sw-zoom { width: 1.7em; }
+#fl-explorer .fl-legend .sw:not(.sw-spine), #fl-explorer .fl-legend svg.sw-zoom { height: 1.08em; }
+#fl-explorer .fl-symbols, #fl-explorer .fl-example { font-size: calc(13px * min(var(--fl-scale, 1), 1.4)); }
+#fl-explorer .fl-card, #fl-explorer .fl-crumbs { font-size: calc(14px * var(--fl-scale, 1)); }
+#fl-explorer .fl-card h3 { font-size: calc(15px * var(--fl-scale, 1)); }
+.fl-legend .sw.fl-model { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border-color: var(--accent); }
+.fl-legend .sw.fl-out { background: color-mix(in srgb, var(--animals) 14%, var(--surface)); border-color: var(--animals); }
+.fl-legend .sw.fl-stop { background: color-mix(in srgb, var(--warn) 12%, var(--surface)); border-color: var(--warn); }
+.fl-legend .sw.fl-done { background: color-mix(in srgb, var(--ok) 14%, var(--surface)); border-color: var(--ok); }
+.fl-legend .sw.sw-spine { height: 0; border: 0; border-top: 3px solid var(--ink); border-radius: 0; vertical-align: 4px; }
+.fl-legend .sw.fl-ghost { background: var(--surface); border: 1.4px dashed var(--muted); opacity: .5; }
+.fl-legend .sw.fl-new { background: color-mix(in srgb, var(--university) 12%, var(--surface)); border: 1.4px dashed var(--university); }
+.runs { font-size: 13px; margin-bottom: 2px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+.runs:not(:has(+ .runs)) { margin-bottom: 10px; }
+.onto { font: 600 11px/1 var(--head); letter-spacing: .06em; text-transform: uppercase; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.entry.note { background: color-mix(in srgb, var(--accent) 4%, transparent); padding-inline: 18px;
+  border-radius: 6px; border: 1px solid var(--rule); margin-block: 14px; }
+.kind { margin-bottom: 6px; font-size: 11px; }
+.entry.setup { border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 6px;
+  padding-inline: 18px; margin-block: 14px; background: var(--surface); }
+
+p, ul { margin: 0 0 12px; }
+ul { padding-left: 22px; }
+li { margin-bottom: 4px; }
+li > ul { margin-top: 4px; margin-bottom: 0; }
+strong { font-weight: 600; }
+a { color: var(--accent); }
+code { font: 14px/1.5 var(--mono); background: var(--code-bg); padding: 1px 5px; border-radius: 3px; }
+pre { background: var(--code-bg); padding: 12px 14px; border-radius: 5px; overflow-x: auto; margin: 0 0 14px; }
+pre code { background: none; padding: 0; font-size: 13.5px; }
+.table-wrap { overflow-x: auto; margin: 4px 0 16px; border: 1px solid var(--rule); border-radius: 5px; background: var(--surface); }
+table { border-collapse: collapse; font-size: 14.5px; min-width: 100%; }
+th, td { padding: 7px 11px; border-bottom: 1px solid var(--rule); vertical-align: top; text-align: left; }
+tbody tr:last-child td { border-bottom: 0; }
+thead th { font: 600 12.5px/1.3 var(--head); letter-spacing: .05em; text-transform: uppercase;
+  color: var(--muted); background: var(--code-bg); white-space: nowrap; }
+td code { font-size: 13px; }
+tr.highlight td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+table.summary td:first-child a { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+
+/* Setup tree: connector lines on each nested list; the current option is the highlighted one. */
+.tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+.tree { margin: 6px 0 22px; max-width: none; }
+.tree ul { margin-left: 9px; padding-left: 20px; border-left: 1px solid var(--rule); }
+.tree li { position: relative; padding-top: 9px; margin: 0; }
+.tree ul > li::before { content: ""; position: absolute; left: -20px; top: 21px; width: 14px; border-top: 1px solid var(--rule); }
+.tree ul > li:last-child::after { content: ""; position: absolute; left: -21px; top: 22px; bottom: 0; width: 3px; background: var(--bg); }
+.tree .node { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.tree .name { font: 600 14.5px/1.4 var(--head); }
+.tree li.group > .node .name { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tree .choice, .tree .opts .cur { font: 500 12.5px/1.5 var(--mono); color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 4px; padding: 1px 7px; }
+.tree .opts { display: inline-flex; flex-wrap: wrap; gap: 2px 4px; font: 12px/1.5 var(--mono); color: var(--muted); }
+.tree .opts span:not(.cur) { padding: 1px 4px; opacity: .75; }
+.tree .var { font-size: 11.5px; color: var(--muted); background: none; border: 1px solid var(--rule); }
+.tree .changed { display: inline; font-size: 12px; color: var(--muted); }
+.tree .changed summary { display: inline; cursor: pointer; list-style: none; }
+.tree .changed summary::-webkit-details-marker { display: none; }
+.tree .changed summary::before { content: "▸ "; font-size: .85em; }
+.tree .changed[open] summary::before { content: "▾ "; }
+.tree .changed summary:hover { color: var(--ink); }
+.tree .changed-list { margin-left: 4px; }
+.tree .changed a { font-family: var(--mono); font-size: 11.5px; }
+.tree .nnote { color: var(--muted); font-size: 13px; max-width: 100ch; margin-top: 1px; }
+.outcomes { margin: 0 0 12px; }
+td.cxcell, th.cxhead { white-space: nowrap; }
+body:not(.cx-use-raw) .cx-raw { display: none; }
+body.cx-use-raw .cx-rev { display: none; }
+.cx-switch { display: inline-flex; align-items: center; gap: 7px; margin-left: 10px; padding: 2px 8px;
+  font: 500 12px var(--body); color: var(--muted); background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 999px; cursor: pointer; vertical-align: middle; }
+.cx-switch span { margin: 0; }
+.panel-head .cx-switch { margin-left: 0; }
+.cx-switch:hover { border-color: var(--accent); }
+.cx-sw-track { position: relative; box-sizing: border-box; width: 32px; height: 16px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 22%, var(--code-bg)); border: 1px solid var(--accent); flex: 0 0 auto; }
+.cx-sw-knob { position: absolute; top: 50%; left: 1px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--accent); transform: translateY(-50%); transition: transform .15s ease; }
+body.cx-use-raw .cx-sw-knob { transform: translate(16px, -50%); }
+body:not(.cx-use-raw) .cx-sw-rev, body.cx-use-raw .cx-sw-raw { color: var(--ink); font-weight: 600; }
+body:not(.cx-use-raw) .f1-o { color: var(--muted); }
+body:not(.cx-use-raw) .f1-o strong { font-weight: 500; }
+body.cx-use-raw .f1-rev { color: var(--muted); }
+body.cx-use-raw .f1-rev strong { font-weight: 500; }
+body.cx-use-raw .f1-o { color: var(--ink); }
+td.model-col { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+th.change-col, td.change-col { width: 350px; min-width: 260px; max-width: 400px; overflow-wrap: anywhere; }
+td.f1cell { min-width: 380px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.f1-line { line-height: 22px; min-height: 22px; white-space: nowrap; }
+.f1-line.f1-empty { color: var(--muted); }
+.cx { display: grid; grid-template-columns: 72px 110px 40px 10px auto; align-items: center; gap: 6px; line-height: 22px; min-height: 22px; }
+.cxhead .cxtitle { grid-column: 1 / 3; }
+.cxhead .cxn, .cxhead .cx6 { text-transform: none; letter-spacing: 0; font-family: var(--mono); font-size: 12px; }
+.cxo { font-size: 12.5px; color: var(--muted); }
+.bar { display: flex; height: 10px; border-radius: 2px; overflow: hidden; background: var(--code-bg); }
+.seg { height: 100%; display: block; }
+.s-unusable { background: var(--s-unusable); } .s-follows { background: var(--s-follows); }
+.s-stopped { background: var(--s-stopped); } .s-lost { background: var(--s-lost); }
+.s-kept { background: var(--s-kept); } .s-wrong { background: var(--s-wrong); }
+.cxn { color: var(--muted); text-align: right; font-size: 13px; }
+.cxsep { color: var(--rule); text-align: center; font-size: 12px; user-select: none; }
+.cx6 { display: grid; grid-template-columns: repeat(6, 40px); gap: 6px; font-size: 13px; font-weight: 600; text-align: right; }
+.cxv.c-s-unusable { color: var(--s-unusable); } .cxv.c-s-follows { color: var(--s-follows); }
+.cxv.c-s-stopped { color: var(--s-stopped); } .cxv.c-s-lost { color: var(--s-lost); }
+.cxv.c-s-kept { color: var(--s-kept); } .cxv.c-s-wrong { color: var(--s-wrong); }
+.cxv.zero { opacity: .3; font-weight: 400; }
+.cxl { font-size: 12px; white-space: nowrap; }
+.cxl .ok { color: var(--s-kept); } .cxl .no { color: var(--s-wrong); font-weight: 600; } .cxl .zero { color: var(--muted); }
+.cxlegend { margin: 0 0 10px; line-height: 1.9; max-width: none; }
+.cxlegend > span { white-space: nowrap; margin-left: 10px; }
+.cxlegend i { display: inline-block; width: 10px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.outcomes summary { cursor: pointer; color: var(--muted); font-size: 13px; padding-block: 2px; }
+table.otable td, table.otable th { white-space: nowrap; }
+table.otable td.bad, .bad { color: var(--warn); font-weight: 600; }
+.skip { color: var(--muted); text-decoration: line-through; }
+.via-h, .via-llm { display: inline-block; font: 600 11px/1.5 var(--mono); padding: 0 6px; border-radius: 3px; }
+.via-h { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.via-llm { background: var(--code-bg); color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule); }
+table.layers td.h, table.layers th.h { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+table.layers td.llm, table.layers th.llm { background: var(--code-bg); }
+table.layers tr.phase td { background: var(--bg); color: var(--muted); font-size: 13px; }
+table.layers tr.result td { background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--warn); font-weight: 600; font-size: 14.5px; border-top: 2px solid var(--warn); }
+.tree a.name { color: var(--ink); text-decoration: none; border-bottom: 1px dotted var(--rule); }
+.tree li.group > .node a.name { color: var(--muted); }
+.tree a.name:hover { color: var(--accent); border-bottom-color: var(--accent); }
+.tree .dflt { font: 11px var(--mono); color: var(--muted); font-style: italic; }
+.raw-config { margin: 0 0 18px; }
+.raw-config summary { cursor: pointer; color: var(--muted); font-size: 13px; padding-block: 4px; }
+.raw-config pre { margin-top: 8px; }
+.error { color: var(--warn); }
+.ogroup { padding-top: 6px; }
+.ogroup > .note { margin-bottom: 8px; }
+.option { padding: 18px 0 8px; border-top: 1px solid var(--rule); scroll-margin-top: 12px; }
+.ometa { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 12.5px; margin: 2px 0 8px; }
+.ometa .key { color: var(--accent); }
+.std { font: 600 10px/1 var(--head); letter-spacing: .08em; text-transform: uppercase; color: var(--accent);
+  border: 1px solid currentColor; border-radius: 3px; padding: 2px 4px; margin-left: 6px; vertical-align: 1px; }
+.story, .std-line { font-size: 13px; color: var(--muted); }
+.story summary { cursor: pointer; padding-block: 2px; }
+.story p { margin: 4px 0 0; }
+.story a { font-family: var(--mono); font-size: 12px; }
+
+/* Proofs page: statements, flows, and tree diagrams drawn in the theme's colours. */
+svg.defs { position: absolute; width: 0; height: 0; }
+/* Algorithm 1 as the paper prints it: black on white in both themes, so it stands apart
+   from the page. Its lines use --ink, --muted and --rule, redefined here for the white. */
+.algo-grid { display: grid; grid-template-columns: max-content minmax(220px, 1fr); column-gap: 24px;
+  align-items: baseline; margin: 10px 0 22px; overflow-x: auto; }
+.ag-code { --ink: #111418; --muted: #5d6573; --rule: #c9ced8; background: #ffffff; color: var(--ink);
+  border-left: 1px solid var(--rule); border-right: 1px solid var(--rule); padding: 2px 22px; line-height: 1.75; }
+.ag-code sub { color: inherit; }
+.ag-code.ag-top { border-top: 1px solid var(--rule); border-radius: 8px 8px 0 0; padding-top: 12px;
+  padding-bottom: 6px; border-bottom: 2px solid var(--ink); font-size: 16px; }
+.ag-code.ag-sep { border-bottom: 1px solid var(--rule); padding-bottom: 6px; margin-bottom: 4px; }
+.ag-code.ag-bot { border-bottom: 1px solid var(--rule); border-radius: 0 0 8px 8px; padding-bottom: 12px; }
+.ag-ln { display: inline-block; width: 2em; color: var(--muted); text-align: right; margin-right: 6px; }
+.ag-code.ag-i1 .ag-ln { margin-right: 1.8em; }
+.ag-code.ag-i2 .ag-ln { margin-right: 3.4em; }
+.ag-note { font-size: 14.5px; color: var(--muted); line-height: 1.5; padding-left: 12px; }
+.ag-note:not(:empty) { border-left: 2px solid var(--rule); }
+.algo { --ink: #111418; --muted: #5d6573; --rule: #c9ced8; background: #ffffff; color: var(--ink);
+  border: 1px solid var(--rule); border-radius: 8px; padding: 14px 24px 16px; margin: 10px 0 22px;
+  line-height: 1.75; width: fit-content; max-width: 100%; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+.algo > div:first-child { border-bottom: 2px solid var(--ink) !important; padding-bottom: 6px !important;
+  margin-bottom: 4px; font-size: 16px; }
+.algo sub { color: inherit; }
+.stmt { background: var(--surface); border: 1px solid var(--rule); border-left: 3px solid var(--accent);
+  border-radius: 0 6px 6px 0; padding: 12px 16px; margin: 0 0 14px; scroll-margin-top: 16px; }
+.stmt ol { margin: 6px 0 0; padding-left: 22px; }
+/* A concept read aloud, one line per node of its tree, indented by depth. */
+.stmt .nest { margin: 2px 0; }
+.stmt .nest.n1 { padding-left: 1.6em; }
+.stmt .nest.n2 { padding-left: 3.2em; }
+.stmt .nest.n3 { padding-left: 4.8em; color: var(--muted); }
+.stmt .muted { color: var(--muted); font-size: 13px; }
+.stmt .lab, .gap .lab, .flow .lab { display: block; font: 600 11px/1.4 var(--head); letter-spacing: .08em;
+  text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
+.gist { font-size: 17px; }
+.fig { margin: 6px 0 20px; max-width: 1100px; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 16px; }
+.svg-wrap { overflow-x: auto; }
+.fig svg { width: 100%; max-width: 960px; margin-inline: auto; min-width: 560px; height: auto; display: block; }
+#map .fig { max-width: 860px; }
+#map .fig svg { max-width: 820px; }
+#notation .table-wrap, #toolkit .table-wrap, .stmt, .slides, .flow, .example,
+#motivation > *, #map > *, #notation > *, #toolkit > *,
+#lemma-3 > *, #lemma-4 > *, #lemma-5 > *, #lemma-6 > *, #lemma-2 > *, #theorem-1 > *, #sources > * {
+  max-width: 1100px;
+}
+#lemma-3 > .example-pair, .example-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 14px; max-width: 1280px; margin: 0 0 14px; align-items: start; }
+.example-pair .example { margin: 0; max-width: none; }
+.example-pair .fig { max-width: none; }
+.example-pair .fig svg { min-width: 0; }
+.sym-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px;
+  max-width: 1100px; margin: 10px 0 18px; }
+.sym-card { background: var(--surface); border-left: 2px solid var(--rule); padding: 10px 14px;
+  border-radius: 0 5px 5px 0; }
+.sym-op { font: 600 17px/1.3 var(--mono); color: var(--accent); margin-bottom: 4px; }
+.sym-desc { font-size: 14.5px; color: var(--ink); line-height: 1.45; }
+.sym-ex { font: 13px/1.4 var(--mono); color: var(--muted); margin-top: 5px; }
+.contrast-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px;
+  max-width: 1100px; margin: 10px 0 18px; }
+.contrast-card { background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--muted);
+  border-radius: 6px; padding: 12px 16px; }
+.contrast-card.claim { border-top-color: var(--accent); }
+.contrast-head { font: 600 12px/1.3 var(--head); letter-spacing: .07em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 6px; }
+.contrast-card.claim .contrast-head { color: var(--accent); }
+.contrast-card p { font-size: 14.5px; color: var(--muted); margin: 0 0 10px; }
+.contrast-ex { margin-top: 8px; font-size: 14.5px; line-height: 1.5; }
+.contrast-ex span { color: var(--muted); font-size: 13.5px; }
+.dir-step { margin: 2px 0; }
+.dir-weak { font: 13px/1.45 var(--mono); color: var(--muted); }
+.dir-arrow { font: 600 11.5px/1.3 var(--head); letter-spacing: .05em; text-transform: uppercase;
+  color: var(--accent); margin: 4px 0; }
+.dir-strong { font-weight: 600; color: var(--ink); }
+.term-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px;
+  max-width: 1100px; margin: 10px 0 16px; }
+.term-card { background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--ok);
+  border-radius: 6px; padding: 12px 14px; }
+.term-card.no { border-top-color: var(--warn); background: color-mix(in srgb, var(--warn) 4%, var(--surface)); }
+.term-badge { font: 600 11.5px/1.2 var(--head); letter-spacing: .07em; text-transform: uppercase;
+  color: var(--ok); margin-bottom: 6px; }
+.term-card.no .term-badge { color: var(--warn); }
+.term-shape { font: 600 15px/1.3 var(--mono); color: var(--ink); margin-bottom: 6px; }
+.term-ex { font: 13px/1.45 var(--mono); color: var(--muted); }
+.term-note { font-size: 13.5px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+.fig figcaption { color: var(--muted); font-size: 14px; margin-top: 10px; }
+/* A caption that leads: above the drawing, in body text, read before it. */
+.fig figcaption.lead { color: var(--ink); font-size: inherit; margin: 0 0 12px; }
+.fig .n { fill: var(--surface); stroke: var(--ink); stroke-width: 1.5; }
+.fig .n.hit { fill: color-mix(in srgb, var(--accent) 18%, var(--surface)); stroke: var(--accent); }
+.fig .n.miss, .fig .tri.miss { fill: color-mix(in srgb, var(--warn) 14%, var(--surface)); stroke: var(--warn); stroke-dasharray: 3 2; }
+.fig .e { stroke: var(--muted); stroke-width: 1.5; }
+.fig .e.hl { stroke: var(--accent); stroke-width: 3; }
+.fig .e.ghost { stroke: var(--warn); stroke-dasharray: 4 3; }
+.fig .t { fill: var(--ink); font: 13px var(--mono); }
+.fig .t.lt { font-size: 11.5px; text-anchor: middle; }
+.fig .t.mut { fill: var(--muted); font: 12px var(--body); }
+.fig .hl, .fig .t.hl { fill: var(--accent); }
+.fig .t.warn { fill: var(--warn); font: 12px var(--body); }
+.fig .t.warn.lt { font: 600 12px var(--mono); }
+.fig .r { fill: var(--muted); font: italic 12px var(--body); }
+.fig .ptitle { fill: var(--muted); font: 600 11px var(--head); letter-spacing: .08em; text-transform: uppercase; }
+.fig .region { fill: none; stroke: var(--rule); stroke-width: 1.5; }
+.fig .grown { fill: color-mix(in srgb, var(--accent) 5%, transparent); stroke: var(--muted); stroke-dasharray: 5 4; }
+.fig .tri { fill: var(--code-bg); stroke: var(--muted); }
+.fig .tri.hl { fill: color-mix(in srgb, var(--accent) 14%, var(--surface)); stroke: var(--accent); }
+.fig .map { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; marker-end: url(#ah); }
+.ah { fill: var(--accent); } .ahm { fill: var(--muted); }
+/* Toolkit: C (orange) and D (accent) mapping into the canonical model. */
+.ahc { fill: var(--university); }
+.fig .map.cmap { stroke: var(--university); marker-end: url(#ahc); }
+.fig .n.cnode { fill: color-mix(in srgb, var(--university) 22%, var(--surface)); stroke: var(--university); }
+.fig .n.dnode { fill: color-mix(in srgb, var(--accent) 18%, var(--surface)); stroke: var(--accent); }
+.fig .t.cl, .fig tspan.cl, .fig .r.cl { fill: var(--university); font-weight: 600; } .fig .t.dl, .fig tspan.dl, .fig .r.dl { fill: var(--accent); font-weight: 600; }
+.fig .e.ce { stroke: var(--university); stroke-width: 3; } .fig .tri.c { fill: color-mix(in srgb, var(--university) 14%, var(--surface)); stroke: var(--university); } .fig .brk.c { stroke: var(--university); }
+.cc { color: var(--university); font-weight: 600; } .dd { color: var(--accent); font-weight: 600; }
+.fig .dep { stroke: var(--muted); stroke-width: 1.5; marker-end: url(#ahm); }
+/* "How the lemmas fit": one entry per lemma, its question and answer. */
+dl.why { margin: 6px 0 0; }
+dl.why dt { font-weight: 600; margin-top: 14px; }
+dl.why dt .line { font: 500 12px var(--mono); color: var(--muted); }
+dl.why dd { margin: 4px 0 0 0; padding-left: 14px; border-left: 2px solid var(--rule); }
+dl.why dd em { font-style: normal; font-weight: 600; color: var(--accent); }
+.fig .box rect { fill: var(--surface); stroke: var(--rule); stroke-width: 1.5; }
+.fig .box text { fill: var(--ink); font: 600 13px var(--head); }
+.fig .box text.sub { fill: var(--muted); font: 11.5px var(--body); }
+.fig .box:hover rect, .fig .box:focus-visible rect { stroke: var(--accent); }
+.fig .dbox rect { fill: var(--surface); stroke: var(--ink); stroke-width: 1.4; }
+.fig .dbox.start rect { fill: var(--code-bg); stroke: var(--rule); stroke-width: 1.4; }
+.fig .dbox.note rect { fill: color-mix(in srgb, var(--accent) 7%, var(--surface)); stroke: var(--accent); stroke-width: 1.4; }
+.fig .dbox.exit rect { fill: color-mix(in srgb, var(--ok) 11%, var(--surface)); stroke: var(--ok); stroke-width: 1.5; }
+.fig .dbox.rec rect { fill: color-mix(in srgb, var(--university) 10%, var(--surface)); stroke: var(--university); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.fig .dbox text { fill: var(--ink); font: 600 13px var(--body); }
+.fig .dbox.exit text.hd { fill: var(--ok); }
+.fig .dbox.rec text.hd { fill: var(--university); }
+.fig .dbox.note text.hd { fill: var(--accent); }
+.fig .dbox text.sub { fill: var(--muted); font: 400 11.5px var(--body); }
+.fig .dbox text.sub.mono { font-family: var(--mono); font-size: 11px; }
+.fig .darr { stroke: var(--muted); stroke-width: 1.5; fill: none; marker-end: url(#ahm); }
+.fig .darr.yes { stroke: var(--ok); marker-end: url(#ahm); }
+.fig .darr.rec { stroke: var(--university); stroke-dasharray: 5 3; marker-end: url(#ahc); }
+.fig .dlbl { font: 600 11.5px var(--mono); fill: var(--muted); }
+.fig .dlbl.yes { fill: var(--ok); }
+.fig .dlbl.rec { fill: var(--university); }
+.proof-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px;
+  max-width: 1100px; margin: 10px 0 18px; }
+.pcard { background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--rule);
+  border-radius: 6px; padding: 12px 14px; font-size: 14.5px; line-height: 1.5; }
+.pcard.exit { border-top-color: var(--ok); }
+.pcard.note { border-top-color: var(--accent); }
+.pcard.rec { border-top-color: var(--university); border-style: dashed; border-top-style: dashed; }
+.pcard.wide { grid-column: 1 / -1; }
+.pcard .phead { font: 600 12px/1.3 var(--head); letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 6px; }
+.pcard.exit .phead { color: var(--ok); }
+.pcard.note .phead { color: var(--accent); }
+.pcard.rec .phead { color: var(--university); }
+.pcard p { margin: 0; }
+.flow { list-style: none; padding: 0; margin: 4px 0 18px; display: grid; gap: 10px; position: relative; }
+.flow::before { content: ""; position: absolute; left: 14px; top: 8px; bottom: 8px; border-left: 2px solid var(--rule); }
+.flow li { position: relative; margin: 0 0 0 30px; background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 6px; padding: 8px 12px; }
+.flow li::before { content: ""; position: absolute; left: -21px; top: 15px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--bg); border: 2px solid var(--muted); }
+.flow li.q::before { border-color: var(--accent); }
+.flow .yes, .flow .no { display: inline-block; margin: 4px 8px 0 0; font: 500 12.5px/1.5 var(--mono); padding: 1px 7px;
+  border-radius: 4px; }
+.flow .yes { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.flow .no { color: var(--muted); background: var(--code-bg); }
+ol.steps { padding-left: 22px; margin: 0 0 14px; }
+ol.steps > li { margin-bottom: 8px; }
+.gap { border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--rule)); background: color-mix(in srgb, var(--warn) 6%, transparent);
+  border-radius: 6px; padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
+.gap .lab { color: var(--warn); }
+.code-ref { color: var(--muted); font-size: 13.5px; }
+.example { background: var(--surface); border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--rule)); border-radius: 6px;
+  padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
+.example .lab { display: block; font: 600 11px/1.4 var(--head); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--accent); margin-bottom: 4px; }
+.example ol, .example ul { margin: 6px 0 0; padding-left: 22px; }
+.example li { margin-bottom: 3px; }
+.example .plain { font-size: 15px; color: var(--ink); margin: 2px 0 8px; }
+.example ul.plain, .example ol.plain { margin: 0 0 8px; }
+.example .formal { color: var(--muted); font-size: 13px; margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--rule); }
+.example .fig.inline { margin: 8px 0 4px; background: transparent; border: 0; padding: 0; }
+.fig .set { fill: color-mix(in srgb, var(--muted) 8%, transparent); stroke: var(--muted); stroke-width: 1.5; }
+.fig .set.hl { fill: color-mix(in srgb, var(--accent) 16%, transparent); stroke: var(--accent); }
+.fig .dot { fill: var(--accent); }
+.fig .brk { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.fig .brk.hl { stroke: var(--accent); }
+.example .fig-note { color: var(--muted); font-size: 13px; margin: 2px 0 6px; }
+.example .flab { font: 600 10.5px/1 var(--head); letter-spacing: .08em; text-transform: uppercase; margin-right: 8px; }
+/* Slideshow: a group of examples side by side, one at a time (scroll, swipe, ‹ › or the chips). */
+.slides { margin: 0 0 18px; }
+.slides-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;
+  padding: 6px 8px; background: var(--code-bg); border: 1px solid var(--rule); border-radius: 6px; font-size: 13.5px; }
+.slides-bar button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 5px; padding: 5px 12px; cursor: pointer; transition: background .12s, border-color .12s; }
+.slides-bar button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.slides-bar button:disabled { opacity: .4; cursor: default; }
+.slides-bar .chip[aria-current="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.slides-bar .chip[aria-current="true"]:hover { color: #fff; }
+.slides-bar .nav-group { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.slides-bar .count { color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 0 2px; }
+.slides-track { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain;
+  align-items: flex-start; scrollbar-width: thin; }
+.slides-track > * { flex: 0 0 100%; scroll-snap-align: start; min-width: 0; margin-bottom: 0; box-sizing: border-box; }
+.slides-track:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 900px) {
+  .page { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-block: 12px 60px; }
+  .tabs { margin-top: -12px; overflow-x: auto; }
+  aside { position: static; max-height: none; border: 1px solid var(--rule); border-radius: 6px;
+    padding: 6px 12px; background: var(--surface); }
+  h1 { font-size: 27px; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+
+</head>
+<body>
+<div class="nav-wrap"><nav class="tabs" aria-label="Pages"><a href="index.html" aria-current="page">The learning loop</a><a href="overview.html">Experiments</a><a href="exactlearner.html">ExactLearner</a><a href="exploration-wrong.html">Exploration</a></nav></div>
+<div class="page no-rail flow-page">
+<main>
+<section id="flow">
+<div id="fl-explorer"><div class="fl-view" data-view="round"><h3 class="fl-title">1. The learning loop</h3><div class="fl-wrap"><svg class="fl" viewBox="0 0 960 770" style="--w:960px;--ar:1.2468" role="group" aria-label="The learning loop"><defs><marker id="fl-arrow-round" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="fl-ah" d="M0,0 L10,5 L0,10 z"/></marker><marker id="fl-arrow-round-spine" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path class="fl-ahs" d="M0,0 L10,5 L0,10 z"/></marker></defs><g class="fl-node fl-main" data-id="r-start" tabindex="0" role="button" aria-label="Round starts"><rect class="fl-pill" x="375.0" y="100.0" width="170" height="40" rx="20.0"/><text class="fl-t" text-anchor="middle"><tspan x="460.0" y="124.0">Round starts</tspan></text></g><g class="fl-node fl-zoom fl-main" data-id="r-eq" data-zoom="eq" tabindex="0" role="button" aria-label="The EQ (opens the eq)"><rect class="fl-model" x="685.0" y="397.0" width="150" height="46" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="760.0" y="424.0">The EQ</tspan></text><g class="fl-zi"><circle cx="823.0" cy="409.0" r="7.5"/><path d="M819.0,409.0 H827.0 M823.0,405.0 V413.0"/></g></g><g class="fl-node fl-zoom fl-main" data-id="r-learn" data-zoom="learn" tabindex="0" role="button" aria-label="ExactLearner (opens exactlearner)"><rect class="fl-model" x="345.0" y="689.0" width="230" height="62" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="460.0" y="724.0">ExactLearner</tspan></text><g class="fl-zi"><circle cx="563.0" cy="701.0" r="7.5"/><path d="M559.0,701.0 H567.0 M563.0,697.0 V705.0"/></g></g><g class="fl-node fl-main" data-id="r-add" tabindex="0" role="button" aria-label="Add α to H"><rect class="fl-step" x="75.0" y="397.0" width="170" height="46" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="160.0" y="424.0">Add α to H</tspan></text></g><g class="fl-node fl-faint" data-id="r-stopcap" tabindex="0" role="button" aria-label="Stop: EQ cap"><rect class="fl-stop" x="405.0" y="24.0" width="110" height="36" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="460" y="46.0">Stop: EQ cap</tspan></text></g><g class="fl-node fl-zoom" data-id="r-repair" data-zoom="repair" tabindex="0" role="button" aria-label="Repair H from π (opens the repair step)"><rect class="fl-model" x="395.0" y="400.0" width="130" height="40" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="460" y="424.0">Repair H from π</tspan></text><g class="fl-zi"><circle cx="513.0" cy="412.0" r="7.5"/><path d="M509.0,412.0 H517.0 M513.0,408.0 V416.0"/></g></g><g class="fl-node" data-id="r-break" tabindex="0" role="button" aria-label="Break: no usable answer"><rect class="fl-stop" x="790.0" y="302.0" width="150" height="46" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="865" y="322.5">Break:</tspan><tspan x="865" y="335.5">no usable answer</tspan></text></g><g class="fl-node" data-id="r-done" tabindex="0" role="button" aria-label="Learning ends: H complete"><rect class="fl-done" x="790.0" y="492.0" width="150" height="46" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="865" y="512.5">Learning ends:</tspan><tspan x="865" y="525.5">H complete</tspan></text></g><path class="fl-e fl-spine" d="M550.2,133.9 A300,300 0 0 1 758.7,392.5" marker-end="url(#fl-arrow-round-spine)"/><g class="fl-link" data-eid="r-e-cex"><path class="fl-e fl-spine" d="M758.7,447.5 A300,300 0 0 1 579.6,695.1" marker-end="url(#fl-arrow-round-spine)"/><text class="fl-lbl" x="772" y="650" text-anchor="middle">a counterexample C ⊑ D</text></g><g class="fl-link" data-eid="r-e-add"><path class="fl-e fl-spine" d="M340.4,695.1 A300,300 0 0 1 161.3,447.5" marker-end="url(#fl-arrow-round-spine)"/><text class="fl-lbl" text-anchor="start"><tspan x="183" y="490">an O-essential α</tspan></text></g><g class="fl-link" data-eid="r-e-next"><path class="fl-e fl-spine" d="M161.3,392.5 A300,300 0 0 1 369.8,133.9" marker-end="url(#fl-arrow-round-spine)"/><text class="fl-lbl" x="191" y="207" text-anchor="middle">next round</text></g><g class="fl-faint"><path class="fl-e" d="M460.0,99.0 Q460.0,81.0 460.0,63.0" marker-end="url(#fl-arrow-round)"/><text class="fl-lbl" x="514" y="85" text-anchor="middle">EQ cap reached</text></g><g class="fl-link" data-eid="r-e-alpha"><path class="fl-e" d="M684,432 Q600,500 502,442" marker-end="url(#fl-arrow-round)"/><text class="fl-lbl" x="598" y="490" text-anchor="middle">H ⊨ π</text></g><g class="fl-link" data-eid="r-e-unchanged"><path class="fl-e" d="M502,398 Q600,340 684,408" marker-end="url(#fl-arrow-round)"/><text class="fl-lbl" x="598" y="358" text-anchor="middle">H unchanged</text></g><g class="fl-link" data-eid="r-e-toomuch"><path class="fl-e" d="M460.0,441.0 Q460.0,564.0 460.0,687.0" marker-end="url(#fl-arrow-round)"/><text class="fl-lbl" text-anchor="start"><tspan x="470" y="565">π, now a counterexample</tspan></text></g><g class="fl-link" data-eid="r-e-clean"><path class="fl-e" d="M460.0,399.0 Q460.0,270.5 460.0,142.0" marker-end="url(#fl-arrow-round)"/><text class="fl-lbl" text-anchor="start"><tspan x="470" y="266">H repaired</tspan></text></g><g class="fl-link" data-eid="r-e-skip"><path class="fl-e" d="M390,687 Q240,420 405,142" marker-end="url(#fl-arrow-round)"/><text class="fl-lbl" text-anchor="end"><tspan x="342" y="248">nothing learned</tspan></text></g><g class="fl-link" data-eid="r-e-reuse"><path class="fl-e" d="M131.1,447.3 A330,330 0 0 0 340.4,727.6" marker-end="url(#fl-arrow-round)"/><text class="fl-lbl" text-anchor="end"><tspan x="180" y="628">reuse: H ⊭ C ⊑ D</tspan></text></g><g class="fl-link" data-eid="r-e-fail"><path class="fl-e" d="M815.0,396.0 Q830.0,373.0 845.0,350.0" marker-end="url(#fl-arrow-round)"/><text class="fl-lbl" x="880" y="378" text-anchor="middle">EQ failed</text></g><g class="fl-link" data-eid="r-e-none"><path class="fl-e" d="M815.0,444.0 Q830.0,467.0 845.0,490.0" marker-end="url(#fl-arrow-round)"/><text class="fl-lbl" x="872" y="470" text-anchor="middle">H ≡ O</text></g></svg></div><div class="fl-side"><ul class="fl-legend"><li><span class="sw sw-spine"></span>Algorithm 1 backbone</li><li><span class="sw fl-model"></span>LLM call</li><li><span class="sw"></span>Learner step (no LLM)</li><li><span class="sw fl-done"></span><span class="sw fl-stop"></span>Learning ends (green: H ≡ O, red: stopped)</li><li><span class="sw sw-faint"></span>Safeguard</li><li><svg class="sw-zoom" viewBox="0 0 22 14" aria-hidden="true"><circle cx="11" cy="7" r="6.5"/><path d="M7.5,7 H14.5 M11,3.5 V10.5"/></svg>Zoom / jump</li></ul><ul class="fl-symbols"><li><strong>H</strong> the hypothesis, what has been learned so far</li><li><strong>O</strong> the target ontology, which the teacher knows</li><li><strong>C ⊑ D</strong> a counterexample: O ⊨ it, H ⊭ it</li><li><strong>α</strong> the O-essential a round adds to H</li><li><strong>π</strong> a proposal the teacher names at an EQ</li></ul></div></div><div class="fl-view" data-view="eq"><h3 class="fl-title">2. The EQ</h3><div class="fl-wrap"><svg class="fl" viewBox="0 0 980 664" style="--w:980px;--ar:1.4759" role="group" aria-label="The equivalence query"><defs><marker id="fl-arrow-eq" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="fl-ah" d="M0,0 L10,5 L0,10 z"/></marker><marker id="fl-arrow-eq-spine" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path class="fl-ahs" d="M0,0 L10,5 L0,10 z"/></marker></defs><rect class="fl-frame" x="4" y="16" width="972" height="644" rx="12"/><g class="fl-node fl-zoom" data-id="e-frame" data-zoom="round" data-target="r-eq" tabindex="0" role="button" aria-label="The EQ (opens the learning loop)"><rect class="fl-frametab" x="4" y="16" width="94" height="26" rx="8"/><text class="fl-framet fl-framet-link" x="16" y="33">The EQ</text><g class="fl-zi"><circle cx="82" cy="29" r="6"/><path d="M78.8,29 H85.2 M82,25.8 V32.2"/></g></g><g transform="translate(20,42)"><g class="fl-node" data-id="e-attempt" tabindex="0" role="button" aria-label="Ask the model for a counterexample π to H"><rect class="fl-model" x="320.0" y="18.0" width="300" height="40" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="470" y="42.0">Ask the model for a counterexample π to H</tspan></text></g><g class="fl-node" data-id="e-sort" tabindex="0" role="button" aria-label="What came back?"><polygon class="fl-dec" points="364.0,93.0 576.0,93.0 590.0,113 576.0,133.0 364.0,133.0 350.0,113"/><text class="fl-t" text-anchor="middle"><tspan x="470" y="117.0">What came back?</tspan></text></g><g class="fl-node" data-id="e-refuted" tabindex="0" role="button" aria-label="π implies a ρ ∈ 𝑅?"><polygon class="fl-dec" points="559.0,203.0 721.0,203.0 735.0,223 721.0,243.0 559.0,243.0 545.0,223"/><text class="fl-t" text-anchor="middle"><tspan x="640" y="227.0">π implies a ρ ∈ 𝑅?</tspan></text></g><g class="fl-node" data-id="e-check" tabindex="0" role="button" aria-label="Model confirms what π adds to H?"><title>Asks only the parts of π that H doesn&#x27;t imply, each simplified against H: one question per part, and any “no” rejects π. The model doesn&#x27;t see H.</title><polygon class="fl-dec" points="549.0,281.0 731.0,281.0 745.0,303 731.0,325.0 549.0,325.0 535.0,303"/><text class="fl-t" text-anchor="middle"><tspan x="640" y="300.5">Model confirms</tspan><tspan x="640" y="313.5">what π adds to H?</tspan></text></g><g class="fl-node fl-zoom" data-id="e-accepted" data-zoom="round" data-target="r-e-cex" tabindex="0" role="button" aria-label="a counterexample C ⊑ D (opens the learning loop)"><rect class="fl-out" x="550.0" y="373.0" width="180" height="40" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="640" y="397.0">a counterexample C ⊑ D</tspan></text><g class="fl-zi"><circle cx="718.0" cy="385.0" r="7.5"/><path d="M714.0,385.0 H722.0 M718.0,381.0 V389.0"/></g></g><g class="fl-node fl-zoom" data-id="e-complete" data-zoom="round" data-target="r-e-none r-done" tabindex="0" role="button" aria-label="Learning ends: H complete (opens the learning loop)"><rect class="fl-done" x="785.0" y="200.0" width="150" height="46" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="860" y="220.5">Learning ends:</tspan><tspan x="860" y="233.5">H complete</tspan></text><g class="fl-zi"><circle cx="923.0" cy="212.0" r="7.5"/><path d="M919.0,212.0 H927.0 M923.0,208.0 V216.0"/></g></g><g class="fl-node" data-id="e-tries" tabindex="0" role="button" aria-label="Retry limit reached?"><title>In the standard: 10 attempts (oracle.eq.counterexample.attempts)</title><polygon class="fl-dec" points="239.0,479.0 421.0,479.0 435.0,499 421.0,519.0 239.0,519.0 225.0,499"/><text class="fl-t" text-anchor="middle"><tspan x="330" y="503.0">Retry limit reached?</tspan></text></g><g class="fl-node fl-zoom" data-id="e-fail" data-zoom="round" data-target="r-e-fail r-break" tabindex="0" role="button" aria-label="Break: no usable answer (opens the learning loop)"><rect class="fl-stop" x="245.0" y="559.0" width="170" height="44" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="330" y="578.5">Break:</tspan><tspan x="330" y="591.5">no usable answer</tspan></text><g class="fl-zi"><circle cx="403.0" cy="571.0" r="7.5"/><path d="M399.0,571.0 H407.0 M403.0,567.0 V575.0"/></g></g><path class="fl-e" d="M470,58 L470,93" marker-end="url(#fl-arrow-eq)"/><path class="fl-e" d="M470,133 L470,151"/><path class="fl-e" d="M120,151 L860,151"/><path class="fl-e" d="M120,151 L120,439"/><path class="fl-e" d="M330,151 L330,284" marker-end="url(#fl-arrow-eq)"/><path class="fl-e" d="M640,151 L640,200" marker-end="url(#fl-arrow-eq)"/><path class="fl-e" d="M860,151 L860,200" marker-end="url(#fl-arrow-eq)"/><rect class="fl-lblbg" x="90.2" y="168" width="59.6" height="13" rx="3"/><text class="fl-lbl" x="120" y="177" text-anchor="middle">unusable</text><g class="fl-node fl-zoom" data-id="e-repair" data-zoom="round" data-target="r-e-alpha" tabindex="0" role="button" aria-label="H ⊨ π (opens the learning loop)"><rect class="fl-lblbg fl-lbllink" x="309.5" y="168" width="41.0" height="13" rx="3"/><text class="fl-lbl fl-lbl-link" x="330" y="177" text-anchor="middle">H ⊨ π</text><g class="fl-zi"><circle cx="359.5" cy="174" r="6"/><path d="M356.3,174 H362.7 M359.5,170.8 V177.2"/></g></g><rect class="fl-lblbg" x="619.5" y="168" width="41.0" height="13" rx="3"/><text class="fl-lbl" x="640" y="177" text-anchor="middle">H ⊭ π</text><rect class="fl-lblbg" x="836.4" y="168" width="47.2" height="13" rx="3"/><text class="fl-lbl" x="860" y="177" text-anchor="middle">“none”</text><path class="fl-e" d="M640,243 L640,281" marker-end="url(#fl-arrow-eq)"/><text class="fl-lbl" x="654" y="265" text-anchor="middle">no</text><path class="fl-e" d="M545,223 L500,223 L500,439"/><text class="fl-lbl" x="522.5" y="216" text-anchor="middle">yes</text><path class="fl-e" d="M640,325 L640,372" marker-end="url(#fl-arrow-eq)"/><text class="fl-lbl" x="654" y="351" text-anchor="middle">yes</text><path class="fl-e" d="M535,303 L500,303"/><text class="fl-lbl" x="517.5" y="296" text-anchor="middle">no</text><g class="fl-node fl-zoom fl-faint" data-id="e-ghost" data-zoom="repair" tabindex="0" role="button" aria-label="Repair H from π (opens the repair step)"><rect class="fl-ghost" x="245.0" y="286.0" width="170" height="34" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="330" y="307.0">Repair H from π</tspan></text><g class="fl-zi"><circle cx="403.0" cy="298.0" r="7.5"/><path d="M399.0,298.0 H407.0 M403.0,294.0 V302.0"/></g></g><path class="fl-e" style="stroke-dasharray:4 3" d="M330,320 L330,439"/><rect class="fl-lblbg" x="290.9" y="374" width="78.2" height="13" rx="3"/><text class="fl-lbl" x="330" y="383" text-anchor="middle">H unchanged</text><path class="fl-e" d="M120,439 L500,439"/><path class="fl-e" d="M330,439 L330,479" marker-end="url(#fl-arrow-eq)"/><path class="fl-e" d="M225,499 L12,499 L12,38 L320,38" marker-end="url(#fl-arrow-eq)"/><text class="fl-lbl" text-anchor="start"><tspan x="20" y="479">no: retry, with an</tspan><tspan x="20" y="492">explanation added</tspan></text><path class="fl-e" d="M330,519 L330,559" marker-end="url(#fl-arrow-eq)"/><text class="fl-lbl" x="346" y="541" text-anchor="middle">yes</text></g><g class="fl-node" data-id="e-in" tabindex="0" role="button" aria-label="Current H"><rect class="fl-pill" x="435.0" y="3.0" width="110" height="26" rx="13.0"/><text class="fl-t" text-anchor="middle"><tspan x="490" y="20.0">Current H</tspan></text></g><path class="fl-e" style="stroke-dasharray:3 3" d="M490,29 L490,57" marker-end="url(#fl-arrow-eq)"/></svg></div><div class="fl-side"><ul class="fl-legend"><li><span class="sw fl-model"></span>LLM call</li><li><svg class="sw sw-svg" viewBox="0 0 22 14" aria-hidden="true"><polygon points="4,1 18,1 21,7 18,13 4,13 1,7"/></svg>Decision</li><li><span class="sw fl-out"></span>Subchart exit</li><li><span class="sw fl-done"></span><span class="sw fl-stop"></span>Learning ends (green: H ≡ O, red: stopped)</li><li><span class="sw fl-ghost"></span>In another chart</li><li><svg class="sw-zoom" viewBox="0 0 22 14" aria-hidden="true"><circle cx="11" cy="7" r="6.5"/><path d="M7.5,7 H14.5 M11,3.5 V10.5"/></svg>Zoom / jump</li></ul><ul class="fl-symbols"><li><strong>H</strong> the hypothesis</li><li><strong>π</strong> the statement the model proposes</li><li><strong>ρ</strong> a refuted statement: the model denied it when asked on its own</li><li><strong>𝑅</strong> the refuted list: every ρ so far</li><li><strong>C ⊑ D</strong> a counterexample</li></ul></div></div><div class="fl-view" data-view="repair"><h3 class="fl-title">3. The repair step</h3><div class="fl-wrap"><svg class="fl" viewBox="0 0 968 823" style="--w:968px;--ar:1.1762" role="group" aria-label="The repair step"><defs><marker id="fl-arrow-repair" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="fl-ah" d="M0,0 L10,5 L0,10 z"/></marker><marker id="fl-arrow-repair-spine" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path class="fl-ahs" d="M0,0 L10,5 L0,10 z"/></marker></defs><rect class="fl-frame" x="4" y="16" width="960" height="803" rx="12"/><g class="fl-node fl-zoom" data-id="p-frame" data-zoom="round" data-target="r-repair" tabindex="0" role="button" aria-label="Repair H from π (opens the learning loop)"><rect class="fl-frametab" x="4" y="16" width="148" height="26" rx="8"/><text class="fl-framet fl-framet-link" x="16" y="33">Repair H from π</text><g class="fl-zi"><circle cx="136" cy="29" r="6"/><path d="M132.8,29 H139.2 M136,25.8 V32.2"/></g></g><g transform="translate(20,-16)"><rect class="fl-band" x="4" y="68" width="912" height="224" rx="8"/><text class="fl-bandt" x="906" y="84" text-anchor="end">1 · Isolate &amp; dispute a minimal H′ ⊆ H</text><rect class="fl-band" x="4" y="300" width="912" height="165" rx="8"/><text class="fl-bandt" x="906" y="316" text-anchor="end">2 · Clean all of H against 𝑅</text><rect class="fl-band" x="4" y="498" width="912" height="325" rx="8"/><text class="fl-bandt" x="906" y="514" text-anchor="end">3 · Return to the loop</text><g class="fl-node" data-id="p-just" tabindex="0" role="button" aria-label="Find one minimal H′ ⊆ H with H′ ⊨ φ"><rect class="fl-step" x="320.0" y="85.0" width="300" height="40" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="470" y="109.0">Find one minimal H′ ⊆ H with H′ ⊨ φ</tspan></text></g><g class="fl-node" data-id="p-each" tabindex="0" role="button" aria-label="Ask the model about each part C ⊑ Dᵢ of H′, on its own"><title>Fresh repair MQ on each conjunct at T = 0.6, without H (never cached). If a compound existential C ⊑ ∃r.(F₁ ⊓ F₂) is denied, each filler part C ⊑ ∃r.Fᵢ is asked separately.</title><rect class="fl-model" x="320.0" y="168.0" width="300" height="44" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="470" y="187.5">Ask the model about each part</tspan><tspan x="470" y="200.5">C ⊑ Dᵢ of H′, on its own</tspan></text></g><g class="fl-node" data-id="p-new" tabindex="0" role="button" aria-label="Anything new added to 𝑅?"><polygon class="fl-dec" points="364.0,245.0 576.0,245.0 590.0,265 576.0,285.0 364.0,285.0 350.0,265"/><text class="fl-t" text-anchor="middle"><tspan x="470" y="269.0">Anything new added to 𝑅?</tspan></text></g><g class="fl-node" data-id="p-weaken" tabindex="0" role="button" aria-label="Across all of H, prune each part (and filler) directly implying ρ ∈ 𝑅"><rect class="fl-step" x="320.0" y="323.0" width="300" height="44" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="470" y="342.5">Across all of H, prune each part</tspan><tspan x="470" y="355.5">(and filler) directly implying ρ ∈ 𝑅</tspan></text></g><g class="fl-node" data-id="p-chain" tabindex="0" role="button" aria-label="H ⊨ some ρ ∈ 𝑅 (via a chain)?"><polygon class="fl-dec" points="339.0,402.0 601.0,402.0 615.0,425 601.0,448.0 339.0,448.0 325.0,425"/><text class="fl-t" text-anchor="middle"><tspan x="470" y="422.5">H ⊨ some ρ ∈ 𝑅</tspan><tspan x="470" y="435.5">(via a chain)?</tspan></text></g><g class="fl-node" data-id="p-list" tabindex="0" role="button" aria-label="Refuted list 𝑅"><rect class="fl-pill" x="157.0" y="233.0" width="146" height="150" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="230" y="252.0">Refuted list 𝑅</tspan></text><text class="fl-lbl" x="171.0" y="275.0" text-anchor="start">Bird ⊑ ∃lays.Animal</text><path class="fl-rule" d="M171.0,285.0 q2.5,-3 5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0"/><path class="fl-rule" d="M171.0,299.0 q2.5,-3 5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0"/><path class="fl-rule" d="M171.0,313.0 q2.5,-3 5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0"/><path class="fl-rule" d="M171.0,327.0 q2.5,-3 5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0"/><path class="fl-rule" d="M171.0,341.0 q2.5,-3 5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0"/><path class="fl-rule" d="M171.0,355.0 q2.5,-3 5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0"/></g><g class="fl-sug"><g class="fl-node" data-id="p-conf" tabindex="0" role="button" aria-label="Confirmed list 𝑉"><rect class="fl-new" x="27.0" y="233.0" width="124" height="150" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="89" y="252.0">Confirmed list 𝑉</tspan></text><text class="fl-lbl" x="41.0" y="275.0" text-anchor="start">Bird ⊑ Animal</text><text class="fl-lbl" x="41.0" y="289.0" text-anchor="start">Bird ⊑ ∃lays.Egg</text><path class="fl-rule" d="M41.0,299.0 q2.5,-3 5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0"/><path class="fl-rule" d="M41.0,313.0 q2.5,-3 5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0"/><path class="fl-rule" d="M41.0,327.0 q2.5,-3 5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0"/><path class="fl-rule" d="M41.0,341.0 q2.5,-3 5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0"/><path class="fl-rule" d="M41.0,355.0 q2.5,-3 5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0 t5,0"/></g><path class="fl-e fl-prop" d="M320,176 L89,176 L89,231" marker-end="url(#fl-arrow-repair)"/><text class="fl-lbl" x="200" y="170" text-anchor="middle">each confirmed part</text></g><path class="fl-e" style="stroke-dasharray:4 3" d="M320,196 L230,196 L230,231" marker-end="url(#fl-arrow-repair)"/><text class="fl-lbl" text-anchor="end"><tspan x="224" y="209">each denied part</tspan><tspan x="224" y="222">(split ∃r.(F₁ ⊓ F₂))</tspan></text><g class="fl-node" data-id="p-changed" tabindex="0" role="button" aria-label="H changed?"><polygon class="fl-dec" points="369.0,528.0 571.0,528.0 585.0,550 571.0,572.0 369.0,572.0 355.0,550"/><text class="fl-t" text-anchor="middle"><tspan x="470" y="554.0">H changed?</tspan></text></g><g class="fl-node" data-id="p-implied" tabindex="0" role="button" aria-label="H ⊨ π?"><polygon class="fl-dec" points="384.0,608.0 556.0,608.0 570.0,628 556.0,648.0 384.0,648.0 370.0,628"/><text class="fl-t" text-anchor="middle"><tspan x="470" y="632.0">H ⊨ π?</tspan></text></g><g class="fl-node" data-id="p-confirm" tabindex="0" role="button" aria-label="Model confirms π on its own?"><title>Fresh repair MQ on π at T = 0.6, without H (never reads or writes the MQ cache; denied unasked if π implies a ρ ∈ 𝑅).</title><polygon class="fl-dec" points="369.0,684.0 571.0,684.0 585.0,706 571.0,728.0 369.0,728.0 355.0,706"/><text class="fl-t" text-anchor="middle"><tspan x="470" y="703.5">Model confirms π</tspan><tspan x="470" y="716.5">on its own?</tspan></text></g><g class="fl-node fl-zoom" data-id="x-unchanged" data-zoom="round" data-target="r-e-unchanged" tabindex="0" role="button" aria-label="H unchanged (opens the learning loop)"><rect class="fl-out" x="685.0" y="530.0" width="230" height="40" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="800" y="554.0">H unchanged</tspan></text><g class="fl-zi"><circle cx="903.0" cy="542.0" r="7.5"/><path d="M899.0,542.0 H907.0 M903.0,538.0 V546.0"/></g></g><path class="fl-e fl-faint" style="stroke-dasharray:4 3" d="M800,570 L800,628" marker-end="url(#fl-arrow-repair)"/><g class="fl-node fl-zoom fl-faint" data-id="p-eq-ghost" data-zoom="eq" tabindex="0" role="button" aria-label="The EQ (opens the eq)"><rect class="fl-ghost" x="720.0" y="629.0" width="160" height="34" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="800" y="650.0">The EQ</tspan></text><g class="fl-zi"><circle cx="868.0" cy="641.0" r="7.5"/><path d="M864.0,641.0 H872.0 M868.0,637.0 V645.0"/></g></g><g class="fl-node fl-zoom" data-id="x-clean" data-zoom="round" data-target="r-e-clean" tabindex="0" role="button" aria-label="H repaired (opens the learning loop)"><rect class="fl-out" x="100.0" y="686.0" width="200" height="40" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="200" y="710.0">H repaired</tspan></text><g class="fl-zi"><circle cx="288.0" cy="698.0" r="7.5"/><path d="M284.0,698.0 H292.0 M288.0,694.0 V702.0"/></g></g><g class="fl-sug"><g class="fl-node" data-id="p-more" tabindex="0" role="button" aria-label="Do confirmed parts in H alone entail π?"><polygon class="fl-new" points="84.0,605.0 316.0,605.0 330.0,628 316.0,651.0 84.0,651.0 70.0,628"/><text class="fl-t" text-anchor="middle"><tspan x="200" y="625.5">Do confirmed parts in H</tspan><tspan x="200" y="638.5">alone entail π?</tspan></text></g></g><g class="fl-node fl-zoom" data-id="x-toomuch" data-zoom="round" data-target="r-e-toomuch" tabindex="0" role="button" aria-label="π, now a counterexample (opens the learning loop)"><rect class="fl-out" x="335.0" y="761.0" width="270" height="46" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="470" y="788.0">π, now a counterexample</tspan></text><g class="fl-zi"><circle cx="593.0" cy="773.0" r="7.5"/><path d="M589.0,773.0 H597.0 M593.0,769.0 V777.0"/></g></g><path class="fl-e" d="M470,125 L470,168" marker-end="url(#fl-arrow-repair)"/><path class="fl-e" d="M470,212 L470,245" marker-end="url(#fl-arrow-repair)"/><path class="fl-e" d="M590,265 L700,265 L700,490 L470,490"/><text class="fl-lbl" x="645" y="258" text-anchor="middle">no</text><circle class="fl-ah" cx="470" cy="490" r="3.5"/><path class="fl-e" d="M470,285 L470,323" marker-end="url(#fl-arrow-repair)"/><text class="fl-lbl" x="486" y="306" text-anchor="middle">yes</text><path class="fl-e" d="M470,367 L470,402" marker-end="url(#fl-arrow-repair)"/><path class="fl-e" d="M325,425 L10,425 L10,105 L320,105" marker-end="url(#fl-arrow-repair)"/><text class="fl-lbl" text-anchor="start"><tspan x="18" y="421">yes: repeat with φ = ρ</tspan></text><path class="fl-e" d="M470,448 L470,528" marker-end="url(#fl-arrow-repair)"/><text class="fl-lbl" x="484" y="470" text-anchor="middle">no</text><path class="fl-e" d="M585,550 L685,550" marker-end="url(#fl-arrow-repair)"/><text class="fl-lbl" x="635" y="543" text-anchor="middle">no</text><path class="fl-e" d="M470,572 L470,606" marker-end="url(#fl-arrow-repair)"/><text class="fl-lbl" x="486" y="591" text-anchor="middle">yes</text><g class="fl-nosug"><path class="fl-e" d="M370,628 L200,628 L200,686" marker-end="url(#fl-arrow-repair)"/><text class="fl-lbl" x="295" y="621" text-anchor="middle">yes</text></g><g class="fl-sug"><path class="fl-e fl-prop" d="M370,628 L332,628" marker-end="url(#fl-arrow-repair)"/><text class="fl-lbl" x="351" y="621" text-anchor="middle">yes</text><path class="fl-e fl-prop" d="M200,651 L200,686" marker-end="url(#fl-arrow-repair)"/><text class="fl-lbl" x="212" y="672" text-anchor="start">yes</text><path class="fl-e fl-prop" d="M70,628 L10,628 L10,425"/><circle class="fl-ah" cx="10" cy="425" r="3.5"/><text class="fl-lbl" x="18" y="590" text-anchor="start">no: repeat, asking only parts not in 𝑉</text></g><path class="fl-e" d="M470,648 L470,684" marker-end="url(#fl-arrow-repair)"/><text class="fl-lbl" x="484" y="669" text-anchor="middle">no</text><path class="fl-e" d="M470,728 L470,759" marker-end="url(#fl-arrow-repair)"/><text class="fl-lbl" x="486" y="745" text-anchor="middle">yes</text><path class="fl-e" d="M355,706 L300,706" marker-end="url(#fl-arrow-repair)"/><text class="fl-lbl" x="328" y="699" text-anchor="middle">no</text></g><g class="fl-node" data-id="p-in" tabindex="0" role="button" aria-label="π with H ⊨ π"><rect class="fl-pill" x="415.0" y="3.0" width="150" height="26" rx="13.0"/><text class="fl-t" text-anchor="middle"><tspan x="490" y="20.0">π with H ⊨ π</tspan></text></g><path class="fl-e" style="stroke-dasharray:3 3" d="M490,29 L490,69" marker-end="url(#fl-arrow-repair)"/><text class="fl-lbl" x="500" y="53.0" text-anchor="start">φ = π</text></svg></div><div class="fl-side"><ul class="fl-legend"><li><span class="sw fl-model"></span>LLM call</li><li><span class="sw"></span>Learner step (no LLM)</li><li><svg class="sw sw-svg" viewBox="0 0 22 14" aria-hidden="true"><polygon points="4,1 18,1 21,7 18,13 4,13 1,7"/></svg>Decision</li><li><span class="sw fl-out"></span>Subchart exit</li><li><span class="sw fl-ghost"></span>In another chart</li><li class="fl-sug"><span class="sw fl-new"></span>Suggestion (not implemented)</li><li><svg class="sw-zoom" viewBox="0 0 22 14" aria-hidden="true"><circle cx="11" cy="7" r="6.5"/><path d="M7.5,7 H14.5 M11,3.5 V10.5"/></svg>Zoom / jump</li></ul><button type="button" class="fl-sug-btn" data-toggle-sug aria-pressed="false">Show suggestion</button><ul class="fl-symbols"><li><strong>H</strong> the hypothesis</li><li><strong>π</strong> the proposal, with H ⊨ π</li><li><strong>φ</strong> what a justification is sought for: π, or a ρ that H still entails</li><li><strong>H′</strong> a minimal subset of H that entails φ</li><li><strong>C ⊑ Dᵢ</strong> a part: one right-hand conjunct of an axiom of H′</li><li><strong>ρ</strong> a refuted statement: a part the model denied when asked on its own</li><li><strong>𝑅</strong> the refuted list: every ρ so far, kept for the whole run</li></ul><div class="fl-example"><p class="fl-example-t">Examples</p><details class="fl-ex-item" name="fl-ex-repair" open><summary>1 · Splitting a filler</summary><dl class="fl-ex-given"><dt>π</dt><dd>Bird ⊑ ∃lays.Egg</dd><dt>H′</dt><dd>Bird ⊑ Animal ⊓ ∃lays.(Animal ⊓ Egg)</dd></dl><ol><li><span class="fl-ex-step">Ask each part of H′ on its own</span><div class="fl-ex-qa"><span>Bird ⊑ Animal</span><span class="yes">yes</span><span>Bird ⊑ ∃lays.(Animal ⊓ Egg)</span><span class="no">no</span></div></li><li><span class="fl-ex-step">Ask that filler part by part</span><div class="fl-ex-qa"><span>Bird ⊑ ∃lays.Animal</span><span class="no">no → 𝑅</span><span>Bird ⊑ ∃lays.Egg</span><span class="yes">yes</span></div></li><li><span class="fl-ex-step">In H, prune what implies the new ρ</span><div class="fl-ex-qa"><span>Axiom becomes Bird ⊑ Animal ⊓ ∃lays.Egg</span><span class=""></span></div></li><li><span class="fl-ex-step">H still entails π</span><div class="fl-ex-qa"><span>H repaired</span><span class=""></span></div></li></ol></details><details class="fl-ex-item" name="fl-ex-repair"><summary>2 · Breaking a 2-axiom chain</summary><dl class="fl-ex-given"><dt>π</dt><dd>Penguin ⊑ Vertebrate</dd><dt>H</dt><dd>Penguin ⊑ Mammal ⊓ Vertebrate<br>Penguin ⊑ WarmBlooded<br>WarmBlooded ⊑ Mammal</dd></dl><ol><li><span class="fl-ex-step">Pass 1: dispute H′ = {Penguin ⊑ Mammal ⊓ Vertebrate}</span><div class="fl-ex-qa"><span>Penguin ⊑ Mammal</span><span class="no">no → 𝑅</span><span>Penguin ⊑ Vertebrate</span><span class="yes">yes</span></div></li><li><span class="fl-ex-step">Weaken H directly</span><div class="fl-ex-qa"><span>Axiom 1 → Penguin ⊑ Vertebrate</span><span class=""></span><span>Axioms 2–3 untouched</span><span class=""></span></div></li><li><span class="fl-ex-step">Chain survives: H ⊨ Penguin ⊑ Mammal (φ = ρ)</span><div class="fl-ex-qa"><span>H′ = {Penguin ⊑ WarmBlooded,<br>WarmBlooded ⊑ Mammal}</span><span class=""></span></div></li><li><span class="fl-ex-step">Pass 2: dispute the 2-axiom H′</span><div class="fl-ex-qa"><span>Penguin ⊑ WarmBlooded</span><span class="yes">yes</span><span>WarmBlooded ⊑ Mammal</span><span class="no">no → 𝑅</span></div></li><li><span class="fl-ex-step">Drop WarmBlooded ⊑ Mammal; H still entails π</span><div class="fl-ex-qa"><span>H repaired</span><span class=""></span></div></li></ol></details><details class="fl-ex-item" name="fl-ex-repair"><summary>3 · Losing π after repair</summary><dl class="fl-ex-given"><dt>π</dt><dd>Penguin ⊑ Vertebrate</dd><dt>H′</dt><dd>{Penguin ⊑ Mammal,<br>Mammal ⊑ Vertebrate}</dd></dl><ol><li><span class="fl-ex-step">Ask each part of H′ on its own</span><div class="fl-ex-qa"><span>Penguin ⊑ Mammal</span><span class="no">no → 𝑅</span><span>Mammal ⊑ Vertebrate</span><span class="yes">yes</span></div></li><li><span class="fl-ex-step">In H, prune what implies the new ρ</span><div class="fl-ex-qa"><span>Drops Penguin ⊑ Mammal</span><span class=""></span></div></li><li><span class="fl-ex-step">H ⊭ π; ask the model about π on its own</span><div class="fl-ex-qa"><span>Penguin ⊑ Vertebrate</span><span class="yes">yes</span></div></li><li><span class="fl-ex-step">Learn π immediately in this round</span><div class="fl-ex-qa"><span>π, now a counterexample</span><span class=""></span></div></li></ol></details></div></div></div><div class="fl-view" data-view="learn"><h3 class="fl-title">4. ExactLearner</h3><div class="fl-wrap"><svg class="fl" viewBox="0 0 978 1044" style="--w:978px;--ar:0.9368" role="group" aria-label="ExactLearner"><defs><marker id="fl-arrow-learn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="fl-ah" d="M0,0 L10,5 L0,10 z"/></marker><marker id="fl-arrow-learn-spine" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path class="fl-ahs" d="M0,0 L10,5 L0,10 z"/></marker></defs><rect class="fl-frame" x="22" y="34" width="944" height="700" rx="12"/><g class="fl-node fl-zoom" data-id="k-frame" data-zoom="round" data-target="r-learn" tabindex="0" role="button" aria-label="ExactLearner (opens the learning loop)"><rect class="fl-frametab" x="22" y="34" width="136" height="26" rx="8"/><text class="fl-framet fl-framet-link" x="34" y="51">ExactLearner</text><g class="fl-zi"><circle cx="142" cy="47" r="6"/><path d="M138.8,47 H145.2 M142,43.8 V50.2"/></g></g><g transform="translate(34,18)"><rect class="fl-band" x="4" y="54" width="912" height="300" rx="8"/><text class="fl-bandt" x="906" y="70" text-anchor="end">1 · Normalise C ⊑ D (Lemma 4)</text><rect class="fl-band" x="4" y="362" width="912" height="345" rx="8"/><text class="fl-bandt" x="906" y="378" text-anchor="end">2 · Compute the O-essential α (Lemmas 5–6)</text><rect class="fl-band" x="4" y="736" width="912" height="180" rx="8"/><text class="fl-bandt" x="906" y="752" text-anchor="end">3 · Return α to H</text><rect class="fl-band" x="4" y="924" width="912" height="96" rx="8"/><text class="fl-bandt" x="906" y="940" text-anchor="end">4 · Reuse (not in the paper)</text><g class="fl-node" data-id="k-name" tabindex="0" role="button" aria-label="Is C or D a concept name?"><polygon class="fl-dec" points="344.0,72.0 576.0,72.0 590.0,92 576.0,112.0 344.0,112.0 330.0,92"/><text class="fl-t" text-anchor="middle"><tspan x="460" y="96.0">Is C or D a concept name?</tspan></text></g><g class="fl-node" data-id="k-ca" tabindex="0" role="button" aria-label="Find a name A with C ⊑ A (O ⊨ it, H ⊭ it)"><rect class="fl-model" x="310.0" y="140.0" width="300" height="44" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="460" y="159.5">Find a name A with C ⊑ A</tspan><tspan x="460" y="172.5">(O ⊨ it, H ⊭ it)</tspan></text></g><g class="fl-node" data-id="k-sub" tabindex="0" role="button" aria-label="Some ∃r.F in D: does C have ∃r.F′ with O ⊨ F′ ⊑ F?"><polygon class="fl-dec" points="309.0,211.0 611.0,211.0 625.0,234 611.0,257.0 309.0,257.0 295.0,234"/><text class="fl-t" text-anchor="middle"><tspan x="460" y="231.5">Some ∃r.F in D: does C have</tspan><tspan x="460" y="244.5">∃r.F′ with O ⊨ F′ ⊑ F?</tspan></text></g><g class="fl-node" data-id="k-ar" tabindex="0" role="button" aria-label="Find a name A with A ⊑ ∃r.F (O ⊨ it, H ⊭ it)"><rect class="fl-model" x="310.0" y="285.0" width="300" height="44" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="460" y="304.5">Find a name A with A ⊑ ∃r.F</tspan><tspan x="460" y="317.5">(O ⊨ it, H ⊭ it)</tspan></text></g><g class="fl-node fl-zoom fl-faint" data-id="k-skip" data-zoom="round" data-target="r-e-skip" tabindex="0" role="button" aria-label="Skip it: the answers contradict (next round) (opens the learning loop)"><rect class="fl-out" x="45.0" y="285.0" width="160" height="44" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="125" y="304.5">Skip it: the answers</tspan><tspan x="125" y="317.5">contradict (next round)</tspan></text><g class="fl-zi"><circle cx="193.0" cy="297.0" r="7.5"/><path d="M189.0,297.0 H197.0 M193.0,293.0 V301.0"/></g></g><g class="fl-node" data-id="k-which" tabindex="0" role="button" aria-label="Is C′ a concept name?"><polygon class="fl-dec" points="359.0,367.0 561.0,367.0 575.0,387 561.0,407.0 359.0,407.0 345.0,387"/><text class="fl-t" text-anchor="middle"><tspan x="460" y="391.0">Is C′ a concept name?</tspan></text></g><g class="fl-node" data-id="k-conj" tabindex="0" role="button" aria-label="Conjoin D′ with H&#x27;s right sides for C′"><rect class="fl-step" x="550.0" y="420.0" width="260" height="44" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="680" y="439.5">Conjoin D′ with H&#x27;s right</tspan><tspan x="680" y="452.5">sides for C′</tspan></text></g><g class="fl-node" data-id="k-sat" tabindex="0" role="button" aria-label="Saturate: add each name O confirms on the right"><rect class="fl-model" x="550.0" y="490.0" width="260" height="44" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="680" y="509.5">Saturate: add each name</tspan><tspan x="680" y="522.5">O confirms on the right</tspan></text></g><g class="fl-node" data-id="k-merge" tabindex="0" role="button" aria-label="Merge ∃r.F₁, ∃r.F₂ into ∃r.(F₁ ⊓ F₂) where O agrees"><rect class="fl-model" x="550.0" y="560.0" width="260" height="44" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="680" y="579.5">Merge ∃r.F₁, ∃r.F₂ into</tspan><tspan x="680" y="592.5">∃r.(F₁ ⊓ F₂) where O agrees</tspan></text></g><g class="fl-node" data-id="k-dec" tabindex="0" role="button" aria-label="Right decomposition applies? (move to A′ or drop subtree)"><polygon class="fl-dec" points="564.0,630.0 796.0,630.0 810.0,652 796.0,674.0 564.0,674.0 550.0,652"/><text class="fl-t" text-anchor="middle"><tspan x="680" y="649.5">Right decomposition applies?</tspan><tspan x="680" y="662.5">(move to A′ or drop subtree)</tspan></text></g><g class="fl-node" data-id="k-hsat" tabindex="0" role="button" aria-label="H-saturate C′: add the names H already implies"><rect class="fl-step" x="110.0" y="420.0" width="260" height="44" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="240" y="439.5">H-saturate C′: add the</tspan><tspan x="240" y="452.5">names H already implies</tspan></text></g><g class="fl-node" data-id="k-ldec" tabindex="0" role="button" aria-label="Left decomposition applies? (prune or zoom into C′)"><polygon class="fl-dec" points="124.0,509.0 356.0,509.0 370.0,532 356.0,555.0 124.0,555.0 110.0,532"/><text class="fl-t" text-anchor="middle"><tspan x="240" y="529.5">Left decomposition applies?</tspan><tspan x="240" y="542.5">(prune or zoom into C′)</tspan></text></g><g class="fl-node" data-id="k-desat" tabindex="0" role="button" aria-label="Desaturate: drop the names of C′ O does not need"><rect class="fl-model" x="110.0" y="605.0" width="260" height="44" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="240" y="624.5">Desaturate: drop the names</tspan><tspan x="240" y="637.5">of C′ O does not need</tspan></text></g><g class="fl-node" data-id="k-guard" tabindex="0" role="button" aria-label="H ⊨ α already?"><polygon class="fl-dec" points="349.0,772.0 571.0,772.0 585.0,792 571.0,812.0 349.0,812.0 335.0,792"/><text class="fl-t" text-anchor="middle"><tspan x="460" y="796.0">H ⊨ α already?</tspan></text></g><g class="fl-node fl-zoom fl-faint" data-id="k-noprog" data-zoom="round" data-target="r-e-skip" tabindex="0" role="button" aria-label="Skip it: no progress (twice in a row: stop) (opens the learning loop)"><rect class="fl-out" x="650.0" y="770.0" width="230" height="44" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="765" y="789.5">Skip it: no progress</tspan><tspan x="765" y="802.5">(twice in a row: stop)</tspan></text><g class="fl-zi"><circle cx="868.0" cy="782.0" r="7.5"/><path d="M864.0,782.0 H872.0 M868.0,778.0 V786.0"/></g></g><g class="fl-node" data-id="k-add" tabindex="0" role="button" aria-label="Add α to H"><rect class="fl-step" x="345.0" y="854.0" width="230" height="40" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="460" y="878.0">Add α to H</tspan></text></g><g class="fl-node" data-id="k-reuse" tabindex="0" role="button" aria-label="H still misses C ⊑ D?"><polygon class="fl-dec" points="344.0,956.0 576.0,956.0 590.0,976 576.0,996.0 344.0,996.0 330.0,976"/><text class="fl-t" text-anchor="middle"><tspan x="460" y="980.0">H still misses C ⊑ D?</tspan></text></g><g class="fl-node fl-zoom" data-id="k-next" data-zoom="round" data-target="r-e-next r-add" tabindex="0" role="button" aria-label="Next round (opens the learning loop)"><rect class="fl-out" x="705.0" y="956.0" width="170" height="40" rx="6"/><text class="fl-t" text-anchor="middle"><tspan x="790" y="980.0">Next round</tspan></text><g class="fl-zi"><circle cx="863.0" cy="968.0" r="7.5"/><path d="M859.0,968.0 H867.0 M863.0,964.0 V972.0"/></g></g><path class="fl-e" d="M590,92 L860,92 L860,342 L460,342 L460,367" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" x="620" y="85" text-anchor="middle">yes</text><path class="fl-e" d="M460,112 L460,140" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" x="474" y="128" text-anchor="middle">no</text><path class="fl-e" d="M610,162 L860,162"/><circle class="fl-ah" cx="860" cy="162" r="3.5"/><text class="fl-lbl" x="735" y="155" text-anchor="middle">found: C′ ⊑ D′ is C ⊑ A</text><path class="fl-e" d="M460,184 L460,211" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" x="480" y="200" text-anchor="middle">none</text><path class="fl-e" d="M295,234 L48,234 L48,92 L330,92" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" text-anchor="start"><tspan x="56" y="206">yes: start again</tspan><tspan x="56" y="219">with F′ ⊑ F</tspan></text><path class="fl-e" d="M460,257 L460,285" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" x="474" y="273" text-anchor="middle">no</text><path class="fl-e" d="M610,307 L860,307"/><circle class="fl-ah" cx="860" cy="307" r="3.5"/><text class="fl-lbl" x="735" y="300" text-anchor="middle">found: A ⊑ ∃r.F</text><path class="fl-e" d="M310,307 L205,307" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" text-anchor="middle"><tspan x="258" y="287">none for</tspan><tspan x="258" y="300">any ∃r.F</tspan></text><path class="fl-e" d="M575,387 L680,387 L680,420" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" x="686" y="416" text-anchor="start">yes: right O-essential</text><path class="fl-e" d="M345,387 L240,387 L240,420" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" x="234" y="416" text-anchor="end">no: left O-essential</text><path class="fl-e" d="M680,464 L680,490" marker-end="url(#fl-arrow-learn)"/><path class="fl-e" d="M680,534 L680,560" marker-end="url(#fl-arrow-learn)"/><path class="fl-e" d="M680,604 L680,630" marker-end="url(#fl-arrow-learn)"/><path class="fl-e" d="M810,652 L898,652 L898,512 L810,512" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" x="882" y="582" text-anchor="middle">yes</text><path class="fl-e" d="M680,674 L680,696 L460,696 L460,772" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" x="694" y="687" text-anchor="middle">no</text><path class="fl-e" d="M240,464 L240,509" marker-end="url(#fl-arrow-learn)"/><path class="fl-e" d="M110,532 L38,532 L38,442 L110,442" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" x="54" y="490" text-anchor="middle">yes</text><path class="fl-e" d="M240,555 L240,605" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" x="254" y="582" text-anchor="middle">no</text><path class="fl-e" d="M240,649 L240,696 L460,696"/><circle class="fl-ah" cx="460" cy="696" r="3.5"/><path class="fl-e" d="M585,792 L650,792" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" x="618" y="785" text-anchor="middle">yes</text><path class="fl-e" d="M460,812 L460,854" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" x="474" y="835" text-anchor="middle">no</text><path class="fl-e" d="M460,894 L460,956" marker-end="url(#fl-arrow-learn)"/><path class="fl-e" d="M590,976 L705,976" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" x="640" y="969" text-anchor="middle">no</text></g><g class="fl-node" data-id="k-start" tabindex="0" role="button" aria-label="Counterexample C ⊑ D"><rect class="fl-pill" x="389.0" y="21.0" width="210" height="26" rx="13.0"/><text class="fl-t" text-anchor="middle"><tspan x="494" y="38.0">Counterexample C ⊑ D</tspan></text></g><path class="fl-e" style="stroke-dasharray:3 3" d="M494,47 L494,88" marker-end="url(#fl-arrow-learn)"/><path class="fl-e" d="M364,994 L10,994 L10,6 L494,6 L494,21" marker-end="url(#fl-arrow-learn)"/><text class="fl-lbl" text-anchor="start"><tspan x="46" y="1020">yes: learn from it again (no EQ)</tspan></text></svg></div><div class="fl-side"><ul class="fl-legend"><li><span class="sw fl-model"></span>LLM call</li><li><span class="sw"></span>Learner step (no LLM)</li><li><svg class="sw sw-svg" viewBox="0 0 22 14" aria-hidden="true"><polygon points="4,1 18,1 21,7 18,13 4,13 1,7"/></svg>Decision</li><li><span class="sw fl-out"></span>Subchart exit</li><li><span class="sw sw-faint"></span>Safeguard</li><li><svg class="sw-zoom" viewBox="0 0 22 14" aria-hidden="true"><circle cx="11" cy="7" r="6.5"/><path d="M7.5,7 H14.5 M11,3.5 V10.5"/></svg>Zoom / jump</li></ul><ul class="fl-symbols"><li><strong>C ⊑ D</strong> the counterexample</li><li><strong>C′ ⊑ D′</strong> it normalised: one side a concept name</li><li><strong>A</strong> a concept name of O</li><li><strong>α</strong> the O-essential added to H</li></ul></div></div><div class="fl-card" aria-live="polite"></div></div><script type="application/json" id="fl-info">{"r-start": ["Round starts", "Start of each round: the EQ cap is checked, then the EQ is asked. A reused counterexample (<code>learner.reuse_counterexamples</code>) needs neither (<code>LearningLoopController.reuse</code>)."], "r-stopcap": ["Stop: EQ cap", "Safeguard (<code>learner.max_eqs</code>, 30 in the standard) so runs terminate in bounded time. Learning stops with the current H. Proposals confirmed during repair are learned in the same round without spending an extra EQ."], "r-eq": ["The EQ", "<strong>Opens the EQ chart.</strong> Attempts, up to the retry limit (10 in the standard), to find a counterexample not entailed by H, repair H if a proposal follows from H, or terminate on “none” / retry exhaustion. The loop asks it (<code>LearningLoopController._poll_eq</code> → <code>Oracle.EQ</code>, passing the repair callback); the teacher answers an <code>EQAnswer</code>: <strong>counterexample</strong>, <strong>complete</strong>, or <strong>repaired</strong> (a repair during the EQ changed H). No usable answer raises <code>OracleError</code>: a failed EQ."], "r-repair": ["Repair H from π", "<strong>Opens the repair chart.</strong> Invoked mid-EQ when a proposal π follows from H: the EQ calls <code>Oracle.repair_proposal()</code>, which runs the callback the learner passed with the EQ (<code>HypothesisRepairer.repair_from_proposal</code>, returning a <code>RepairResult</code>); when H changed, the EQ ends and answers <strong>repaired</strong>, carrying π if the repair confirmed it. Exits with <strong>H unchanged</strong> (back into the same EQ as a failed attempt), <strong>H repaired</strong> (the next round, π not learned: H still implies π, or the model denies it), or <strong>π, now a counterexample</strong> (H no longer implies π and the model confirms it: learned in this round); the exit (a <code>RepairExit</code>) is in the repair&#x27;s event, which the run&#x27;s result keeps (<code>LearningResult.repairs</code>). An EQ could also return, as its counterexample, a statement H already entails: the learner then repairs H from it the same way (the same <code>repair_from_proposal</code>), and stops only if the repair changes nothing. The LLM oracle never does: it sends such proposals here itself."], "r-done": ["Learning ends: H complete", "The model answered “none”: it knows no true statement missing from H, so it claims H ≡ O (<code>oracle.eq.counterexample.none</code>)."], "r-break": ["Break: no usable answer", "Every EQ attempt up to the retry limit (10 in the standard) was unusable, rejected, or left H unchanged (<code>max_failed_eqs</code> = 0 ends learning)."], "r-learn": ["ExactLearner", "<strong>Opens the ExactLearner chart.</strong> Algorithm 1 (lines 4–9): normalise the counterexample and compute a right or left O-essential α using greedy, cached MQs. Questions implying any ρ ∈ 𝑅 are answered “no” without asking (<code>Oracle.MQ</code>, and each part again after H-desaturation in <code>LLMOracle._ask_mq</code>)."], "r-add": ["Add α to H", "Adds the O-essential α ExactLearner computed to H (line 10) and starts the next round. <strong>Reuse</strong> (<code>learner.reuse_counterexamples</code>, not in the paper): decomposition links are added too, and if H still misses the counterexample, lines 4–10 run on it again at once, without an EQ (the thin lane back to ExactLearner). A round learns one O-essential, which may cover only part of the counterexample: a complex left side, or a decomposition that moved to another name. EQs are costly (≈ 23–34 s of model time each against ≈ 4 s per new MQ call, cex65), so nothing an EQ gave is dropped. Measured 2026-12-03: with the LLM it would fire once in 432 rounds (cex64–75: 426 counterexamples have a concept name on the left, which one round covers); with the ELK teacher it saves 29 of 857 EQs (7 ontologies × 5 seeds)."], "e-in": ["Current H", "What enters the EQ (<code>Oracle.EQ(H)</code>): the current hypothesis H, along with the in-scope signature and the refuted list 𝑅 (H is hidden from the prompt during the masked phase)."], "e-complete": ["Learning ends: H complete", "An attempt answered “none” (not offered during the masked phase): the EQ answers <strong>complete</strong>. Ends learning back in the loop."], "e-attempt": ["Ask the model for a counterexample π to H", "Prompts with the in-scope signature, H (hidden in the masked phase), and retry explanations for earlier failures of this EQ. Sampled at T = 1.0 with the run&#x27;s seed."], "e-sort": ["What came back?", "Checks in order: valid Manchester syntax &amp; in-scope names → “none” → follows from H (ELK) → new statement. Unusable answers add a targeted retry hint for the next attempt."], "e-refuted": ["π implies a ρ ∈ 𝑅?", "Structurally checks <code>gci_implies</code> against the refuted list 𝑅. A match is rejected without querying the model and counts as a failed attempt."], "e-repair": ["H ⊨ π: π follows from H", "Calls <code>Oracle.repair_proposal()</code> while the EQ waits: whether H changed, the repair&#x27;s exit, and the proposal if the repair confirmed it. Proposals with ⊤ on the right are skipped as trivial. If H changes, the EQ ends and answers <strong>repaired</strong> (<code>EQAnswer</code>, with π if the repair confirmed it); if H is unchanged, the EQ continues to its next attempt."], "e-ghost": ["Repair H from π (in the learning loop)", "<strong>Opens the repair chart.</strong> Shown dashed for orientation: if repair leaves H unchanged, the attempt joins the failure bus; if H changes, the EQ ends immediately."], "e-check": ["Model confirms what π adds to H?", "The model&#x27;s own MQ on π, through the oracle&#x27;s H layer (<code>LLMOracle._check_counterexample</code> → <code>_ask_mq</code>): π&#x27;s right side is split into its conjuncts and those H already implies are dropped; both sides are simplified against H (names H already implies are left out); each remaining part C ⊑ Dᵢ is checked against 𝑅 once more and then asked as a question of its own (greedy, cached; the model does not see H). Any “no”, or a reply cut off while reasoning, rejects π as a failed attempt; all “yes” make π this EQ&#x27;s counterexample. So π is confirmed <strong>given H</strong>: a wrong axiom of H is never questioned here. The repair&#x27;s questions do the opposite: <code>MQ_without_H</code> asks a statement on its own, without H."], "e-accepted": ["a counterexample C ⊑ D", "Confirmed new counterexample: the EQ answers <strong>counterexample</strong> and the loop passes it to ExactLearner."], "e-tries": ["Retry limit reached?", "The limit is <code>oracle.eq.counterexample.attempts</code> (10 in the standard). Before the limit, loops back with retry explanations appended to the prompt."], "e-fail": ["Break: no usable answer", "The attempts ran out without a counterexample or a change to H; ends learning."], "p-in": ["π with H ⊨ π", "What enters the repair: a proposal π the model named at an EQ that already follows from H, handed over while the EQ waits (<code>Oracle.repair_proposal</code>, the EQ&#x27;s repair callback). A π true of anything (⊤ on the right, or a tautology) is skipped at once, H unchanged."], "p-just": ["Find one minimal H′ ⊆ H with H′ ⊨ φ", "Computes one minimal justification H′ ⊆ H for φ (<code>select_culprits</code>: a single axiom if one suffices, else a minimal subset via ELK). Runs for φ = π initially, and φ = ρ when enforcing a refuted chain."], "p-each": ["Ask the model about each part C ⊑ Dᵢ of H′, on its own", "Splits each axiom of H′ into conjuncts and asks fresh repair questions (<code>MQ_without_H</code>, T = 0.6, never reads or writes the MQ cache). Parts implying any ρ ∈ 𝑅 are denied unasked."], "p-new": ["Anything new added to 𝑅?", "Whether <code>dispute</code> added any newly denied part to 𝑅. If not, proceeds to phase 3 (either H is unchanged, or a refuted chain was confirmed and remains “still entailed”)."], "p-weaken": ["Across all of H, prune each part (and filler) directly implying ρ ∈ 𝑅", "<code>weaken</code> scans all axioms in H and removes every conjunct or existential filler sub-part where <code>C ⊑ Dᵢ</code> structurally implies some ρ ∈ 𝑅 (falling back to dropping the whole existential if a compound refutation still applies)."], "p-chain": ["H ⊨ some ρ ∈ 𝑅 (via a chain)?", "Checks every ρ ∈ 𝑅 with ELK (<code>Hypothesis.entails</code>). If a multi-axiom chain still entails ρ, <code>enforce</code> loops back to dispute a minimal justification H′ ⊨ ρ (up to 20 rounds)."], "p-changed": ["H changed?", "Compares H&#x27;s version with the one at the repair&#x27;s start (<code>Hypothesis.version</code>, which counts every change to H): it moved only if weakening changed H. If not, returns to the same EQ for its next attempt."], "p-implied": ["H ⊨ π?", "Checks whether H still entails π after weakening. If yes, the wrong part was removed cleanly; if no, weakening also removed π&#x27;s content."], "p-confirm": ["Model confirms π on its own?", "Re-asks π with a fresh <code>MQ_without_H(π)</code> (T = 0.6, denied unasked if it implies 𝑅). Confirmed π is learned immediately; denied π is dropped."], "x-unchanged": ["H unchanged", "Every questioned part was confirmed, so H did not change (<code>RepairExit.UNCHANGED</code>). Returns to the EQ as a failed attempt."], "p-eq-ghost": ["The EQ (next attempt)", "<strong>Opens the EQ chart.</strong> Shown dashed for orientation: when repair leaves H unchanged, control returns to the same EQ as a failed attempt."], "x-clean": ["H repaired", "H was weakened, and either H still entails π (<code>RepairExit.STILL_IMPLIED</code>) or a fresh repair question denied π (<code>RepairExit.DENIED</code>). Ends the EQ and starts the next round without learning π. When H still entails π, the repair today does not check through which axioms it follows: see the suggestion beside it."], "p-more": ["Suggestion: do confirmed parts in H alone entail π?", "<strong>Not implemented.</strong> A repair disputes one minimal H′ ⊨ π. If H still entails π afterwards, it may do so through other axioms nobody asked about, whose wrong parts then stay, and today the repair ends there (H repaired). Suggested: while H ⊨ π but the confirmed parts 𝑉 still in H do not entail π, dispute one more minimal H′ ⊨ π (asking only its parts not in 𝑉) and weaken again, at most 20 rounds. This was the option <code>learner.repair_until_confirmed</code> (cex61, 2026-11-27): it never fired in 3 seeds per ontology (cex61 equalled cex60 seed for seed) and was removed with the dismissed options. The same gap remains when every part of the first H′ is confirmed (exit H unchanged), which the option did not cover."], "p-conf": ["Suggestion: confirmed list 𝑉", "<strong>Not implemented.</strong> The parts the model confirmed during this repair. They would not be asked again on the repeats (today a later repair can pick the same parts and ask them again, with a fresh sampled question), and 𝑉 decides whether π follows from confirmed parts alone. Kept for one repair."], "x-toomuch": ["π, now a counterexample", "Weakening dropped π&#x27;s content along with a wrong part, so H no longer implies π, and the model confirms π (<code>RepairExit.CONFIRMED</code>): π is a counterexample now. Ends the EQ with π as its counterexample, learned in this round (Lines 4–10: H gets the O-essential computed from π, not π itself)."], "p-list": ["Refuted list 𝑅", "<code>oracle.refuted</code>: stores every part denied during repair (for denied existentials with compound fillers, each sub-filler is asked individually). Persists for the whole run and blocks matching MQs, EQ proposals, and H weakenings."], "k-start": ["Counterexample C ⊑ D", "Accepted by the EQ or confirmed during repair (<code>O ⊨ C ⊑ D</code>, <code>H ⊭ C ⊑ D</code>)."], "k-name": ["Is C or D a concept name?", "<code>normalise_counterexample</code> case (a): if either side is already a concept name, normalisation is done."], "k-ca": ["Find a name A with C ⊑ A", "Case (b): scans concept names A ∈ Σ for <code>O ⊨ C ⊑ A</code> and <code>H ⊭ C ⊑ A</code>."], "k-sub": ["Some ∃r.F in D with C having ∃r.F′ and O ⊨ F′ ⊑ F?", "Case 1, for each ∃r.F in D with <code>C ⊑ ∃r.F</code> itself a counterexample (<code>O ⊨</code> it, <code>H ⊭</code> it): if C has a conjunct ∃r.F′ with <code>O ⊨ F′ ⊑ F</code>, the smaller counterexample <code>F′ ⊑ F</code> restarts normalisation."], "k-ar": ["Find a name A with A ⊑ ∃r.F", "Case 2 (Lemma 3): finds a concept name A ∈ Σ with <code>O ⊨ A ⊑ ∃r.F</code> and <code>H ⊭ A ⊑ ∃r.F</code>. If there is none, the next ∃r.F of D is tried (case 1, then case 2); the counterexample is skipped only when no ∃r.F gives one."], "k-skip": ["Skip it: the answers contradict", "No normalisation case applied because the LLM&#x27;s answers contradicted each other. Skips to the next round; hitting the same counterexample twice in a row with H unchanged stops learning."], "k-which": ["Is C′ a concept name?", "If <code>C′</code> is a concept name, computes a right O-essential (line 6); otherwise computes a left O-essential (line 8)."], "k-conj": ["Conjoin D′ with H&#x27;s right sides for C′", "Combines <code>D′</code> with every existing right-hand side for <code>C′</code> in H before saturating."], "k-sat": ["Saturate", "Adds every concept name A confirmed by O at each node of the right-hand tree (<code>saturate_concept_rhs</code>). With <code>saturation = hierarchy</code> (the standard), tries H&#x27;s hierarchy general-first at the root and alphabetically inside ∃r fillers, skipping names more specific than a rejected one."], "k-merge": ["Merge siblings", "Merges same-role existentials <code>∃r.F₁</code> and <code>∃r.F₂</code> into <code>∃r.(F₁ ⊓ F₂)</code> when O confirms (<code>sibling_merge</code>)."], "k-dec": ["Right decomposition applies?", "Right decomposition (Lemma 5, <code>decompose_rhs</code>): if a node has name A′ and r-successor F with <code>O ⊨ A′ ⊑ ∃r.F</code>, moves to <code>A′ ⊑ ∃r.F</code> (if <code>H ⊭</code> it) or drops the subtree, then re-saturates. Stops on cycles and strips <code>C′</code> from its own right side."], "k-hsat": ["H-saturate C′", "Adds every concept name already implied by H at each node of <code>C′</code> (<code>saturate_left</code>, no MQs)."], "k-ldec": ["Left decomposition applies?", "Left decomposition (Lemma 6, <code>decompose_left</code>): prunes unneeded parts of <code>C′</code> or zooms into a subtree that already yields a smaller counterexample, then re-H-saturates."], "k-desat": ["Desaturate", "Drops concept names from <code>C′</code> that O does not require for <code>C′ ⊑ D′</code> (<code>desaturate_left</code>)."], "k-guard": ["H ⊨ α already?", "Progress guard against inconsistent LLM answers: checks whether H already entails α (a new decomposition link added with it counts as progress). The guard (<code>LearningLoopController._handle_unproductive</code>) keeps the last unproductive counterexample with H&#x27;s version (<code>Hypothesis.version</code>, which counts every change to H, by a learned round or a repair), so “H unchanged” needs no bookkeeping where H changes."], "k-noprog": ["Skip it: no progress", "The O-essential adds nothing to H. Skips to the next round; hitting the same counterexample twice in a row with H unchanged stops learning."], "k-add": ["Add α to H", "Adds the new O-essential α to H (line 10), and with reuse any new decomposition links (A ⊑ A′ when right decomposition moved from A to A′ at the root; Phase 1 would have added it, the standard runs without Phase 1)."], "k-reuse": ["H still misses C ⊑ D? (reuse)", "Reuse (<code>learner.reuse_counterexamples</code>, not in the paper): if H still does not entail the counterexample after this round, lines 4–10 run on it again (<code>LearningLoopController.reuse</code>), without an EQ and without counting towards the EQ cap. A round that adds nothing ends the reuse (the next round asks an EQ). Once H entails it: the next round."], "k-next": ["Next round", "Back to the learning loop: the next round starts (the EQ cap, the EQ)."]}</script><script>
+(() => {
+  const root = document.getElementById('fl-explorer');
+  if (!root) return;
+  root.classList.add('js');
+  const info = JSON.parse(document.getElementById('fl-info').textContent);
+  const card = root.querySelector('.fl-card');
+  const views = [...root.querySelectorAll('.fl-view')];
+  const names = {round: 'The learning loop', eq: 'The EQ', repair: 'The repair step', learn: 'ExactLearner'};
+  const backNode = {eq: 'r-eq', repair: 'r-repair', learn: 'r-learn'};
+  const entryBack = new Set(['e-frame', 'p-frame', 'k-frame']);
+  let hiTimer = null;
+  const clearHi = () => {
+    if (hiTimer) { clearTimeout(hiTimer); hiTimer = null; }
+    root.querySelectorAll('.fl-hi').forEach(el => el.classList.remove('fl-hi'));
+  };
+  const highlight = (targets) => {
+    clearHi();
+    if (!targets || !targets.length) return;
+    const on = root.querySelector('.fl-view.on');
+    if (!on) return;
+    const found = [];
+    for (const id of targets) {
+      const el = on.querySelector('[data-eid="' + id + '"], [data-id="' + id + '"]');
+      if (el) found.push(el);
+    }
+    if (!found.length) return;
+    void on.getBoundingClientRect();
+    found.forEach(el => el.classList.add('fl-hi'));
+    hiTimer = setTimeout(() => {
+      found.forEach(el => el.classList.remove('fl-hi'));
+      hiTimer = null;
+    }, 2500);
+  };
+  const say = (key) => {
+    const d = info[key];
+    card.innerHTML = d ? (d[0] ? '<h3>' + d[0] + '</h3>' : '') + '<p>' + d[1] + '</p>' : '';
+  };
+  const rescale = () => {          // the text grows with the chart; the card spans chart and legend
+    const view = root.querySelector('.fl-view.on');
+    const svg = view && view.querySelector('svg.fl');
+    if (!svg) return;
+    const w = svg.getBoundingClientRect().width;
+    root.style.setProperty('--fl-scale', Math.max(1, w / svg.viewBox.baseVal.width).toFixed(3));
+    const r = svg.getBoundingClientRect(), side = view.querySelector('.fl-side');
+    const right = side ? Math.max(r.right, side.getBoundingClientRect().right) : r.right;
+    root.style.setProperty('--fl-width', Math.round(right - r.left) + 'px');
+  };
+  window.addEventListener('resize', rescale);
+  function show(view, from, targets, cardId) {
+    if (!names[view]) view = 'round';
+    views.forEach(v => v.classList.toggle('on', v.dataset.view === view));
+    say(cardId || ('view:' + view));
+    root.querySelectorAll('.fl-node.sel').forEach(n => n.classList.remove('sel'));
+    if (from && view === 'round' && backNode[from]) {   // coming back: mark the box we came through
+      const back = root.querySelector('.fl-view.on .fl-node[data-id="' + backNode[from] + '"]');
+      if (back && !(targets && targets.includes(back.dataset.id))) back.classList.add('sel');
+    }
+    highlight(targets);
+    try { history.replaceState(null, '', '#flow-' + view); } catch (e) {}
+    rescale();
+  }
+  function act(g) {
+    const zoom = g.dataset.zoom;
+    const here = g.closest('.fl-view').dataset.view;
+    if (zoom && zoom !== here) {
+      const targets = (g.dataset.target || '').trim().split(/\s+/).filter(Boolean);
+      const cardId = (zoom === 'round' && !entryBack.has(g.dataset.id)) ? g.dataset.id : null;
+      show(zoom, here, targets, cardId);
+      return;
+    }
+    clearHi();
+    root.querySelectorAll('.fl-node.sel').forEach(n => n.classList.remove('sel'));
+    g.classList.add('sel');
+    say(g.dataset.id);
+  }
+  root.addEventListener('click', e => {
+    const sug = e.target.closest('[data-toggle-sug]');
+    if (sug) {
+      const on = root.classList.toggle('show-sug');
+      root.querySelectorAll('[data-toggle-sug]').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(on));
+        btn.textContent = on ? 'Hide suggestion' : 'Show suggestion';
+      });
+      if (!on && root.querySelector('.fl-sug .fl-node.sel')) {
+        root.querySelectorAll('.fl-node.sel').forEach(n => n.classList.remove('sel'));
+        say(null);
+      }
+      rescale();
+      return;
+    }
+    const b = e.target.closest('[data-goto]');
+    if (b) { show(b.dataset.goto); return; }
+    const g = e.target.closest('.fl-node');
+    if (g) act(g);
+  });
+  root.addEventListener('keydown', e => {
+    const g = e.target.closest('.fl-node');
+    if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); act(g); }
+  });
+  const start = (location.hash.match(/^#flow-(\w+)/) || [])[1];
+  show(start || 'round');
+})();
+</script>
+</section>
+
+</main>
+</div>
+
+<script>
+(function () {
+  const links = new Map([...document.querySelectorAll("aside a")].map((a) => [a.hash.slice(1), a]));
+  const targets = [...links.keys()].map((id) => document.getElementById(id)).filter(Boolean);
+  const seen = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) {
+      for (const a of links.values()) a.classList.remove("active");
+      const a = links.get(e.target.id); if (a) a.classList.add("active");
+    }
+  }, { rootMargin: "0px 0px -80% 0px" });
+  targets.forEach((t) => seen.observe(t));
+})();
+(function () {
+  const alignSubnav = () => {
+    const sub = document.querySelector(".subnav");
+    const active = document.querySelector('.tabs a[aria-current="page"]');
+    if (!sub || !active) return;
+    sub.style.paddingLeft = "";
+    const left = Math.round(active.getBoundingClientRect().left);
+    const itemsW = [...sub.children].reduce((s, el) => s + el.getBoundingClientRect().width + 4, 0);
+    const pad = Math.max(16, Math.min(left, window.innerWidth - itemsW - 24));
+    sub.style.paddingLeft = pad + "px";
+  };
+  alignSubnav();
+  window.addEventListener("resize", alignSubnav);
+})();
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-toggle-cx-ref]");
+  if (!btn) return;
+  const raw = document.body.classList.toggle("cx-use-raw");
+  document.querySelectorAll("[data-toggle-cx-ref]").forEach((b) => {
+    b.setAttribute("aria-checked", String(raw));
+  });
+  document.querySelectorAll(".chart-scroll[data-scroll-end]").forEach((el) => {
+    if (el.scrollWidth > el.clientWidth) el.scrollLeft = el.scrollWidth;
+  });
+});
+(function () {
+  // Slideshows: wrap the children of each .slides in a snapping track, with ‹ ›, a counter and a chip per slide.
+  for (const box of document.querySelectorAll(".slides")) {
+    const slides = [...box.children];
+    if (slides.length < 2) continue;
+    const track = document.createElement("div");
+    track.className = "slides-track"; track.tabIndex = 0;
+    track.setAttribute("role", "region");
+    track.setAttribute("aria-label", box.getAttribute("aria-label") || "Examples");
+    slides.forEach((s) => track.appendChild(s));
+    const bar = document.createElement("div"); bar.className = "slides-bar";
+    const button = (text, label) => { const b = document.createElement("button"); b.type = "button";
+      b.textContent = text; if (label) b.setAttribute("aria-label", label); return b; };
+    const prev = button("← Prev", "Previous example"), next = button("Next →", "Next example");
+    const count = document.createElement("span"); count.className = "count";
+    const chips = slides.map((s, i) => { const lab = s.querySelector(".lab");
+      const title = lab ? lab.textContent.replace(/^Example\s*·\s*/i, "") : "Example " + (i + 1);
+      const b = button((i + 1) + " · " + title);
+      b.className = "chip"; b.addEventListener("click", () => go(i)); return b; });
+    const nav = document.createElement("span"); nav.className = "nav-group";
+    nav.append(prev, count, next);
+    bar.append(...chips, nav);
+    box.append(bar, track);
+    const step = () => slides.length > 1 ? slides[1].offsetLeft - slides[0].offsetLeft : track.clientWidth;
+    const index = () => Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / step())));
+    const go = (i) => track.scrollTo({ left: i * step(), behavior: "smooth" });
+    const show = () => { const i = index();
+      count.textContent = (i + 1) + " / " + slides.length;
+      prev.disabled = i === 0; next.disabled = i === slides.length - 1;
+      chips.forEach((c, k) => c.setAttribute("aria-current", k === i ? "true" : "false")); };
+    prev.addEventListener("click", () => go(index() - 1));
+    next.addEventListener("click", () => go(index() + 1));
+    track.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") { e.preventDefault(); go(index() - 1); }
+      if (e.key === "ArrowRight") { e.preventDefault(); go(index() + 1); } });
+    let pending = false;
+    track.addEventListener("scroll", () => { if (!pending) { pending = true;
+      requestAnimationFrame(() => { pending = false; show(); }); } });
+    show();
+  }
+})();
+</script>
+
+</body>
+</html>

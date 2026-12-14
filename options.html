@@ -1,0 +1,884 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EQ Oracle Experiments · Configuration</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+
+<style>
+/* Lab notebook: a contents rail beside one reading column; the chart and summary lead, the record follows. */
+:root {
+  --bg: #f4f6f9; --surface: #ffffff; --ink: #18202e; --muted: #5a6476; --rule: #d8dde6;
+  --accent: #3446c9; --code-bg: #eceff5; --animals: #0d8576; --university: #b8610c; --warn: #a3332b; --ok: #2e7d32;
+  --s-unusable: #cfd3da; --s-follows: #aab6f5; --s-stopped: #4a5468; --s-lost: #e0a43a; --s-kept: #3446c9; --s-wrong: #c0392b;
+  --head: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10131a; --surface: #171b24; --ink: #e3e7ef; --muted: #98a2b4; --rule: #2a313d;
+  --accent: #93a1ff; --code-bg: #1f2531; --animals: #3cc3ae; --university: #eda04f; --warn: #f08a80; --ok: #7bd389;
+  --s-unusable: #3e4451; --s-follows: #4a5596; --s-stopped: #a9b3c6; --s-lost: #e9b54f; --s-kept: #93a1ff; --s-wrong: #f0786b; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #10131a; --surface: #171b24; --ink: #e3e7ef; --muted: #98a2b4; --rule: #2a313d;
+  --accent: #93a1ff; --code-bg: #1f2531; --animals: #3cc3ae; --university: #eda04f; --warn: #f08a80; --ok: #7bd389;
+  --s-unusable: #3e4451; --s-follows: #4a5596; --s-stopped: #a9b3c6; --s-lost: #e9b54f; --s-kept: #93a1ff; --s-wrong: #f0786b; color-scheme: dark }
+
+body { background: var(--bg); color: var(--ink); font: 16.5px/1.6 var(--body); }
+/* The page tabs stay at the top while scrolling; the rail and anchor jumps sit below them. */
+html { --tabs-h: 76px; scroll-padding-top: var(--tabs-h); scrollbar-gutter: stable; }
+.nav-wrap { position: sticky; top: 0; z-index: 10; background: var(--bg);
+  padding-top: calc(6px + env(safe-area-inset-top, 0px)); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.tabs a { font: 600 14px/1 var(--head); letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+  text-decoration: none; padding: 10px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
+/* Second row for sub-pages of the active tab, so top-level tabs never shift horizontally. */
+.subnav { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--rule); background: var(--surface);
+  padding: 5px max(16px, env(safe-area-inset-right, 0px)) 5px max(24px, env(safe-area-inset-left, 0px)); }
+.subnav a { font: 500 13.5px/1.2 var(--body); color: var(--muted); text-decoration: none;
+  padding: 4px 10px; border-radius: 5px; white-space: nowrap; }
+.subnav a:hover { color: var(--ink); background: var(--code-bg); }
+.subnav a[aria-current="page"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 600; }
+.subtabs { display: none; }
+.subtabs { display: flex; } }
+.subtabs { flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.subtabs a { font: 500 13px/1 var(--body); color: var(--muted); text-decoration: none; padding: 7px 12px;
+  border: 1px solid var(--rule); border-radius: 999px; }
+.subtabs a:hover { color: var(--ink); border-color: var(--muted); }
+.subtabs a[aria-current="page"] { color: var(--accent); border-color: var(--accent); }
+p.next { margin-top: 32px; font-weight: 600; }
+.kind-mark { font: 600 10px/1 var(--head); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+aside a.out { color: var(--accent); }
+.page { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px 40px; max-width: none;
+  margin: 0; padding-block: 16px 80px;
+  padding-left: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-left, 0px));
+  padding-right: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-right, 0px)); }
+.page.no-rail { grid-template-columns: minmax(0, 1fr); max-width: none;
+  padding-left: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-left, 0px));
+  padding-right: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-right, 0px)); }
+@media (min-width: 1100px) {
+  .page.no-rail:not(.flow-page) {
+    padding-left: calc(max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-left, 0px)) + 280px);
+  }
+}
+aside { position: sticky; top: calc(env(safe-area-inset-top, 0px) + var(--tabs-h) + 16px); align-self: start;
+  max-height: calc(100vh - var(--tabs-h) - 32px); overflow-y: auto; font-size: 14px; }
+aside .rail-title { font: 600 12px/1 var(--head); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted); padding-block: 6px; }
+aside ol { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 1px; }
+aside li.sub a { padding-left: 20px; }
+aside li.group { margin-top: 10px; font: 600 11px/1.2 var(--head); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted); padding: 2px 8px; }
+aside a { color: var(--muted); text-decoration: none; display: block; padding: 2px 8px; border-left: 2px solid transparent; }
+aside a .id { font-family: var(--mono); font-size: 12px; color: var(--ink); }
+aside a:hover, aside a:focus-visible { color: var(--ink); border-left-color: var(--rule); }
+aside a.active { color: var(--accent); border-left-color: var(--accent); }
+main { min-width: 0; display: grid; gap: 0; align-content: start; }
+main > section, main > header { min-width: 0; }
+
+header.top { display: grid; gap: 6px; margin-bottom: 28px; }
+.eyebrow, .kind { font: 600 12px/1 var(--head); letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+h1 { font: 600 36px/1.15 var(--head); margin: 0; text-wrap: balance; }
+h2 { font: 600 26px/1.25 var(--head); margin: 48px 0 12px; padding-top: 14px; border-top: 1px solid var(--rule);
+  text-wrap: balance; scroll-margin-top: 16px; }
+main:not(:has(> header.top)) > section:first-of-type > h2:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+h3 { font: 600 21px/1.3 var(--head); margin: 0 0 4px; text-wrap: balance; }
+h4 { font: 700 19px/1.3 var(--head); margin: 32px 0 10px; padding-bottom: 5px; border-bottom: 1px solid var(--rule); }
+.meta, .muted { color: var(--muted); font-size: 14px; }
+.meta code { font-size: 12px; }
+
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px;
+  padding: 20px 22px; display: grid; gap: 14px; scroll-margin-top: 16px; }
+.panel h2 { margin: 0; border: 0; padding: 0; font-size: 18px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 13px; color: var(--muted); }
+.legend > span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+  margin-right: 6px; vertical-align: 1px; background: currentColor; }
+.legend .animals, .onto.animals { color: var(--animals); } .legend .university, .onto.university { color: var(--university); }
+.chart-wrap { overflow-x: auto; }
+.chart { width: 100%; min-width: 520px; height: auto; display: block; }
+#f1 .chart { max-width: 1120px; margin-inline: auto; }
+.chart-scroll-box { display: flex; align-items: flex-start; min-width: 0; }
+.chart-yaxis { flex: 0 0 auto; width: 44px; min-width: 44px; height: auto; background: var(--surface);
+  border-right: 1px solid var(--rule); z-index: 1; }
+.chart-scroll { flex: 1 1 auto; min-width: 0; overflow-x: auto; padding-bottom: 4px; }
+.chart.scrollable { width: auto; min-width: 0; max-width: none; height: auto; }
+.chart-footnotes { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.chart-footnotes summary { cursor: pointer; user-select: none; }
+.chart-footnotes ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+.chart .grid { stroke: var(--rule); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font: 11px var(--mono); }
+.chart .model { fill: var(--ink); font: 600 11px var(--mono); }
+.chart .model-sep { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .exp { fill: var(--accent); }
+.chart .dot { fill-opacity: .8; stroke: var(--surface); stroke-width: 1; }
+.chart .dot.animals { fill: var(--animals); } .chart .dot.university { fill: var(--university); }
+.chart .dot.cut { fill: var(--surface); stroke-width: 1.6; fill-opacity: 1; }
+.chart .dot.cut.animals { stroke: var(--animals); } .chart .dot.cut.university { stroke: var(--university); }
+.chart .mean { stroke-width: 3; stroke-linecap: round; }
+.chart .mean.animals { stroke: var(--animals); } .chart .mean.university { stroke: var(--university); }
+.chart .best { fill: none; stroke-width: 1.2; stroke-dasharray: 4 3; opacity: .7; }
+.chart .record { fill: none; stroke-width: 1.6; }
+.chart .best.animals, .chart .record.animals { stroke: var(--animals); }
+.chart .best.university, .chart .record.university { stroke: var(--university); }
+.chart .record.both { stroke: var(--ink); fill: var(--surface); }
+table.highlights td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.highlights td.num.rec { font-weight: 700; }
+.note { color: var(--muted); font-size: 13px; margin: 0; max-width: 100ch; }
+.panel .note { max-width: none; }   /* as wide as the chart and table above it */
+
+.entry { padding-block: 26px; border-top: 1px solid var(--rule); scroll-margin-top: 8px; display: grid; gap: 0; }
+.entry .meta { margin-bottom: 10px; }
+.exp-id, .exp-tag { font-family: var(--mono); color: var(--accent); }
+.exp-id { font-size: 15px; margin-right: 4px; }
+.exp-tag { font-size: 12px; }
+.status { font: 500 11px/1 var(--mono); color: var(--warn); border: 1px solid currentColor; border-radius: 3px;
+  padding: 2px 5px; vertical-align: 3px; margin-left: 4px; }
+.status.submitted { color: var(--accent); }
+.finding { padding-block: 18px; border-top: 1px solid var(--rule); scroll-margin-top: 8px; }
+.finding h3 { margin: 0 0 8px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.finding .where { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+.verdict { font: 500 11px/1 var(--mono); border: 1px solid currentColor; border-radius: 3px; padding: 3px 5px;
+  color: var(--warn); white-space: nowrap; }
+.verdict.done, .verdict.wont-fix { color: var(--muted); } .verdict.fix { color: var(--accent); }
+.tally { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 0; }
+.fl-wrap { overflow-x: auto; margin: 10px 0 12px; }
+/* A chart with its legend beside it (.fl-side), centred together under the tabs.  The chart is at least its
+   natural width (--w) and grows with the window: as tall as it leaves room for under the tabs and the card
+   (--ar: its width / height), as wide as it leaves beside the legend.  Below 1400 px the legend goes under it. */
+.fl-view { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center;
+  column-gap: 36px; }
+.fl-view > .fl-title { grid-column: 1 / -1; }
+.fl-side { width: calc(240px * min(var(--fl-scale, 1), 1.4)); }
+.fl-side:has(.fl-example) { width: calc(270px * min(var(--fl-scale, 1), 1.4)); }   /* room for its statements */
+svg.fl { width: min(calc(100vw - 460px), max(var(--w, 960px), calc((100vh - 200px) * var(--ar, 1.25))));
+  height: auto; display: block; }
+@media (max-width: 1400px) {
+  .fl-view { grid-template-columns: minmax(0, 1fr); }
+  .fl-side { width: auto; }
+  svg.fl { width: min(100%, max(var(--w, 960px), calc((100vh - 300px) * var(--ar, 1.25)))); min-width: 600px;
+    margin-inline: auto; }
+  #fl-explorer .fl-legend { flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
+}
+.fl .fl-t { font: 11px var(--body); fill: var(--ink); }
+.fl .fl-lbl { font: 10px var(--mono); fill: var(--muted); paint-order: stroke; stroke: var(--bg);
+  stroke-width: 4px; stroke-linejoin: round; }
+.fl .fl-e { fill: none; stroke: var(--muted); stroke-width: 1.3; }
+.fl .fl-lblbg { fill: var(--bg); }                       /* a label sitting on a line hides it */
+.fl .fl-lbl-link { fill: var(--accent); }
+.fl .fl-node:hover > rect.fl-lbllink { stroke: var(--accent); stroke-width: 1.2; }
+.fl .fl-frame { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 6 4; opacity: .8; }
+.fl .fl-frametab { fill: color-mix(in srgb, var(--accent) 10%, var(--surface)); stroke: var(--accent); stroke-width: 1.2; }
+.fl .fl-framet { font: 600 12px var(--head); fill: var(--muted); letter-spacing: .04em; }
+.fl .fl-framet-link { fill: var(--accent); }
+.fl .fl-node:hover > rect.fl-frametab { fill: color-mix(in srgb, var(--accent) 18%, var(--surface)); stroke-width: 2; }
+.fl .fl-noarrow { marker-end: none; }
+.fl .fl-ah { fill: var(--muted); fill: context-stroke; }
+.fl circle.fl-ah { fill: var(--muted); }
+.fl .fl-step { fill: var(--surface); stroke: var(--rule); stroke-width: 1.2; }
+.fl .fl-model { fill: color-mix(in srgb, var(--accent) 12%, var(--surface)); stroke: var(--accent); stroke-width: 1.2; }
+.fl .fl-dec { fill: var(--surface); stroke: var(--ink); stroke-width: 1.1; }
+.fl .fl-pill { fill: var(--code-bg); stroke: var(--rule); stroke-width: 1.2; }
+.fl .fl-out { fill: color-mix(in srgb, var(--animals) 14%, var(--surface)); stroke: var(--animals); stroke-width: 1.2; }
+.fl .fl-stop { fill: color-mix(in srgb, var(--warn) 12%, var(--surface)); stroke: var(--warn); stroke-width: 1.2; }
+.fl .fl-done { fill: color-mix(in srgb, var(--ok) 14%, var(--surface)); stroke: var(--ok); stroke-width: 1.4; }
+.fl .fl-new { fill: color-mix(in srgb, var(--university) 12%, var(--surface)); stroke: var(--university);
+  stroke-width: 1.4; stroke-dasharray: 5 3; }
+.fl .fl-node { cursor: pointer; outline: none; }
+.fl .fl-node > rect, .fl .fl-node > polygon { transition: stroke-width .12s; }
+.fl .fl-node:hover > rect, .fl .fl-node:hover > polygon { stroke-width: 2.4; }
+.fl .fl-node:focus-visible > rect, .fl .fl-node:focus-visible > polygon { stroke: var(--accent); stroke-width: 3; }
+.fl .fl-node.sel > rect, .fl .fl-node.sel > polygon { stroke: var(--accent); stroke-width: 3; }
+.fl .fl-rule { fill: none; stroke: var(--muted); stroke-opacity: .45; stroke-width: 1.1; }
+.fl .fl-prop { stroke: var(--university); stroke-dasharray: 5 3; }
+#fl-explorer:not(.show-sug) .fl-sug { display: none; }
+#fl-explorer.show-sug .fl-nosug { display: none; }
+.fl-sug-btn { margin: 8px 0 0; padding: 4px 10px; font: 500 12px var(--body); color: var(--muted);
+  background: var(--surface); border: 1px dashed var(--university); border-radius: 6px; cursor: pointer; }
+.fl-sug-btn:hover, .fl-sug-btn[aria-pressed="true"] { color: var(--ink);
+  background: color-mix(in srgb, var(--university) 12%, var(--surface)); }
+.fl .fl-ghost { fill: var(--surface); stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.fl .fl-faint { opacity: .4; transition: opacity .15s; }
+.fl .fl-faint:hover, .fl .fl-faint:focus-visible, .fl .fl-faint.sel { opacity: .85; }
+.fl-legend .sw.sw-faint { opacity: .4; border-color: var(--ink); }
+.fl .fl-band { fill: var(--code-bg); opacity: .55; }
+.fl .fl-bandt { font: 600 11px var(--head); fill: var(--muted); letter-spacing: .03em; }
+.fl .fl-zi circle { fill: var(--accent); }
+.fl .fl-main > rect, .fl .fl-main > polygon { stroke-width: 2.4; }
+.fl .fl-main .fl-t { font-weight: 600; font-size: 12.5px; }
+.fl .fl-spine { stroke: var(--ink); stroke-width: 2.6; }
+.fl .fl-ahs { fill: var(--ink); fill: context-stroke; }
+.fl .fl-zi path { stroke: var(--surface); stroke-width: 1.8; fill: none; }
+#fl-explorer { margin-top: 6px; }
+.fl-crumbs { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font: 600 14px/1.4 var(--head);
+  letter-spacing: .02em; min-height: 22px; }
+.fl-crumbs button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; }
+.fl-crumbs .sep { color: var(--muted); }
+.fl-card:empty { display: none; }            /* nothing clicked yet: no card */
+.fl-card { border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 6px;
+  background: var(--surface); padding: 10px 14px; margin: 8px 0 4px; min-height: 64px; font-size: 14px; }
+.fl-card h3 { margin: 0 0 4px; font: 600 15px/1.3 var(--head); }
+.fl-card p { margin: 0; }
+#fl-explorer.js .fl-view:not(.on) { display: none; }
+#fl-explorer.js .fl-title { display: none; }
+#fl-explorer:not(.js) .fl-card, #fl-explorer:not(.js) .fl-crumbs { display: none; }
+#fl-explorer.js .fl-view.on { animation: fl-in .22s ease-out; }
+@keyframes fl-in { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+.fl .fl-link.fl-hi { animation: fl-hi-glow 2.4s ease-out; }
+.fl .fl-link.fl-hi .fl-e { animation: fl-hi-edge 2.4s ease-out; }
+.fl .fl-link.fl-hi .fl-lbl { animation: fl-hi-lbl 2.4s ease-out; }
+.fl .fl-node.fl-hi { animation: fl-hi-glow 2.4s ease-out; }
+.fl .fl-node.fl-hi > rect, .fl .fl-node.fl-hi > polygon { animation: fl-hi-node 2.4s ease-out; }
+@keyframes fl-hi-glow {
+  0% { filter: drop-shadow(0 0 7px var(--accent)); }
+  18% { filter: drop-shadow(0 0 3px var(--accent)); }
+  32% { filter: drop-shadow(0 0 7px var(--accent)); }
+  68% { filter: drop-shadow(0 0 4px var(--accent)); }
+  100% { filter: none; }
+}
+@keyframes fl-hi-edge {
+  0% { stroke: var(--accent); stroke-width: 5.6; }
+  18% { stroke: var(--accent); stroke-width: 4.2; }
+  32% { stroke: var(--accent); stroke-width: 5.2; }
+  68% { stroke: var(--accent); stroke-width: 4.2; }
+}
+@keyframes fl-hi-lbl {
+  0%, 68% { fill: var(--accent); font-weight: 700; font-size: 11px; }
+}
+@keyframes fl-hi-node {
+  0% { stroke: var(--accent); stroke-width: 4.5; }
+  18% { stroke: var(--accent); stroke-width: 3.4; }
+  32% { stroke: var(--accent); stroke-width: 4.2; }
+  68% { stroke: var(--accent); stroke-width: 3.4; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #fl-explorer.js .fl-view.on,
+  .fl .fl-link.fl-hi, .fl .fl-link.fl-hi .fl-e, .fl .fl-link.fl-hi .fl-lbl,
+  .fl .fl-node.fl-hi, .fl .fl-node.fl-hi > rect, .fl .fl-node.fl-hi > polygon { animation: none; }
+  .fl .fl-link.fl-hi .fl-e { stroke: var(--accent); stroke-width: 4.2; }
+  .fl .fl-link.fl-hi .fl-lbl { fill: var(--accent); font-weight: 700; }
+  .fl .fl-node.fl-hi > rect, .fl .fl-node.fl-hi > polygon { stroke: var(--accent); stroke-width: 3.5; }
+}
+.fl-legend svg.sw-zoom { display: inline-block; width: 22px; height: 14px; vertical-align: -2px; margin-right: 6px; }
+.fl-legend svg.sw-zoom circle { fill: var(--accent); }
+.fl-legend svg.sw-zoom path { stroke: var(--surface); stroke-width: 1.6; fill: none; }
+.fl-legend svg.sw-svg { border: 0; background: none; overflow: visible; }
+.fl-legend svg.sw-svg polygon { fill: var(--surface); stroke: var(--ink); stroke-width: 1.1; }
+.fl-legend { display: flex; flex-direction: column; gap: 8px; list-style: none; padding: 0; margin: 0; font-size: 13px; }
+.fl-symbols { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 4px; color: var(--muted); }
+.fl-example { margin: 18px 0 0; }
+.fl-example-t { font: 600 12px var(--head); letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+  margin: 0 0 6px; }
+.fl-ex-item { border-top: 1px solid var(--rule); padding: 6px 0; }
+.fl-ex-item:last-child { border-bottom: 1px solid var(--rule); }
+.fl-ex-item summary { cursor: pointer; font-weight: 600; color: var(--ink); padding: 2px 0; list-style: none;
+  display: flex; align-items: center; gap: 6px; }
+.fl-ex-item summary::-webkit-details-marker { display: none; }
+.fl-ex-item summary::before { content: "▸"; font-size: .85em; color: var(--muted); transition: transform .15s; }
+.fl-ex-item[open] summary::before { transform: rotate(90deg); }
+.fl-ex-item[open] summary { margin-bottom: 8px; }
+.fl-example ol { margin: 0; padding-left: 1.3em; display: grid; gap: 10px; }
+.fl-ex-given { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0 0 12px; }
+.fl-ex-given dt { font-weight: 600; }
+.fl-ex-given dd { margin: 0; }
+.fl-ex-step { display: block; font-weight: 600; margin-bottom: 2px; }
+.fl-ex-qa { display: grid; grid-template-columns: 1fr 3.4em; gap: 1px 10px; color: var(--muted); }  /* answers line up across steps */
+.fl-ex-qa .yes { color: var(--ok); font-weight: 600; }
+.fl-ex-qa .no { color: var(--warn); font-weight: 600; }
+.fl-legend .sw { display: inline-block; width: 22px; height: 14px; border-radius: 3px; vertical-align: -2px;
+  margin-right: 6px; border: 1.2px solid var(--rule); background: var(--surface); }
+/* The text grows with the chart (--fl-scale; beside it at most 1.4×) and the card spans chart and legend
+   (--fl-width): both set by the explorer's script from what is drawn; without it, natural sizes. */
+#fl-explorer .fl-card, #fl-explorer .fl-crumbs { max-width: var(--fl-width, none); margin-inline: auto; }
+#fl-explorer .fl-legend { font-size: calc(13px * min(var(--fl-scale, 1), 1.4)); }
+#fl-explorer .fl-legend .sw, #fl-explorer .fl-legend .sw-zoom { width: 1.7em; }
+#fl-explorer .fl-legend .sw:not(.sw-spine), #fl-explorer .fl-legend svg.sw-zoom { height: 1.08em; }
+#fl-explorer .fl-symbols, #fl-explorer .fl-example { font-size: calc(13px * min(var(--fl-scale, 1), 1.4)); }
+#fl-explorer .fl-card, #fl-explorer .fl-crumbs { font-size: calc(14px * var(--fl-scale, 1)); }
+#fl-explorer .fl-card h3 { font-size: calc(15px * var(--fl-scale, 1)); }
+.fl-legend .sw.fl-model { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border-color: var(--accent); }
+.fl-legend .sw.fl-out { background: color-mix(in srgb, var(--animals) 14%, var(--surface)); border-color: var(--animals); }
+.fl-legend .sw.fl-stop { background: color-mix(in srgb, var(--warn) 12%, var(--surface)); border-color: var(--warn); }
+.fl-legend .sw.fl-done { background: color-mix(in srgb, var(--ok) 14%, var(--surface)); border-color: var(--ok); }
+.fl-legend .sw.sw-spine { height: 0; border: 0; border-top: 3px solid var(--ink); border-radius: 0; vertical-align: 4px; }
+.fl-legend .sw.fl-ghost { background: var(--surface); border: 1.4px dashed var(--muted); opacity: .5; }
+.fl-legend .sw.fl-new { background: color-mix(in srgb, var(--university) 12%, var(--surface)); border: 1.4px dashed var(--university); }
+.runs { font-size: 13px; margin-bottom: 2px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+.runs:not(:has(+ .runs)) { margin-bottom: 10px; }
+.onto { font: 600 11px/1 var(--head); letter-spacing: .06em; text-transform: uppercase; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.entry.note { background: color-mix(in srgb, var(--accent) 4%, transparent); padding-inline: 18px;
+  border-radius: 6px; border: 1px solid var(--rule); margin-block: 14px; }
+.kind { margin-bottom: 6px; font-size: 11px; }
+.entry.setup { border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 6px;
+  padding-inline: 18px; margin-block: 14px; background: var(--surface); }
+
+p, ul { margin: 0 0 12px; }
+ul { padding-left: 22px; }
+li { margin-bottom: 4px; }
+li > ul { margin-top: 4px; margin-bottom: 0; }
+strong { font-weight: 600; }
+a { color: var(--accent); }
+code { font: 14px/1.5 var(--mono); background: var(--code-bg); padding: 1px 5px; border-radius: 3px; }
+pre { background: var(--code-bg); padding: 12px 14px; border-radius: 5px; overflow-x: auto; margin: 0 0 14px; }
+pre code { background: none; padding: 0; font-size: 13.5px; }
+.table-wrap { overflow-x: auto; margin: 4px 0 16px; border: 1px solid var(--rule); border-radius: 5px; background: var(--surface); }
+table { border-collapse: collapse; font-size: 14.5px; min-width: 100%; }
+th, td { padding: 7px 11px; border-bottom: 1px solid var(--rule); vertical-align: top; text-align: left; }
+tbody tr:last-child td { border-bottom: 0; }
+thead th { font: 600 12.5px/1.3 var(--head); letter-spacing: .05em; text-transform: uppercase;
+  color: var(--muted); background: var(--code-bg); white-space: nowrap; }
+td code { font-size: 13px; }
+tr.highlight td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+table.summary td:first-child a { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+
+/* Setup tree: connector lines on each nested list; the current option is the highlighted one. */
+.tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+.tree { margin: 6px 0 22px; max-width: none; }
+.tree ul { margin-left: 9px; padding-left: 20px; border-left: 1px solid var(--rule); }
+.tree li { position: relative; padding-top: 9px; margin: 0; }
+.tree ul > li::before { content: ""; position: absolute; left: -20px; top: 21px; width: 14px; border-top: 1px solid var(--rule); }
+.tree ul > li:last-child::after { content: ""; position: absolute; left: -21px; top: 22px; bottom: 0; width: 3px; background: var(--bg); }
+.tree .node { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.tree .name { font: 600 14.5px/1.4 var(--head); }
+.tree li.group > .node .name { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tree .choice, .tree .opts .cur { font: 500 12.5px/1.5 var(--mono); color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 4px; padding: 1px 7px; }
+.tree .opts { display: inline-flex; flex-wrap: wrap; gap: 2px 4px; font: 12px/1.5 var(--mono); color: var(--muted); }
+.tree .opts span:not(.cur) { padding: 1px 4px; opacity: .75; }
+.tree .var { font-size: 11.5px; color: var(--muted); background: none; border: 1px solid var(--rule); }
+.tree .changed { display: inline; font-size: 12px; color: var(--muted); }
+.tree .changed summary { display: inline; cursor: pointer; list-style: none; }
+.tree .changed summary::-webkit-details-marker { display: none; }
+.tree .changed summary::before { content: "▸ "; font-size: .85em; }
+.tree .changed[open] summary::before { content: "▾ "; }
+.tree .changed summary:hover { color: var(--ink); }
+.tree .changed-list { margin-left: 4px; }
+.tree .changed a { font-family: var(--mono); font-size: 11.5px; }
+.tree .nnote { color: var(--muted); font-size: 13px; max-width: 100ch; margin-top: 1px; }
+.outcomes { margin: 0 0 12px; }
+td.cxcell, th.cxhead { white-space: nowrap; }
+body:not(.cx-use-raw) .cx-raw { display: none; }
+body.cx-use-raw .cx-rev { display: none; }
+.cx-switch { display: inline-flex; align-items: center; gap: 7px; margin-left: 10px; padding: 2px 8px;
+  font: 500 12px var(--body); color: var(--muted); background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 999px; cursor: pointer; vertical-align: middle; }
+.cx-switch span { margin: 0; }
+.panel-head .cx-switch { margin-left: 0; }
+.cx-switch:hover { border-color: var(--accent); }
+.cx-sw-track { position: relative; box-sizing: border-box; width: 32px; height: 16px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 22%, var(--code-bg)); border: 1px solid var(--accent); flex: 0 0 auto; }
+.cx-sw-knob { position: absolute; top: 50%; left: 1px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--accent); transform: translateY(-50%); transition: transform .15s ease; }
+body.cx-use-raw .cx-sw-knob { transform: translate(16px, -50%); }
+body:not(.cx-use-raw) .cx-sw-rev, body.cx-use-raw .cx-sw-raw { color: var(--ink); font-weight: 600; }
+body:not(.cx-use-raw) .f1-o { color: var(--muted); }
+body:not(.cx-use-raw) .f1-o strong { font-weight: 500; }
+body.cx-use-raw .f1-rev { color: var(--muted); }
+body.cx-use-raw .f1-rev strong { font-weight: 500; }
+body.cx-use-raw .f1-o { color: var(--ink); }
+td.model-col { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+th.change-col, td.change-col { width: 350px; min-width: 260px; max-width: 400px; overflow-wrap: anywhere; }
+td.f1cell { min-width: 380px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.f1-line { line-height: 22px; min-height: 22px; white-space: nowrap; }
+.f1-line.f1-empty { color: var(--muted); }
+.cx { display: grid; grid-template-columns: 72px 110px 40px 10px auto; align-items: center; gap: 6px; line-height: 22px; min-height: 22px; }
+.cxhead .cxtitle { grid-column: 1 / 3; }
+.cxhead .cxn, .cxhead .cx6 { text-transform: none; letter-spacing: 0; font-family: var(--mono); font-size: 12px; }
+.cxo { font-size: 12.5px; color: var(--muted); }
+.bar { display: flex; height: 10px; border-radius: 2px; overflow: hidden; background: var(--code-bg); }
+.seg { height: 100%; display: block; }
+.s-unusable { background: var(--s-unusable); } .s-follows { background: var(--s-follows); }
+.s-stopped { background: var(--s-stopped); } .s-lost { background: var(--s-lost); }
+.s-kept { background: var(--s-kept); } .s-wrong { background: var(--s-wrong); }
+.cxn { color: var(--muted); text-align: right; font-size: 13px; }
+.cxsep { color: var(--rule); text-align: center; font-size: 12px; user-select: none; }
+.cx6 { display: grid; grid-template-columns: repeat(6, 40px); gap: 6px; font-size: 13px; font-weight: 600; text-align: right; }
+.cxv.c-s-unusable { color: var(--s-unusable); } .cxv.c-s-follows { color: var(--s-follows); }
+.cxv.c-s-stopped { color: var(--s-stopped); } .cxv.c-s-lost { color: var(--s-lost); }
+.cxv.c-s-kept { color: var(--s-kept); } .cxv.c-s-wrong { color: var(--s-wrong); }
+.cxv.zero { opacity: .3; font-weight: 400; }
+.cxl { font-size: 12px; white-space: nowrap; }
+.cxl .ok { color: var(--s-kept); } .cxl .no { color: var(--s-wrong); font-weight: 600; } .cxl .zero { color: var(--muted); }
+.cxlegend { margin: 0 0 10px; line-height: 1.9; max-width: none; }
+.cxlegend > span { white-space: nowrap; margin-left: 10px; }
+.cxlegend i { display: inline-block; width: 10px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.outcomes summary { cursor: pointer; color: var(--muted); font-size: 13px; padding-block: 2px; }
+table.otable td, table.otable th { white-space: nowrap; }
+table.otable td.bad, .bad { color: var(--warn); font-weight: 600; }
+.skip { color: var(--muted); text-decoration: line-through; }
+.via-h, .via-llm { display: inline-block; font: 600 11px/1.5 var(--mono); padding: 0 6px; border-radius: 3px; }
+.via-h { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.via-llm { background: var(--code-bg); color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule); }
+table.layers td.h, table.layers th.h { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+table.layers td.llm, table.layers th.llm { background: var(--code-bg); }
+table.layers tr.phase td { background: var(--bg); color: var(--muted); font-size: 13px; }
+table.layers tr.result td { background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--warn); font-weight: 600; font-size: 14.5px; border-top: 2px solid var(--warn); }
+.tree a.name { color: var(--ink); text-decoration: none; border-bottom: 1px dotted var(--rule); }
+.tree li.group > .node a.name { color: var(--muted); }
+.tree a.name:hover { color: var(--accent); border-bottom-color: var(--accent); }
+.tree .dflt { font: 11px var(--mono); color: var(--muted); font-style: italic; }
+.raw-config { margin: 0 0 18px; }
+.raw-config summary { cursor: pointer; color: var(--muted); font-size: 13px; padding-block: 4px; }
+.raw-config pre { margin-top: 8px; }
+.error { color: var(--warn); }
+.ogroup { padding-top: 6px; }
+.ogroup > .note { margin-bottom: 8px; }
+.option { padding: 18px 0 8px; border-top: 1px solid var(--rule); scroll-margin-top: 12px; }
+.ometa { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 12.5px; margin: 2px 0 8px; }
+.ometa .key { color: var(--accent); }
+.std { font: 600 10px/1 var(--head); letter-spacing: .08em; text-transform: uppercase; color: var(--accent);
+  border: 1px solid currentColor; border-radius: 3px; padding: 2px 4px; margin-left: 6px; vertical-align: 1px; }
+.story, .std-line { font-size: 13px; color: var(--muted); }
+.story summary { cursor: pointer; padding-block: 2px; }
+.story p { margin: 4px 0 0; }
+.story a { font-family: var(--mono); font-size: 12px; }
+
+/* Proofs page: statements, flows, and tree diagrams drawn in the theme's colours. */
+svg.defs { position: absolute; width: 0; height: 0; }
+/* Algorithm 1 as the paper prints it: black on white in both themes, so it stands apart
+   from the page. Its lines use --ink, --muted and --rule, redefined here for the white. */
+.algo-grid { display: grid; grid-template-columns: max-content minmax(220px, 1fr); column-gap: 24px;
+  align-items: baseline; margin: 10px 0 22px; overflow-x: auto; }
+.ag-code { --ink: #111418; --muted: #5d6573; --rule: #c9ced8; background: #ffffff; color: var(--ink);
+  border-left: 1px solid var(--rule); border-right: 1px solid var(--rule); padding: 2px 22px; line-height: 1.75; }
+.ag-code sub { color: inherit; }
+.ag-code.ag-top { border-top: 1px solid var(--rule); border-radius: 8px 8px 0 0; padding-top: 12px;
+  padding-bottom: 6px; border-bottom: 2px solid var(--ink); font-size: 16px; }
+.ag-code.ag-sep { border-bottom: 1px solid var(--rule); padding-bottom: 6px; margin-bottom: 4px; }
+.ag-code.ag-bot { border-bottom: 1px solid var(--rule); border-radius: 0 0 8px 8px; padding-bottom: 12px; }
+.ag-ln { display: inline-block; width: 2em; color: var(--muted); text-align: right; margin-right: 6px; }
+.ag-code.ag-i1 .ag-ln { margin-right: 1.8em; }
+.ag-code.ag-i2 .ag-ln { margin-right: 3.4em; }
+.ag-note { font-size: 14.5px; color: var(--muted); line-height: 1.5; padding-left: 12px; }
+.ag-note:not(:empty) { border-left: 2px solid var(--rule); }
+.algo { --ink: #111418; --muted: #5d6573; --rule: #c9ced8; background: #ffffff; color: var(--ink);
+  border: 1px solid var(--rule); border-radius: 8px; padding: 14px 24px 16px; margin: 10px 0 22px;
+  line-height: 1.75; width: fit-content; max-width: 100%; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+.algo > div:first-child { border-bottom: 2px solid var(--ink) !important; padding-bottom: 6px !important;
+  margin-bottom: 4px; font-size: 16px; }
+.algo sub { color: inherit; }
+.stmt { background: var(--surface); border: 1px solid var(--rule); border-left: 3px solid var(--accent);
+  border-radius: 0 6px 6px 0; padding: 12px 16px; margin: 0 0 14px; scroll-margin-top: 16px; }
+.stmt ol { margin: 6px 0 0; padding-left: 22px; }
+/* A concept read aloud, one line per node of its tree, indented by depth. */
+.stmt .nest { margin: 2px 0; }
+.stmt .nest.n1 { padding-left: 1.6em; }
+.stmt .nest.n2 { padding-left: 3.2em; }
+.stmt .nest.n3 { padding-left: 4.8em; color: var(--muted); }
+.stmt .muted { color: var(--muted); font-size: 13px; }
+.stmt .lab, .gap .lab, .flow .lab { display: block; font: 600 11px/1.4 var(--head); letter-spacing: .08em;
+  text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
+.gist { font-size: 17px; }
+.fig { margin: 6px 0 20px; max-width: 1100px; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 16px; }
+.svg-wrap { overflow-x: auto; }
+.fig svg { width: 100%; max-width: 960px; margin-inline: auto; min-width: 560px; height: auto; display: block; }
+#map .fig { max-width: 860px; }
+#map .fig svg { max-width: 820px; }
+#notation .table-wrap, #toolkit .table-wrap, .stmt, .slides, .flow, .example,
+#motivation > *, #map > *, #notation > *, #toolkit > *,
+#lemma-3 > *, #lemma-4 > *, #lemma-5 > *, #lemma-6 > *, #lemma-2 > *, #theorem-1 > *, #sources > * {
+  max-width: 1100px;
+}
+#lemma-3 > .example-pair, .example-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 14px; max-width: 1280px; margin: 0 0 14px; align-items: start; }
+.example-pair .example { margin: 0; max-width: none; }
+.example-pair .fig { max-width: none; }
+.example-pair .fig svg { min-width: 0; }
+.sym-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px;
+  max-width: 1100px; margin: 10px 0 18px; }
+.sym-card { background: var(--surface); border-left: 2px solid var(--rule); padding: 10px 14px;
+  border-radius: 0 5px 5px 0; }
+.sym-op { font: 600 17px/1.3 var(--mono); color: var(--accent); margin-bottom: 4px; }
+.sym-desc { font-size: 14.5px; color: var(--ink); line-height: 1.45; }
+.sym-ex { font: 13px/1.4 var(--mono); color: var(--muted); margin-top: 5px; }
+.contrast-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px;
+  max-width: 1100px; margin: 10px 0 18px; }
+.contrast-card { background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--muted);
+  border-radius: 6px; padding: 12px 16px; }
+.contrast-card.claim { border-top-color: var(--accent); }
+.contrast-head { font: 600 12px/1.3 var(--head); letter-spacing: .07em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 6px; }
+.contrast-card.claim .contrast-head { color: var(--accent); }
+.contrast-card p { font-size: 14.5px; color: var(--muted); margin: 0 0 10px; }
+.contrast-ex { margin-top: 8px; font-size: 14.5px; line-height: 1.5; }
+.contrast-ex span { color: var(--muted); font-size: 13.5px; }
+.dir-step { margin: 2px 0; }
+.dir-weak { font: 13px/1.45 var(--mono); color: var(--muted); }
+.dir-arrow { font: 600 11.5px/1.3 var(--head); letter-spacing: .05em; text-transform: uppercase;
+  color: var(--accent); margin: 4px 0; }
+.dir-strong { font-weight: 600; color: var(--ink); }
+.term-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px;
+  max-width: 1100px; margin: 10px 0 16px; }
+.term-card { background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--ok);
+  border-radius: 6px; padding: 12px 14px; }
+.term-card.no { border-top-color: var(--warn); background: color-mix(in srgb, var(--warn) 4%, var(--surface)); }
+.term-badge { font: 600 11.5px/1.2 var(--head); letter-spacing: .07em; text-transform: uppercase;
+  color: var(--ok); margin-bottom: 6px; }
+.term-card.no .term-badge { color: var(--warn); }
+.term-shape { font: 600 15px/1.3 var(--mono); color: var(--ink); margin-bottom: 6px; }
+.term-ex { font: 13px/1.45 var(--mono); color: var(--muted); }
+.term-note { font-size: 13.5px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+.fig figcaption { color: var(--muted); font-size: 14px; margin-top: 10px; }
+/* A caption that leads: above the drawing, in body text, read before it. */
+.fig figcaption.lead { color: var(--ink); font-size: inherit; margin: 0 0 12px; }
+.fig .n { fill: var(--surface); stroke: var(--ink); stroke-width: 1.5; }
+.fig .n.hit { fill: color-mix(in srgb, var(--accent) 18%, var(--surface)); stroke: var(--accent); }
+.fig .n.miss, .fig .tri.miss { fill: color-mix(in srgb, var(--warn) 14%, var(--surface)); stroke: var(--warn); stroke-dasharray: 3 2; }
+.fig .e { stroke: var(--muted); stroke-width: 1.5; }
+.fig .e.hl { stroke: var(--accent); stroke-width: 3; }
+.fig .e.ghost { stroke: var(--warn); stroke-dasharray: 4 3; }
+.fig .t { fill: var(--ink); font: 13px var(--mono); }
+.fig .t.lt { font-size: 11.5px; text-anchor: middle; }
+.fig .t.mut { fill: var(--muted); font: 12px var(--body); }
+.fig .hl, .fig .t.hl { fill: var(--accent); }
+.fig .t.warn { fill: var(--warn); font: 12px var(--body); }
+.fig .t.warn.lt { font: 600 12px var(--mono); }
+.fig .r { fill: var(--muted); font: italic 12px var(--body); }
+.fig .ptitle { fill: var(--muted); font: 600 11px var(--head); letter-spacing: .08em; text-transform: uppercase; }
+.fig .region { fill: none; stroke: var(--rule); stroke-width: 1.5; }
+.fig .grown { fill: color-mix(in srgb, var(--accent) 5%, transparent); stroke: var(--muted); stroke-dasharray: 5 4; }
+.fig .tri { fill: var(--code-bg); stroke: var(--muted); }
+.fig .tri.hl { fill: color-mix(in srgb, var(--accent) 14%, var(--surface)); stroke: var(--accent); }
+.fig .map { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; marker-end: url(#ah); }
+.ah { fill: var(--accent); } .ahm { fill: var(--muted); }
+/* Toolkit: C (orange) and D (accent) mapping into the canonical model. */
+.ahc { fill: var(--university); }
+.fig .map.cmap { stroke: var(--university); marker-end: url(#ahc); }
+.fig .n.cnode { fill: color-mix(in srgb, var(--university) 22%, var(--surface)); stroke: var(--university); }
+.fig .n.dnode { fill: color-mix(in srgb, var(--accent) 18%, var(--surface)); stroke: var(--accent); }
+.fig .t.cl, .fig tspan.cl, .fig .r.cl { fill: var(--university); font-weight: 600; } .fig .t.dl, .fig tspan.dl, .fig .r.dl { fill: var(--accent); font-weight: 600; }
+.fig .e.ce { stroke: var(--university); stroke-width: 3; } .fig .tri.c { fill: color-mix(in srgb, var(--university) 14%, var(--surface)); stroke: var(--university); } .fig .brk.c { stroke: var(--university); }
+.cc { color: var(--university); font-weight: 600; } .dd { color: var(--accent); font-weight: 600; }
+.fig .dep { stroke: var(--muted); stroke-width: 1.5; marker-end: url(#ahm); }
+/* "How the lemmas fit": one entry per lemma, its question and answer. */
+dl.why { margin: 6px 0 0; }
+dl.why dt { font-weight: 600; margin-top: 14px; }
+dl.why dt .line { font: 500 12px var(--mono); color: var(--muted); }
+dl.why dd { margin: 4px 0 0 0; padding-left: 14px; border-left: 2px solid var(--rule); }
+dl.why dd em { font-style: normal; font-weight: 600; color: var(--accent); }
+.fig .box rect { fill: var(--surface); stroke: var(--rule); stroke-width: 1.5; }
+.fig .box text { fill: var(--ink); font: 600 13px var(--head); }
+.fig .box text.sub { fill: var(--muted); font: 11.5px var(--body); }
+.fig .box:hover rect, .fig .box:focus-visible rect { stroke: var(--accent); }
+.fig .dbox rect { fill: var(--surface); stroke: var(--ink); stroke-width: 1.4; }
+.fig .dbox.start rect { fill: var(--code-bg); stroke: var(--rule); stroke-width: 1.4; }
+.fig .dbox.note rect { fill: color-mix(in srgb, var(--accent) 7%, var(--surface)); stroke: var(--accent); stroke-width: 1.4; }
+.fig .dbox.exit rect { fill: color-mix(in srgb, var(--ok) 11%, var(--surface)); stroke: var(--ok); stroke-width: 1.5; }
+.fig .dbox.rec rect { fill: color-mix(in srgb, var(--university) 10%, var(--surface)); stroke: var(--university); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.fig .dbox text { fill: var(--ink); font: 600 13px var(--body); }
+.fig .dbox.exit text.hd { fill: var(--ok); }
+.fig .dbox.rec text.hd { fill: var(--university); }
+.fig .dbox.note text.hd { fill: var(--accent); }
+.fig .dbox text.sub { fill: var(--muted); font: 400 11.5px var(--body); }
+.fig .dbox text.sub.mono { font-family: var(--mono); font-size: 11px; }
+.fig .darr { stroke: var(--muted); stroke-width: 1.5; fill: none; marker-end: url(#ahm); }
+.fig .darr.yes { stroke: var(--ok); marker-end: url(#ahm); }
+.fig .darr.rec { stroke: var(--university); stroke-dasharray: 5 3; marker-end: url(#ahc); }
+.fig .dlbl { font: 600 11.5px var(--mono); fill: var(--muted); }
+.fig .dlbl.yes { fill: var(--ok); }
+.fig .dlbl.rec { fill: var(--university); }
+.proof-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px;
+  max-width: 1100px; margin: 10px 0 18px; }
+.pcard { background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--rule);
+  border-radius: 6px; padding: 12px 14px; font-size: 14.5px; line-height: 1.5; }
+.pcard.exit { border-top-color: var(--ok); }
+.pcard.note { border-top-color: var(--accent); }
+.pcard.rec { border-top-color: var(--university); border-style: dashed; border-top-style: dashed; }
+.pcard.wide { grid-column: 1 / -1; }
+.pcard .phead { font: 600 12px/1.3 var(--head); letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 6px; }
+.pcard.exit .phead { color: var(--ok); }
+.pcard.note .phead { color: var(--accent); }
+.pcard.rec .phead { color: var(--university); }
+.pcard p { margin: 0; }
+.flow { list-style: none; padding: 0; margin: 4px 0 18px; display: grid; gap: 10px; position: relative; }
+.flow::before { content: ""; position: absolute; left: 14px; top: 8px; bottom: 8px; border-left: 2px solid var(--rule); }
+.flow li { position: relative; margin: 0 0 0 30px; background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 6px; padding: 8px 12px; }
+.flow li::before { content: ""; position: absolute; left: -21px; top: 15px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--bg); border: 2px solid var(--muted); }
+.flow li.q::before { border-color: var(--accent); }
+.flow .yes, .flow .no { display: inline-block; margin: 4px 8px 0 0; font: 500 12.5px/1.5 var(--mono); padding: 1px 7px;
+  border-radius: 4px; }
+.flow .yes { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.flow .no { color: var(--muted); background: var(--code-bg); }
+ol.steps { padding-left: 22px; margin: 0 0 14px; }
+ol.steps > li { margin-bottom: 8px; }
+.gap { border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--rule)); background: color-mix(in srgb, var(--warn) 6%, transparent);
+  border-radius: 6px; padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
+.gap .lab { color: var(--warn); }
+.code-ref { color: var(--muted); font-size: 13.5px; }
+.example { background: var(--surface); border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--rule)); border-radius: 6px;
+  padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
+.example .lab { display: block; font: 600 11px/1.4 var(--head); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--accent); margin-bottom: 4px; }
+.example ol, .example ul { margin: 6px 0 0; padding-left: 22px; }
+.example li { margin-bottom: 3px; }
+.example .plain { font-size: 15px; color: var(--ink); margin: 2px 0 8px; }
+.example ul.plain, .example ol.plain { margin: 0 0 8px; }
+.example .formal { color: var(--muted); font-size: 13px; margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--rule); }
+.example .fig.inline { margin: 8px 0 4px; background: transparent; border: 0; padding: 0; }
+.fig .set { fill: color-mix(in srgb, var(--muted) 8%, transparent); stroke: var(--muted); stroke-width: 1.5; }
+.fig .set.hl { fill: color-mix(in srgb, var(--accent) 16%, transparent); stroke: var(--accent); }
+.fig .dot { fill: var(--accent); }
+.fig .brk { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.fig .brk.hl { stroke: var(--accent); }
+.example .fig-note { color: var(--muted); font-size: 13px; margin: 2px 0 6px; }
+.example .flab { font: 600 10.5px/1 var(--head); letter-spacing: .08em; text-transform: uppercase; margin-right: 8px; }
+/* Slideshow: a group of examples side by side, one at a time (scroll, swipe, ‹ › or the chips). */
+.slides { margin: 0 0 18px; }
+.slides-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;
+  padding: 6px 8px; background: var(--code-bg); border: 1px solid var(--rule); border-radius: 6px; font-size: 13.5px; }
+.slides-bar button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 5px; padding: 5px 12px; cursor: pointer; transition: background .12s, border-color .12s; }
+.slides-bar button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.slides-bar button:disabled { opacity: .4; cursor: default; }
+.slides-bar .chip[aria-current="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.slides-bar .chip[aria-current="true"]:hover { color: #fff; }
+.slides-bar .nav-group { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.slides-bar .count { color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 0 2px; }
+.slides-track { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain;
+  align-items: flex-start; scrollbar-width: thin; }
+.slides-track > * { flex: 0 0 100%; scroll-snap-align: start; min-width: 0; margin-bottom: 0; box-sizing: border-box; }
+.slides-track:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 900px) {
+  .page { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-block: 12px 60px; }
+  .tabs { margin-top: -12px; overflow-x: auto; }
+  aside { position: static; max-height: none; border: 1px solid var(--rule); border-radius: 6px;
+    padding: 6px 12px; background: var(--surface); }
+  h1 { font-size: 27px; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+
+</head>
+<body>
+<div class="nav-wrap"><nav class="tabs" aria-label="Pages"><a href="index.html">The learning loop</a><a href="overview.html" aria-current="page">Experiments</a><a href="exactlearner.html">ExactLearner</a><a href="exploration-wrong.html">Exploration</a></nav>
+<nav class="subnav" aria-label="Sub-pages"><a href="overview.html">Overview</a><a href="experiments.html">Runs</a><a href="options.html" aria-current="page">Configuration</a><a href="reviewed.html">O-reviewed</a></nav></div>
+<div class="page no-rail">
+<main>
+<header class="top"><h1>Configuration</h1><span class="meta">30 options in 7 groups · built 2026-12-14 08:55</span><p>Every setting a run configuration can hold, its <code>run.py</code> flag, and what each choice does. The highlighted choice is the current standard.</p></header>
+<section id="setup"><h2>Current setup</h2><p>Standard setup since 2026-12-08 (<code>experiments/configs/standard.json</code>, based on <code>cex64</code> / <code>cex77</code>): <code>Qwen3-14B</code> on Olivia (<code>vllm</code> backend, thinking on), 5 seeds (<code>0–4</code>), no Phase 1, up to 30 EQs, hierarchy saturation, counterexample reuse on (<code>learner.reuse_counterexamples</code>), immediate mid-EQ repair (<code>repair_temperature = 0.6</code>, persistent refuted list <code>𝑅</code>, no round-start check), G2b counterexamples (<code>T = 1.0</code>, <code>mask = 1</code>, <code>none</code> termination, 10 attempts, retry explanations, 8192 token cap), and natural-language MQ checks (<code>4096</code> tokens) with the domain-names note.</p>
+<ul class="tree" aria-label="Setup as a tree"><li class="group"><div class="node"><a class="name" href="options.html#opt-run">Run</a></div><div class="nnote">One job per ontology; in each, one learning run per seed.</div><ul><li class="leaf"><div class="node"><a class="name" href="options.html#opt-cluster">Cluster</a><span class="opts"><span>fox</span><span class="cur" title="current choice">olivia</span></span><code class="var">cluster</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-model">Model</a><span class="choice">Qwen3-14B</span><code class="var">model</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-ontologies">Ontologies</a><span class="choice">animals, university</span><code class="var">ontologies</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-seeds">Seeds</a><span class="choice">0, 1, 2, 3, 4</span><code class="var">seeds</code></div></li><li class="group"><div class="node"><a class="name" href="options.html#opt-learner">Learner</a></div><div class="nnote">Algorithm 1 (learn_el_terminology): where H starts and when learning stops.</div><ul><li class="leaf"><div class="node"><a class="name" href="options.html#opt-learner-phase1">Phase 1</a><span class="opts"><span>true</span><span class="cur" title="current choice">false</span></span><code class="var">learner.phase1</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-learner-max_eqs">EQs per run</a><span class="choice">30</span><code class="var">learner.max_eqs</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-learner-max_failed_eqs">Failed EQs tolerated</a><span class="choice">0</span><code class="var">learner.max_failed_eqs</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-learner-reuse_counterexamples">Keep what a counterexample taught</a><span class="opts"><span class="cur" title="current choice">true</span><span>false</span></span><code class="var">learner.reuse_counterexamples</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-learner-repair">Repair from proposals that follow from H</a><span class="opts"><span>false</span><span class="cur" title="current choice">true</span></span><code class="var">learner.repair</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-learner-refutations_to_persist">Repair: refutations before persisting</a><span class="choice">1</span><span class="dflt">default</span><code class="var">learner.refutations_to_persist</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-learner-prune_fillers">Repair: fine-grained existential filler pruning</a><span class="opts"><span>false</span><span class="cur" title="current choice">true</span></span><code class="var">learner.prune_fillers</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-learner-saturation">Saturation</a><span class="opts"><span>paper</span><span class="cur" title="current choice">hierarchy</span></span><code class="var">learner.saturation</code></div></li></ul></li><li class="group"><div class="node"><a class="name" href="options.html#opt-oracle">Oracle</a><span class="opts"><span>axioms</span><span class="cur" title="current choice">signature</span></span><code class="var">oracle.kind</code></div><div class="nnote">The model that answers the queries, and how it is asked.</div><ul><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-backend">Inference backend</a><span class="opts"><span class="cur" title="current choice">vllm</span><span>hf</span><span>api</span></span><code class="var">oracle.backend</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-api_base">API base URL</a><span class="choice">unset</span><span class="dflt">default</span><code class="var">oracle.api_base</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-api_key_env">API key env var</a><span class="choice">unset</span><span class="dflt">default</span><code class="var">oracle.api_key_env</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-thinking">Thinking</a><span class="opts"><span class="cur" title="current choice">true</span><span>false</span></span><span class="dflt">default</span><code class="var">oracle.thinking</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-reasoning_effort">Reasoning effort</a><span class="opts"><span class="cur" title="current choice">unset</span><span>low</span><span>medium</span><span>high</span></span><span class="dflt">default</span><code class="var">oracle.reasoning_effort</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-temperature">Decoding</a><span class="choice">0.0</span><code class="var">oracle.temperature</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-repair_temperature">Repair questions</a><span class="choice">0.6</span><code class="var">oracle.repair_temperature</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-max_new_tokens">Tokens per answer</a><span class="choice">4096</span><code class="var">oracle.max_new_tokens</code></div></li><li class="group"><div class="node"><a class="name" href="options.html#opt-oracle-mq">Membership queries</a></div><div class="nnote">Does O entail this GCI? Asked during refinement, and in Phase 1.</div><ul></ul></li><li class="group"><div class="node"><a class="name" href="options.html#opt-oracle-eq">Equivalence queries</a></div><div class="nnote">Is H complete, and if not, which statement does it miss?</div><ul><li class="group"><div class="node"><a class="name" href="options.html#opt-oracle-eq-counterexample">Counterexample</a></div><div class="nnote">How the model is asked to name a statement that is true in O but does not follow from H.</div><ul><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-eq-counterexample-temperature">Sampling</a><span class="choice">1.0</span><code class="var">oracle.eq.counterexample.temperature</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-eq-counterexample-memory">Memory</a><span class="opts"><span class="cur" title="current choice">true</span><span>false</span></span><code class="var">oracle.eq.counterexample.memory</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-eq-counterexample-mask">Masked phase</a><span class="choice">1</span><code class="var">oracle.eq.counterexample.mask</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-eq-counterexample-none">&#x27;none&#x27; as an answer</a><span class="opts"><span>false</span><span class="cur" title="current choice">true</span></span><code class="var">oracle.eq.counterexample.none</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-eq-counterexample-explain">Explain failures</a><span class="opts"><span class="cur" title="current choice">true</span><span>false</span></span><code class="var">oracle.eq.counterexample.explain</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-eq-counterexample-el_rules">State EL syntax rules upfront</a><span class="opts"><span class="cur" title="current choice">false</span><span>true</span></span><span class="dflt">default</span><code class="var">oracle.eq.counterexample.el_rules</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-eq-counterexample-attempts">Attempts per EQ</a><span class="choice">10</span><code class="var">oracle.eq.counterexample.attempts</code></div></li><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-eq-counterexample-max_new_tokens">Tokens per counterexample</a><span class="choice">8192</span><code class="var">oracle.eq.counterexample.max_new_tokens</code></div></li></ul></li><li class="group"><div class="node"><a class="name" href="options.html#opt-oracle-eq-check">Check</a></div><div class="nnote">A counterexample is used only if it parses, uses names in scope, does not follow from H, and the model accepts it when asked again as a membership query.</div><ul><li class="leaf"><div class="node"><a class="name" href="options.html#opt-oracle-eq-check-domain">Domain</a><span class="opts"><span>off</span><span class="cur" title="current choice">names</span></span><code class="var">oracle.eq.check.domain</code></div></li></ul></li></ul></li></ul></li></ul></li></ul><details class="raw-config"><summary>The file, <code>experiments/configs/standard.json</code></summary><pre><code>{
+  &quot;experiment&quot;: &quot;standard&quot;,
+  &quot;description&quot;: &quot;Standard vLLM setup (2026-11-29; 2026-12-08: counterexample reuse on, no round-start check against R; 2026-12-09: weakening prunes refuted parts inside existential fillers, learner.prune_fillers, cex79): Qwen3-14B on Olivia (vLLM backend, thinking on), 5 seeds (0-4), no Phase 1, up to 30 EQs, hierarchy saturation (root-only H ordering), immediate mid-EQ repair with persistent refuted list R (repair_temperature 0.6; weakening prunes only the refuted parts of an existential filler), no EQ judge, G2b counterexamples sampled at T 1.0 with mask 1, &#x27;none&#x27; termination, 10 attempts, explain + explain_form retry hints, 8192 counterexample token cap (4096 for MQs/checks), and S1 natural-language check with domain names note.&quot;,
+  &quot;based_on&quot;: &quot;cex64&quot;,
+  &quot;cluster&quot;: &quot;olivia&quot;,
+  &quot;model&quot;: &quot;Qwen3-14B&quot;,
+  &quot;ontologies&quot;: [
+    &quot;animals&quot;,
+    &quot;university&quot;
+  ],
+  &quot;seeds&quot;: [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  &quot;learner&quot;: {
+    &quot;phase1&quot;: false,
+    &quot;max_eqs&quot;: 30,
+    &quot;max_failed_eqs&quot;: 0,
+    &quot;saturation&quot;: &quot;hierarchy&quot;,
+    &quot;reuse_counterexamples&quot;: true,
+    &quot;repair&quot;: true,
+    &quot;repair_at_once&quot;: true,
+    &quot;prune_fillers&quot;: true
+  },
+  &quot;oracle&quot;: {
+    &quot;kind&quot;: &quot;signature&quot;,
+    &quot;backend&quot;: &quot;vllm&quot;,
+    &quot;temperature&quot;: 0.0,
+    &quot;mq&quot;: {
+      &quot;prompt&quot;: &quot;paper-advanced&quot;,
+      &quot;asked_as&quot;: &quot;check&quot;
+    },
+    &quot;eq&quot;: {
+      &quot;kind&quot;: &quot;oracle&quot;,
+      &quot;counterexample&quot;: {
+        &quot;temperature&quot;: 1.0,
+        &quot;memory&quot;: true,
+        &quot;attempts&quot;: 10,
+        &quot;explain&quot;: true,
+        &quot;max_new_tokens&quot;: 8192,
+        &quot;mask&quot;: 1,
+        &quot;none&quot;: true
+      },
+      &quot;check&quot;: {
+        &quot;domain&quot;: &quot;names&quot;
+      }
+    },
+    &quot;max_new_tokens&quot;: 4096,
+    &quot;repair_temperature&quot;: 0.6
+  }
+}
+</code></pre></details>
+<p>Create and launch experiments with <code>scripts/exp.py</code> (which runs local <code>pytest</code>, syncs code, freezes an immutable hard-linked snapshot on the cluster via <code>scripts/submit.sh</code>, and tracks job IDs in <code>experiments/runs/&lt;exp&gt;.jobs.json</code>):</p>
+<pre><code>.venv/bin/python scripts/exp.py new cexN --extends standard --set learner.foo=true --title &quot;...&quot;
+.venv/bin/python scripts/exp.py launch cexN --hpc olivia --time 03:00:00 --mem 64G</code></pre></section><section id="writing"><h2>Writing a config</h2>
+      <ul>
+        <li>A config is a JSON object nested like the groups below; a setting's place is its key, e.g.
+        <code>oracle.eq.check.domain</code> is <code>{"oracle": {"eq": {"check": {"domain": "names"}}}}</code>.</li>
+        <li>Configs inherit via <code>"extends"</code> (e.g. <code>"extends": "cex77"</code>); only
+        <code>ontologies</code> and <code>oracle.kind</code> are required, and missing keys take their defaults.</li>
+        <li>Validate or inspect the resolved effective config with
+        <code>python3 -m utils.experiment.config_schema FILE resolve</code>.</li>
+        <li>The batch script reads <code>cluster</code>, <code>model</code>, <code>ontologies</code>, and
+        <code>seeds</code> (freezing an immutable code snapshot at submission); all other keys pass to
+        <code>run.py --config</code>, where CLI flags override the file.</li>
+      </ul>
+      <details class="raw-config"><summary>The standard config, <code>experiments/configs/standard.json</code></summary>
+      <pre><code>{
+  &quot;experiment&quot;: &quot;standard&quot;,
+  &quot;description&quot;: &quot;Standard vLLM setup (2026-11-29; 2026-12-08: counterexample reuse on, no round-start check against R; 2026-12-09: weakening prunes refuted parts inside existential fillers, learner.prune_fillers, cex79): Qwen3-14B on Olivia (vLLM backend, thinking on), 5 seeds (0-4), no Phase 1, up to 30 EQs, hierarchy saturation (root-only H ordering), immediate mid-EQ repair with persistent refuted list R (repair_temperature 0.6; weakening prunes only the refuted parts of an existential filler), no EQ judge, G2b counterexamples sampled at T 1.0 with mask 1, &#x27;none&#x27; termination, 10 attempts, explain + explain_form retry hints, 8192 counterexample token cap (4096 for MQs/checks), and S1 natural-language check with domain names note.&quot;,
+  &quot;based_on&quot;: &quot;cex64&quot;,
+  &quot;cluster&quot;: &quot;olivia&quot;,
+  &quot;model&quot;: &quot;Qwen3-14B&quot;,
+  &quot;ontologies&quot;: [
+    &quot;animals&quot;,
+    &quot;university&quot;
+  ],
+  &quot;seeds&quot;: [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  &quot;learner&quot;: {
+    &quot;phase1&quot;: false,
+    &quot;max_eqs&quot;: 30,
+    &quot;max_failed_eqs&quot;: 0,
+    &quot;saturation&quot;: &quot;hierarchy&quot;,
+    &quot;reuse_counterexamples&quot;: true,
+    &quot;repair&quot;: true,
+    &quot;repair_at_once&quot;: true,
+    &quot;prune_fillers&quot;: true
+  },
+  &quot;oracle&quot;: {
+    &quot;kind&quot;: &quot;signature&quot;,
+    &quot;backend&quot;: &quot;vllm&quot;,
+    &quot;temperature&quot;: 0.0,
+    &quot;mq&quot;: {
+      &quot;prompt&quot;: &quot;paper-advanced&quot;,
+      &quot;asked_as&quot;: &quot;check&quot;
+    },
+    &quot;eq&quot;: {
+      &quot;kind&quot;: &quot;oracle&quot;,
+      &quot;counterexample&quot;: {
+        &quot;temperature&quot;: 1.0,
+        &quot;memory&quot;: true,
+        &quot;attempts&quot;: 10,
+        &quot;explain&quot;: true,
+        &quot;max_new_tokens&quot;: 8192,
+        &quot;mask&quot;: 1,
+        &quot;none&quot;: true
+      },
+      &quot;check&quot;: {
+        &quot;domain&quot;: &quot;names&quot;
+      }
+    },
+    &quot;max_new_tokens&quot;: 4096,
+    &quot;repair_temperature&quot;: 0.6
+  }
+}
+</code></pre></details></section><section class="ogroup" id="opt-run"><h2>Run</h2><p class="note">One job per ontology; in each, one learning run per seed.</p><section class="option" id="opt-cluster"><h3>Cluster</h3><div class="ometa"><code class="key">cluster</code> · <span>str</span> · read by the batch script · default <code>unset</code></div><p>Where the jobs run. bf16 answers differ slightly between GPU types, so runs on the two clusters are not comparable answer for answer. The batch script refuses a config for the other cluster.</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr><td><code>fox</code></td><td>Fox, one A100 80GB (account ec30).</td></tr><tr class="highlight"><td><code>olivia</code> <span class="std">standard</span></td><td>Olivia, one GH200 (account nn9851k), transformers pinned to Fox&#x27;s 4.57.1.</td></tr></tbody></table></div><details class="story"><summary>In the experiments (3)</summary><p><a href="experiments.html#cex6">cex6</a>, <a href="experiments.html#cex82">cex82</a>, <a href="experiments.html#cex4-olivia">cex4-olivia</a></p></details></section><section class="option" id="opt-model"><h3>Model</h3><div class="ometa"><code class="key">model</code> · <span>str</span> · read by the batch script · before configs: <code>MODEL</code> · default <code>unset</code></div><p>The model&#x27;s folder under the cluster&#x27;s model root (MODEL_ROOT in scripts/hpc.env), e.g. Mistral-7B-Instruct-v0.3 or Olmo-3.1-32B-Think. Unset: hpc.env&#x27;s MODEL.</p><p class="std-line">Standard: <code>Qwen3-14B</code></p><details class="story"><summary>In the experiments (36)</summary><p><a href="experiments.html#cex20">cex20</a>, <a href="experiments.html#cex41">cex41</a>, <a href="experiments.html#cex54">cex54</a>, <a href="experiments.html#cex24">cex24</a>, <a href="experiments.html#cex25">cex25</a>, <a href="experiments.html#cex26">cex26</a>, <a href="experiments.html#cex27">cex27</a>, <a href="experiments.html#cex28">cex28</a>, <a href="experiments.html#cex29">cex29</a>, <a href="experiments.html#cex30">cex30</a>, <a href="experiments.html#cex31">cex31</a>, <a href="experiments.html#cex32">cex32</a>, <a href="experiments.html#cex33">cex33</a>, <a href="experiments.html#cex34">cex34</a>, <a href="experiments.html#cex35">cex35</a>, <a href="experiments.html#cex37">cex37</a>, <a href="experiments.html#cex38">cex38</a>, <a href="experiments.html#cex39">cex39</a>, <a href="experiments.html#cex40">cex40</a>, <a href="experiments.html#cex62">cex62</a>, <a href="experiments.html#cex63">cex63</a>, <a href="experiments.html#cex64">cex64</a>, <a href="experiments.html#cex66">cex66</a>, <a href="experiments.html#cex67">cex67</a>, <a href="experiments.html#cex71">cex71</a>, <a href="experiments.html#cex72">cex72</a>, <a href="experiments.html#cex73">cex73</a>, <a href="experiments.html#cex74">cex74</a>, <a href="experiments.html#cex75">cex75</a>, <a href="experiments.html#cex76">cex76</a>, <a href="experiments.html#cex77">cex77</a>, <a href="experiments.html#cex80">cex80</a>, <a href="experiments.html#cex82">cex82</a>, <a href="experiments.html#cex83">cex83</a>, <a href="experiments.html#cex84">cex84</a>, <a href="experiments.html#cex85">cex85</a></p></details></section><section class="option" id="opt-ontologies"><h3>Ontologies</h3><div class="ometa"><code class="key">ontologies</code> · <span>names</span> · before configs: <code>ONTOLOGY</code> · required</div><p>Target ontologies by name (ontologies/&lt;name&gt;.owl): one job each. The result is scored against each one.</p><p class="std-line">Standard: <code>animals, university</code></p><details class="story"><summary>In the experiments (3)</summary><p><a href="experiments.html#cex45">cex45</a>, <a href="experiments.html#cex68">cex68</a>, <a href="experiments.html#cex71">cex71</a></p></details></section><section class="option" id="opt-seeds"><h3>Seeds</h3><div class="ometa"><code class="key">seeds</code> · <span>seeds</span> · run.py <code>--seed</code> · before configs: <code>SEEDS</code> · default <code>0</code></div><p>One learning run per seed. A seed changes a run only where something is sampled.</p><p class="std-line">Standard: <code>0, 1, 2, 3, 4</code></p><details class="story"><summary>In the experiments (25)</summary><p><a href="experiments.html#cex11">cex11</a>, <a href="experiments.html#cex41">cex41</a>, <a href="experiments.html#cex35">cex35</a>, <a href="experiments.html#cex36">cex36</a>, <a href="experiments.html#cex37">cex37</a>, <a href="experiments.html#cex44">cex44</a>, <a href="experiments.html#cex45">cex45</a>, <a href="experiments.html#cex48">cex48</a>, <a href="experiments.html#cex49">cex49</a>, <a href="experiments.html#cex51">cex51</a>, <a href="experiments.html#cex54">cex54</a>, <a href="experiments.html#cex56">cex56</a>, <a href="experiments.html#cex57">cex57</a>, <a href="experiments.html#cex58">cex58</a>, <a href="experiments.html#cex59">cex59</a>, <a href="experiments.html#cex60">cex60</a>, <a href="experiments.html#cex61">cex61</a>, <a href="experiments.html#cex62">cex62</a>, <a href="experiments.html#cex63">cex63</a>, <a href="experiments.html#cex65">cex65</a>, <a href="experiments.html#cex68">cex68</a>, <a href="experiments.html#cex71">cex71</a>, <a href="experiments.html#cex73">cex73</a>, <a href="experiments.html#cex77">cex77</a>, <a href="experiments.html#cex80">cex80</a></p></details></section></section><section class="ogroup" id="opt-learner"><h2>Learner</h2><p class="note">Algorithm 1 (learn_el_terminology): where H starts and when learning stops.</p><section class="option" id="opt-learner-phase1"><h3>Phase 1</h3><div class="ometa"><code class="key">learner.phase1</code> · <span>bool</span> · run.py <code>--no-phase1</code> · before configs: <code>PRECOMPUTE</code> · default <code>true</code></div><p>Whether learning starts with an MQ for every ordered pair of concept names.</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr><td><code>true</code></td><td>First an MQ for every ordered pair of concept names (272 on animals, 42 on university); the first EQ comes after. While no counterexample is accepted, the score measures these MQs.</td></tr><tr class="highlight"><td><code>false</code> <span class="std">standard</span></td><td>H starts empty: every GCI comes from a counterexample and the refinement MQs after it, so the score measures the equivalence oracle.</td></tr></tbody></table></div><details class="story"><summary>In the experiments (1)</summary><p><a href="experiments.html#cex12">cex12</a></p></details></section><section class="option" id="opt-learner-max_eqs"><h3>EQs per run</h3><div class="ometa"><code class="key">learner.max_eqs</code> · <span>int</span> · run.py <code>--max-eqs</code> · before configs: <code>MAX_EQS</code> · default <code>unset</code></div><p>Stop after this many equivalence queries, failed ones included. Unset: 50, or the PAC budget.</p><p class="std-line">Standard: <code>30</code></p><details class="story"><summary>In the experiments (26)</summary><p><a href="experiments.html#cex12">cex12</a>, <a href="experiments.html#cex19">cex19</a>, <a href="experiments.html#cex41">cex41</a>, <a href="experiments.html#cex53">cex53</a>, <a href="experiments.html#cex24">cex24</a>, <a href="experiments.html#cex25">cex25</a>, <a href="experiments.html#cex26">cex26</a>, <a href="experiments.html#cex27">cex27</a>, <a href="experiments.html#cex28">cex28</a>, <a href="experiments.html#cex29">cex29</a>, <a href="experiments.html#cex30">cex30</a>, <a href="experiments.html#cex31">cex31</a>, <a href="experiments.html#cex32">cex32</a>, <a href="experiments.html#cex33">cex33</a>, <a href="experiments.html#cex34">cex34</a>, <a href="experiments.html#cex35">cex35</a>, <a href="experiments.html#cex36">cex36</a>, <a href="experiments.html#cex37">cex37</a>, <a href="experiments.html#cex38">cex38</a>, <a href="experiments.html#cex39">cex39</a>, <a href="experiments.html#cex40">cex40</a>, <a href="experiments.html#cex44">cex44</a>, <a href="experiments.html#cex45">cex45</a>, <a href="experiments.html#cex48">cex48</a>, <a href="experiments.html#cex49">cex49</a>, <a href="experiments.html#cex51">cex51</a></p></details></section><section class="option" id="opt-learner-max_failed_eqs"><h3>Failed EQs tolerated</h3><div class="ometa"><code class="key">learner.max_failed_eqs</code> · <span>int</span> · run.py <code>--max-failed-eqs</code> · before configs: <code>MAX_FAILED_EQS</code> · default <code>0</code></div><p>EQs in a row without a usable counterexample before learning stops. The next EQ asks again, with the reasons the earlier answers failed in its prompt. 0: the first failed EQ ends learning. From 2026-11-16 the standard sets 0 and oracle.eq.counterexample.attempts 10: one rule, stop after 10 unusable answers in a row (before: 3 attempts per EQ, 6 failed EQs, 18 attempts).</p><p class="std-line">Standard: <code>0</code></p><details class="story"><summary>In the experiments (12)</summary><p><a href="experiments.html#cex19">cex19</a>, <a href="experiments.html#cex24">cex24</a>, <a href="experiments.html#cex25">cex25</a>, <a href="experiments.html#cex26">cex26</a>, <a href="experiments.html#cex27">cex27</a>, <a href="experiments.html#cex28">cex28</a>, <a href="experiments.html#cex29">cex29</a>, <a href="experiments.html#cex30">cex30</a>, <a href="experiments.html#cex31">cex31</a>, <a href="experiments.html#cex32">cex32</a>, <a href="experiments.html#cex33">cex33</a>, <a href="experiments.html#cex34">cex34</a></p></details></section><section class="option" id="opt-learner-reuse_counterexamples"><h3>Keep what a counterexample taught</h3><div class="ometa"><code class="key">learner.reuse_counterexamples</code> · <span>bool</span> · run.py <code>--reuse-counterexamples</code> · before configs: <code>REUSE_COUNTEREXAMPLES</code> · default <code>false</code></div><p>Whether the learner holds on to a counterexample&#x27;s information beyond the paper&#x27;s round. Not in the paper; added 2026-11-16 (note counterexample-reuse). A round can learn a fact other than the one sent, and without Phase 1 H can then still miss the counterexample (cex26+: 4 of 232 true accepted counterexamples).</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr class="highlight"><td><code>true</code> <span class="std">standard</span></td><td>(1) When decomposition on the right moves from A to a name A′ of the root&#x27;s label, A ⊑ A′ (already confirmed) is added to H too if H lacks it. (2) After a round that extended H, the same counterexample again, without an EQ, while H does not entail it; reused rounds don&#x27;t count towards learner.max_eqs, and one that adds nothing ends the reuse.</td></tr><tr><td><code>false</code></td><td>As in the paper: each round adds one O-essential inclusion and starts with an EQ.</td></tr></tbody></table></div><details class="story"><summary>In the experiments (33)</summary><p><a href="experiments.html#cex24">cex24</a>, <a href="experiments.html#cex25">cex25</a>, <a href="experiments.html#cex26">cex26</a>, <a href="experiments.html#cex27">cex27</a>, <a href="experiments.html#cex28">cex28</a>, <a href="experiments.html#cex29">cex29</a>, <a href="experiments.html#cex30">cex30</a>, <a href="experiments.html#cex31">cex31</a>, <a href="experiments.html#cex32">cex32</a>, <a href="experiments.html#cex33">cex33</a>, <a href="experiments.html#cex34">cex34</a>, <a href="experiments.html#cex35">cex35</a>, <a href="experiments.html#cex36">cex36</a>, <a href="experiments.html#cex37">cex37</a>, <a href="experiments.html#cex39">cex39</a>, <a href="experiments.html#cex40">cex40</a>, <a href="experiments.html#cex44">cex44</a>, <a href="experiments.html#cex45">cex45</a>, <a href="experiments.html#cex48">cex48</a>, <a href="experiments.html#cex49">cex49</a>, <a href="experiments.html#cex51">cex51</a>, <a href="experiments.html#cex54">cex54</a>, <a href="experiments.html#cex56">cex56</a>, <a href="experiments.html#cex57">cex57</a>, <a href="experiments.html#cex58">cex58</a>, <a href="experiments.html#cex59">cex59</a>, <a href="experiments.html#cex60">cex60</a>, <a href="experiments.html#cex61">cex61</a>, <a href="experiments.html#cex62">cex62</a>, <a href="experiments.html#cex63">cex63</a>, <a href="experiments.html#cex77">cex77</a>, <a href="experiments.html#cex80">cex80</a>, <a href="experiments.html#cex82">cex82</a></p></details></section><section class="option" id="opt-learner-repair"><h3>Repair from proposals that follow from H</h3><div class="ometa"><code class="key">learner.repair</code> · <span>bool</span> · run.py <code>--repair</code> · before configs: <code>REPAIR</code> · default <code>false</code></div><p>Not in the paper; added 2026-11-23 (Exploration page, &quot;Finding mistakes&quot;). In the Qwen3-14B runs every counterexample proposal that already followed from H followed from one wrong H axiom (58 of 58), mostly its correct core; asked on its own, the model denies the wrong parts (repair probe: 17 correct, 0 wrong). In the simulation every wrong answer the model is inconsistent about is removed.</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr><td><code>false</code></td><td>As in the paper: such a proposal is unusable and the EQ asks again.</td></tr><tr class="highlight"><td><code>true</code> <span class="std">standard</span></td><td>The H axioms the proposal follows from are found; each of their parts is asked on its own (without the H layer) and the denied parts are refuted (a filler part by part); H is weakened until it entails no refuted statement, also at every EQ; a refuted statement is answered no by every later MQ. The proposal is then learned if H misses it and the model confirms it.</td></tr></tbody></table></div><details class="story"><summary>In the experiments (22)</summary><p><a href="experiments.html#cex49">cex49</a>, <a href="experiments.html#cex24">cex24</a>, <a href="experiments.html#cex25">cex25</a>, <a href="experiments.html#cex26">cex26</a>, <a href="experiments.html#cex27">cex27</a>, <a href="experiments.html#cex28">cex28</a>, <a href="experiments.html#cex29">cex29</a>, <a href="experiments.html#cex30">cex30</a>, <a href="experiments.html#cex31">cex31</a>, <a href="experiments.html#cex32">cex32</a>, <a href="experiments.html#cex33">cex33</a>, <a href="experiments.html#cex34">cex34</a>, <a href="experiments.html#cex35">cex35</a>, <a href="experiments.html#cex36">cex36</a>, <a href="experiments.html#cex37">cex37</a>, <a href="experiments.html#cex38">cex38</a>, <a href="experiments.html#cex39">cex39</a>, <a href="experiments.html#cex40">cex40</a>, <a href="experiments.html#cex44">cex44</a>, <a href="experiments.html#cex45">cex45</a>, <a href="experiments.html#cex48">cex48</a>, <a href="experiments.html#cex51">cex51</a></p></details></section><section class="option" id="opt-learner-refutations_to_persist"><h3>Repair: refutations before persisting</h3><div class="ometa"><code class="key">learner.refutations_to_persist</code> · <span>int</span> · run.py <code>--refutations-to-persist</code> · default <code>1</code></div><p>With repair: how many times a statement must be refuted before its refutation lasts the rest of the run. At 1 (default), every refutation lasts the run; above 1, refutations below the count are lifted before the next EQ so a single wrong &#x27;no&#x27; does not block a statement permanently.</p><p class="std-line">Standard: <code>1</code></p><details class="story"><summary>In the experiments (2)</summary><p><a href="experiments.html#cex78">cex78</a>, <a href="experiments.html#cex79">cex79</a></p></details></section><section class="option" id="opt-learner-prune_fillers"><h3>Repair: fine-grained existential filler pruning</h3><div class="ometa"><code class="key">learner.prune_fillers</code> · <span>bool</span> · run.py <code>--prune-fillers</code> · default <code>false</code></div><p>With repair: when weakening H against the refuted list R, recursively prune only the refuted sub-parts inside existential fillers instead of dropping the whole existential conjunct (keeping valid sibling filler parts in place, with fallback to dropping the whole existential if a compound refutation still applies).</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr><td><code>false</code></td><td>Drop the whole top-level existential conjunct when it implies a refuted statement.</td></tr><tr class="highlight"><td><code>true</code> <span class="std">standard</span></td><td>Prune only the refuted sub-parts inside existential fillers, keeping valid siblings.</td></tr></tbody></table></div><details class="story"><summary>In the experiments (34)</summary><p><a href="experiments.html#cex24">cex24</a>, <a href="experiments.html#cex25">cex25</a>, <a href="experiments.html#cex26">cex26</a>, <a href="experiments.html#cex27">cex27</a>, <a href="experiments.html#cex28">cex28</a>, <a href="experiments.html#cex29">cex29</a>, <a href="experiments.html#cex30">cex30</a>, <a href="experiments.html#cex31">cex31</a>, <a href="experiments.html#cex32">cex32</a>, <a href="experiments.html#cex33">cex33</a>, <a href="experiments.html#cex34">cex34</a>, <a href="experiments.html#cex35">cex35</a>, <a href="experiments.html#cex36">cex36</a>, <a href="experiments.html#cex37">cex37</a>, <a href="experiments.html#cex38">cex38</a>, <a href="experiments.html#cex39">cex39</a>, <a href="experiments.html#cex40">cex40</a>, <a href="experiments.html#cex44">cex44</a>, <a href="experiments.html#cex45">cex45</a>, <a href="experiments.html#cex48">cex48</a>, <a href="experiments.html#cex49">cex49</a>, <a href="experiments.html#cex51">cex51</a>, <a href="experiments.html#cex54">cex54</a>, <a href="experiments.html#cex56">cex56</a>, <a href="experiments.html#cex57">cex57</a>, <a href="experiments.html#cex58">cex58</a>, <a href="experiments.html#cex59">cex59</a>, <a href="experiments.html#cex60">cex60</a>, <a href="experiments.html#cex61">cex61</a>, <a href="experiments.html#cex62">cex62</a>, <a href="experiments.html#cex63">cex63</a>, <a href="experiments.html#cex79">cex79</a>, <a href="experiments.html#cex80">cex80</a>, <a href="experiments.html#cex82">cex82</a></p></details></section><section class="option" id="opt-learner-saturation"><h3>Saturation</h3><div class="ometa"><code class="key">learner.saturation</code> · <span>choice</span> · run.py <code>--saturation</code> · before configs: <code>SATURATION</code> · default <code>paper</code></div><p>How the learner saturates a right side (most of a run&#x27;s model calls: cex44 animals ~3/4, ~7 in 8 of its fresh answers a no). Added 2026-11-23; in the simulation (scripts/explore_saturation.py) the same H in 119 of 120 cases and 13% fewer model questions.</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr><td><code>paper</code></td><td>As in the paper: every name at every node, in alphabetical order.</td></tr><tr class="highlight"><td><code>hierarchy</code> <span class="std">standard</span></td><td>Not in the paper: names general first by H&#x27;s subclass hierarchy, and a candidate that H shows to be at least as specific as a rejected one is not asked (a no to Animal rules out every name H puts below it). The same result with a sound H.</td></tr></tbody></table></div><details class="story"><summary>In the experiments (20)</summary><p><a href="experiments.html#cex48">cex48</a>, <a href="experiments.html#cex24">cex24</a>, <a href="experiments.html#cex25">cex25</a>, <a href="experiments.html#cex26">cex26</a>, <a href="experiments.html#cex27">cex27</a>, <a href="experiments.html#cex28">cex28</a>, <a href="experiments.html#cex29">cex29</a>, <a href="experiments.html#cex30">cex30</a>, <a href="experiments.html#cex31">cex31</a>, <a href="experiments.html#cex32">cex32</a>, <a href="experiments.html#cex33">cex33</a>, <a href="experiments.html#cex34">cex34</a>, <a href="experiments.html#cex35">cex35</a>, <a href="experiments.html#cex36">cex36</a>, <a href="experiments.html#cex37">cex37</a>, <a href="experiments.html#cex38">cex38</a>, <a href="experiments.html#cex39">cex39</a>, <a href="experiments.html#cex40">cex40</a>, <a href="experiments.html#cex44">cex44</a>, <a href="experiments.html#cex45">cex45</a></p></details></section></section><section class="ogroup" id="opt-oracle"><h2>Oracle</h2><p class="note">The model that answers the queries, and how it is asked.</p><section class="option" id="opt-oracle-kind"><h3>Oracle</h3><div class="ometa"><code class="key">oracle.kind</code> · <span>choice</span> · run.py <code>--oracle</code> · before configs: <code>ORACLE</code> · required</div><p>What the model is given. Before 2026-11-11 these were called taught (axioms) and parametric (signature); the old names are still accepted.</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr><td><code>axioms</code></td><td>The ontology&#x27;s axioms are in the system prompt; the model answers from them.</td></tr><tr class="highlight"><td><code>signature</code> <span class="std">standard</span></td><td>Only the concept and role names; the model answers from its own knowledge, as in the paper. The ontology is only what the result is scored against.</td></tr></tbody></table></div></section><section class="option" id="opt-oracle-backend"><h3>Inference backend</h3><div class="ometa"><code class="key">oracle.backend</code> · <span>choice</span> · run.py <code>--backend</code> · before configs: <code>BACKEND</code> · default <code>vllm</code></div><p>LLM inference engine: local GPU/CPU (&#x27;vllm&#x27; or &#x27;hf&#x27;) or remote OpenAI-compatible HTTP API (&#x27;api&#x27;, defaulting to https://gpt.uio.no/api/v1). Reads LLM_API_KEY from the environment or a gitignored .env file and runs locally via scripts/exp.py run.</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr class="highlight"><td><code>vllm</code> <span class="std">standard</span></td><td>vLLM offline engine with prefix caching (default; fast local GPU inference).</td></tr><tr><td><code>hf</code></td><td>HuggingFace transformers.pipeline (CPU/MPS compatible; pre-vLLM baseline).</td></tr><tr><td><code>api</code></td><td>Remote OpenAI-compatible HTTP API (defaults to https://gpt.uio.no/api/v1 and LLM_API_KEY).</td></tr></tbody></table></div><details class="story"><summary>In the experiments (1)</summary><p><a href="experiments.html#cex82">cex82</a></p></details></section><section class="option" id="opt-oracle-api_base"><h3>API base URL</h3><div class="ometa"><code class="key">oracle.api_base</code> · <span>str</span> · run.py <code>--api-base</code> · default <code>unset</code></div><p>Base URL for oracle.backend=&#x27;api&#x27; (default: LLM_API_BASE or https://gpt.uio.no/api/v1). Included in the cache key.</p><p class="std-line">Standard: <code>unset</code></p><details class="story"><summary>In the experiments (1)</summary><p><a href="experiments.html#cex82">cex82</a></p></details></section><section class="option" id="opt-oracle-api_key_env"><h3>API key env var</h3><div class="ometa"><code class="key">oracle.api_key_env</code> · <span>str</span> · run.py <code>--api-key-env</code> · default <code>unset</code></div><p>Name of the environment variable (or .env entry) holding the API key (default: LLM_API_KEY). Only the variable name is stored in config, never the secret itself.</p><p class="std-line">Standard: <code>unset</code></p></section><section class="option" id="opt-oracle-thinking"><h3>Thinking</h3><div class="ometa"><code class="key">oracle.thinking</code> · <span>bool</span> · run.py <code>--thinking</code> · before configs: <code>THINKING</code> · default <code>true</code></div><p>Whether a hybrid model reasons before it answers (Qwen3-8B/14B/32B). Added 2026-11-16: with thinking on an MQ took minutes and cex35-37 ran into the time limit. Models without the switch in their chat template are not affected.</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr class="highlight"><td><code>true</code> <span class="std">standard</span></td><td>The chat template as it is: a hybrid reasons in &lt;think&gt; first; only the text after &lt;/think&gt; is read.</td></tr><tr><td><code>false</code></td><td>enable_thinking=False is passed to the chat template: a hybrid answers at once, like an Instruct model. Part of the cache key.</td></tr></tbody></table></div><details class="story"><summary>In the experiments (3)</summary><p><a href="experiments.html#cex35">cex35</a>, <a href="experiments.html#cex36">cex36</a>, <a href="experiments.html#cex37">cex37</a></p></details></section><section class="option" id="opt-oracle-reasoning_effort"><h3>Reasoning effort</h3><div class="ometa"><code class="key">oracle.reasoning_effort</code> · <span>choice</span> · run.py <code>--reasoning-effort</code> · default <code>unset</code></div><p>gpt-oss&#x27;s chat template writes &#x27;Reasoning: low/medium/high&#x27; into its system message (medium when unset). Added 2026-12-03 for gpt-oss-20b, whose replies come in harmony channels: the backend rewrites them as &lt;think&gt;analysis&lt;/think&gt; and the final channel&#x27;s text. Templates without the setting ignore it. Part of the cache key when set.</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr class="highlight"><td><code>unset</code> <span class="std">standard</span></td><td>Not passed: the template&#x27;s default.</td></tr><tr><td><code>low</code></td><td>Shortest reasoning.</td></tr><tr><td><code>medium</code></td><td>gpt-oss&#x27;s default.</td></tr><tr><td><code>high</code></td><td>Longest reasoning; give oracle.max_new_tokens room (16384 in cex76).</td></tr></tbody></table></div><details class="story"><summary>In the experiments (5)</summary><p><a href="experiments.html#cex76">cex76</a>, <a href="experiments.html#cex77">cex77</a>, <a href="experiments.html#cex80">cex80</a>, <a href="experiments.html#cex81">cex81</a>, <a href="experiments.html#cex82">cex82</a></p></details></section><section class="option" id="opt-oracle-temperature"><h3>Decoding</h3><div class="ometa"><code class="key">oracle.temperature</code> · <span>float</span> · run.py <code>--temperature</code> · before configs: <code>TEMPERATURE</code> · default <code>0.0</code></div><p>0: greedy. Above 0: sampled at this temperature with Ollama&#x27;s other defaults (top-k 40, top-p 0.9, repeat penalty 1.1), seeded by the seed. Applies to the MQs, the judge and the check; the counterexample prompts have their own.</p><p class="std-line">Standard: <code>0.0</code></p><details class="story"><summary>In the experiments (8)</summary><p><a href="experiments.html#cex47">cex47</a>, <a href="experiments.html#cex22">cex22</a>, <a href="experiments.html#cex69">cex69</a>, <a href="experiments.html#cex71">cex71</a>, <a href="experiments.html#cex75">cex75</a>, <a href="experiments.html#cex77">cex77</a>, <a href="experiments.html#cex80">cex80</a>, <a href="experiments.html#cex82">cex82</a></p></details></section><section class="option" id="opt-oracle-repair_temperature"><h3>Repair questions</h3><div class="ometa"><code class="key">oracle.repair_temperature</code> · <span>float</span> · run.py <code>--repair-temperature</code> · before configs: <code>REPAIR_TEMPERATURE</code> · default <code>0.0</code></div><p>How the repair step (learner.repair) asks the parts of the H axiom it disputes. Added 2026-11-23: in cex49 every repair question had already been asked by saturation in the same words, so the cached greedy answer, the yes that put the wrong part into H, was replayed and nothing was denied. 0: as every other MQ (greedy or oracle.temperature, from the cache). Above 0: sampled at this temperature with Ollama&#x27;s other defaults and never read from the cache, from a random stream of their own seeded by the seed, so the rest of the run draws what it would without them.</p><p class="std-line">Standard: <code>0.6</code></p><details class="story"><summary>In the experiments (23)</summary><p><a href="experiments.html#cex50">cex50</a>, <a href="experiments.html#cex24">cex24</a>, <a href="experiments.html#cex25">cex25</a>, <a href="experiments.html#cex26">cex26</a>, <a href="experiments.html#cex27">cex27</a>, <a href="experiments.html#cex28">cex28</a>, <a href="experiments.html#cex29">cex29</a>, <a href="experiments.html#cex30">cex30</a>, <a href="experiments.html#cex31">cex31</a>, <a href="experiments.html#cex32">cex32</a>, <a href="experiments.html#cex33">cex33</a>, <a href="experiments.html#cex34">cex34</a>, <a href="experiments.html#cex35">cex35</a>, <a href="experiments.html#cex36">cex36</a>, <a href="experiments.html#cex37">cex37</a>, <a href="experiments.html#cex38">cex38</a>, <a href="experiments.html#cex39">cex39</a>, <a href="experiments.html#cex40">cex40</a>, <a href="experiments.html#cex44">cex44</a>, <a href="experiments.html#cex45">cex45</a>, <a href="experiments.html#cex48">cex48</a>, <a href="experiments.html#cex49">cex49</a>, <a href="experiments.html#cex51">cex51</a></p></details></section><section class="option" id="opt-oracle-max_new_tokens"><h3>Tokens per answer</h3><div class="ometa"><code class="key">oracle.max_new_tokens</code> · <span>int</span> · run.py <code>--max-new-tokens</code> · before configs: <code>MAX_NEW_TOKENS</code> · default <code>unset</code></div><p>The generation budget of every answer. Unset: 2 with a paper prompt, as the paper; EQ answers always get at least 128, and the counterexample prompts can have their own. A reasoning model needs room to finish thinking: an answer cut off before &lt;/think&gt; counts as no answer.</p><p class="std-line">Standard: <code>4096</code></p><details class="story"><summary>In the experiments (25)</summary><p><a href="experiments.html#cex41">cex41</a>, <a href="experiments.html#cex24">cex24</a>, <a href="experiments.html#cex25">cex25</a>, <a href="experiments.html#cex26">cex26</a>, <a href="experiments.html#cex27">cex27</a>, <a href="experiments.html#cex28">cex28</a>, <a href="experiments.html#cex29">cex29</a>, <a href="experiments.html#cex30">cex30</a>, <a href="experiments.html#cex31">cex31</a>, <a href="experiments.html#cex32">cex32</a>, <a href="experiments.html#cex33">cex33</a>, <a href="experiments.html#cex34">cex34</a>, <a href="experiments.html#cex35">cex35</a>, <a href="experiments.html#cex36">cex36</a>, <a href="experiments.html#cex37">cex37</a>, <a href="experiments.html#cex38">cex38</a>, <a href="experiments.html#cex39">cex39</a>, <a href="experiments.html#cex40">cex40</a>, <a href="experiments.html#cex68">cex68</a>, <a href="experiments.html#cex71">cex71</a>, <a href="experiments.html#cex75">cex75</a>, <a href="experiments.html#cex77">cex77</a>, <a href="experiments.html#cex80">cex80</a>, <a href="experiments.html#cex82">cex82</a>, <a href="experiments.html#cex20">cex20</a></p></details></section></section><section class="ogroup" id="opt-oracle-mq"><h2>Membership queries</h2><p class="note">Does O entail this GCI? Asked during refinement, and in Phase 1.</p></section><section class="ogroup" id="opt-oracle-eq"><h2>Equivalence queries</h2><p class="note">Is H complete, and if not, which statement does it miss?</p></section><section class="ogroup" id="opt-oracle-eq-counterexample"><h2>Counterexample</h2><p class="note">How the model is asked to name a statement that is true in O but does not follow from H.</p><section class="option" id="opt-oracle-eq-counterexample-temperature"><h3>Sampling</h3><div class="ometa"><code class="key">oracle.eq.counterexample.temperature</code> · <span>float</span> · run.py <code>--eq-temperature</code> · before configs: <code>EQ_TEMPERATURE</code> · default <code>0.0</code></div><p>0: as the other queries. Above 0: only the counterexample prompts are sampled at this temperature (Ollama&#x27;s other defaults), seeded by the seed, so the seeds propose different counterexamples while the MQs, the judge and the check stay as they are.</p><p class="std-line">Standard: <code>1.0</code></p><details class="story"><summary>In the experiments (1)</summary><p><a href="experiments.html#cex11">cex11</a></p></details></section><section class="option" id="opt-oracle-eq-counterexample-memory"><h3>Memory</h3><div class="ometa"><code class="key">oracle.eq.counterexample.memory</code> · <span>bool</span> · run.py <code>--eq-memory</code> · before configs: <code>EQ_MEMORY</code> · default <code>false</code></div><p>Whether rejected counterexamples are remembered across EQs.</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr class="highlight"><td><code>true</code> <span class="std">standard</span></td><td>Counterexamples the check rejected are listed in every later EQ&#x27;s prompt, so they are not proposed again.</td></tr><tr><td><code>false</code></td><td>Only the current EQ&#x27;s failed answers are listed.</td></tr></tbody></table></div><details class="story"><summary>In the experiments (1)</summary><p><a href="experiments.html#cex10">cex10</a></p></details></section><section class="option" id="opt-oracle-eq-counterexample-mask"><h3>Masked phase</h3><div class="ometa"><code class="key">oracle.eq.counterexample.mask</code> · <span>int</span> · run.py <code>--eq-mask</code> · before configs: <code>EQ_MASK</code> · default <code>0</code></div><p>Accepted counterexamples in a masked phase after the first one; 0: off. In the phase the prompts (judge and counterexample) show an empty H, as in a fresh run, and leave every concept on the left side of an axiom of H out of scope, so an answer using one is unusable; the mask grows with H. Remembered rejections and carried retry lines that name a masked concept are left out. No judge is asked in the phase (it would be about the empty H shown; since 2026-11-26), and &#x27;none&#x27; is not offered. Only the prompts change: &#x27;follows from H&#x27; and the learner use the real H. Judge mode only. Added 2026-11-16 against fixation, after shuffling alone did not move animals off Bird (note fixation-probe).</p><p class="std-line">Standard: <code>1</code></p><details class="story"><summary>In the experiments (17)</summary><p><a href="experiments.html#cex41">cex41</a>, <a href="experiments.html#cex24">cex24</a>, <a href="experiments.html#cex25">cex25</a>, <a href="experiments.html#cex26">cex26</a>, <a href="experiments.html#cex27">cex27</a>, <a href="experiments.html#cex28">cex28</a>, <a href="experiments.html#cex29">cex29</a>, <a href="experiments.html#cex30">cex30</a>, <a href="experiments.html#cex31">cex31</a>, <a href="experiments.html#cex32">cex32</a>, <a href="experiments.html#cex33">cex33</a>, <a href="experiments.html#cex34">cex34</a>, <a href="experiments.html#cex35">cex35</a>, <a href="experiments.html#cex36">cex36</a>, <a href="experiments.html#cex37">cex37</a>, <a href="experiments.html#cex38">cex38</a>, <a href="experiments.html#cex39">cex39</a></p></details></section><section class="option" id="opt-oracle-eq-counterexample-none"><h3>&#x27;none&#x27; as an answer</h3><div class="ometa"><code class="key">oracle.eq.counterexample.none</code> · <span>bool</span> · run.py <code>--eq-none</code> · before configs: <code>EQ_NONE</code> · default <code>true</code></div><p>Whether the counterexample prompt lets the model answer &#x27;none&#x27; when it knows nothing true in O that H misses; a &#x27;none&#x27; ends learning like the judge&#x27;s yes. Mode judge only; not offered in the masked phase. Added 2026-11-24: the judge said no in every Qwen3 run (0 yes of 281), and at the end of a university run the model, with nothing left it believes, reasoned until the token budget ran out (cex50: 30 empty answers, about 80 minutes).</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr><td><code>false</code></td><td>One statement and nothing else; a run ends only when the judge says yes or the EQs fail.</td></tr><tr class="highlight"><td><code>true</code> <span class="std">standard</span></td><td>The prompt adds: if every statement you know to be true in O already follows from H, reply with exactly one word instead: none.</td></tr></tbody></table></div><details class="story"><summary>In the experiments (2)</summary><p><a href="experiments.html#cex51">cex51</a>, <a href="experiments.html#cex50">cex50</a></p></details></section><section class="option" id="opt-oracle-eq-counterexample-explain"><h3>Explain failures</h3><div class="ometa"><code class="key">oracle.eq.counterexample.explain</code> · <span>bool</span> · run.py <code>--eq-explain</code> · before configs: <code>EQ_EXPLAIN</code> · default <code>false</code></div><p>Whether a retry line also says what to do instead of the failed answer.</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr class="highlight"><td><code>true</code> <span class="std">standard</span></td><td>The reason, then one sentence: EL has no negation; only SubClassOf, and, some; a statement, not a concept; only the listed names (the other direction of a listed role with the sides swapped); a trivially true statement, or one H implies; a statement the model&#x27;s own check rejected. Nothing of the signature is named.</td></tr><tr><td><code>false</code></td><td>Only the reason: &quot;&#x27;X&#x27; already follows from H&quot;, &quot;&#x27;X&#x27; is not of the form &#x27;C SubClassOf D&#x27;&quot;.</td></tr></tbody></table></div><details class="story"><summary>In the experiments (6)</summary><p><a href="experiments.html#cex28">cex28</a>, <a href="experiments.html#cex24">cex24</a>, <a href="experiments.html#cex25">cex25</a>, <a href="experiments.html#cex26">cex26</a>, <a href="experiments.html#cex27">cex27</a>, <a href="experiments.html#cex29">cex29</a></p></details></section><section class="option" id="opt-oracle-eq-counterexample-el_rules"><h3>State EL syntax rules upfront</h3><div class="ometa"><code class="key">oracle.eq.counterexample.el_rules</code> · <span>bool</span> · run.py <code>--eq-el-rules</code> · before configs: <code>EQ_EL_RULES</code> · default <code>false</code></div><p>Whether the counterexample prompt states upfront that only SubClassOf, and, and some are allowed (no not, DisjointWith, only, or, or cardinality restrictions). Added 2026-12-02 after cex70 (Phi-4-reasoning) spent 7 of 23 unusable EQ attempts on non-EL constructs.</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr class="highlight"><td><code>false</code> <span class="std">standard</span></td><td>Only Manchester syntax examples are shown; EL restrictions are mentioned only on retry.</td></tr><tr><td><code>true</code></td><td>Adds one sentence upfront: use only SubClassOf, and, and some.</td></tr></tbody></table></div><details class="story"><summary>In the experiments (6)</summary><p><a href="experiments.html#cex73">cex73</a>, <a href="experiments.html#cex77">cex77</a>, <a href="experiments.html#cex80">cex80</a>, <a href="experiments.html#cex82">cex82</a>, <a href="experiments.html#cex74">cex74</a>, <a href="experiments.html#cex75">cex75</a></p></details></section><section class="option" id="opt-oracle-eq-counterexample-attempts"><h3>Attempts per EQ</h3><div class="ometa"><code class="key">oracle.eq.counterexample.attempts</code> · <span>int</span> · run.py <code>--eq-attempts</code> · before configs: <code>EQ_ATTEMPTS</code> · default <code>3</code></div><p>Attempts at a usable counterexample per EQ; each retry lists why the earlier answers could not be used (each reason once). With learner.max_failed_eqs 0 (the standard from 2026-11-16, attempts 10) this is the stopping rule: learning stops after this many unusable answers in a row, and an accepted counterexample starts the count again.</p><p class="std-line">Standard: <code>10</code></p><details class="story"><summary>In the experiments (11)</summary><p><a href="experiments.html#cex24">cex24</a>, <a href="experiments.html#cex25">cex25</a>, <a href="experiments.html#cex26">cex26</a>, <a href="experiments.html#cex27">cex27</a>, <a href="experiments.html#cex28">cex28</a>, <a href="experiments.html#cex29">cex29</a>, <a href="experiments.html#cex30">cex30</a>, <a href="experiments.html#cex31">cex31</a>, <a href="experiments.html#cex32">cex32</a>, <a href="experiments.html#cex33">cex33</a>, <a href="experiments.html#cex34">cex34</a></p></details></section><section class="option" id="opt-oracle-eq-counterexample-max_new_tokens"><h3>Tokens per counterexample</h3><div class="ometa"><code class="key">oracle.eq.counterexample.max_new_tokens</code> · <span>int</span> · run.py <code>--eq-max-new-tokens</code> · before configs: <code>EQ_MAX_NEW_TOKENS</code> · default <code>unset</code></div><p>The generation budget of the counterexample prompts only; the MQs, the judge and the check keep oracle.max_new_tokens. Unset: that budget, but at least 128. A reasoning model has to think and then write a statement: in cex20, 29 of 38 attempts were cut off at 2048 tokens. A budget is a ceiling: an answer that ends sooner costs no more.</p><p class="std-line">Standard: <code>8192</code></p><details class="story"><summary>In the experiments (36)</summary><p><a href="experiments.html#cex41">cex41</a>, <a href="experiments.html#cex24">cex24</a>, <a href="experiments.html#cex25">cex25</a>, <a href="experiments.html#cex26">cex26</a>, <a href="experiments.html#cex27">cex27</a>, <a href="experiments.html#cex28">cex28</a>, <a href="experiments.html#cex29">cex29</a>, <a href="experiments.html#cex30">cex30</a>, <a href="experiments.html#cex31">cex31</a>, <a href="experiments.html#cex32">cex32</a>, <a href="experiments.html#cex33">cex33</a>, <a href="experiments.html#cex34">cex34</a>, <a href="experiments.html#cex35">cex35</a>, <a href="experiments.html#cex36">cex36</a>, <a href="experiments.html#cex37">cex37</a>, <a href="experiments.html#cex38">cex38</a>, <a href="experiments.html#cex39">cex39</a>, <a href="experiments.html#cex40">cex40</a>, <a href="experiments.html#cex44">cex44</a>, <a href="experiments.html#cex45">cex45</a>, <a href="experiments.html#cex48">cex48</a>, <a href="experiments.html#cex49">cex49</a>, <a href="experiments.html#cex51">cex51</a>, <a href="experiments.html#cex54">cex54</a>, <a href="experiments.html#cex55">cex55</a>, <a href="experiments.html#cex56">cex56</a>, <a href="experiments.html#cex57">cex57</a>, <a href="experiments.html#cex58">cex58</a>, <a href="experiments.html#cex59">cex59</a>, <a href="experiments.html#cex60">cex60</a>, <a href="experiments.html#cex61">cex61</a>, <a href="experiments.html#cex64">cex64</a>, <a href="experiments.html#cex65">cex65</a>, <a href="experiments.html#cex80">cex80</a>, <a href="experiments.html#cex81">cex81</a>, <a href="experiments.html#cex20">cex20</a></p></details></section></section><section class="ogroup" id="opt-oracle-eq-check"><h2>Check</h2><p class="note">A counterexample is used only if it parses, uses names in scope, does not follow from H, and the model accepts it when asked again as a membership query.</p><section class="option" id="opt-oracle-eq-check-domain"><h3>Domain</h3><div class="ometa"><code class="key">oracle.eq.check.domain</code> · <span>choice</span> · run.py <code>--eq-check-domain</code> · before configs: <code>EQ_CHECK_DOMAIN</code> · default <code>off</code></div><p>What the check&#x27;s system prompt says about the domain. With a paper prompt only; with MQs asked as the check, the learner&#x27;s MQs get it too.</p><div class="table-wrap"><table><thead><tr><th>Choice</th><th>What it does</th></tr></thead><tbody><tr><td><code>off</code></td><td>Nothing.</td></tr><tr class="highlight"><td><code>names</code> <span class="std">standard</span></td><td>A note after the system prompt: the run&#x27;s concept names and roles, which come from one domain; read each name in that domain&#x27;s sense and answer from your knowledge of it. Against reading a name in its widest everyday sense (Teacher: school teachers too), 2026-11-17.</td></tr></tbody></table></div><details class="story"><summary>In the experiments (19)</summary><p><a href="experiments.html#cex44">cex44</a>, <a href="experiments.html#cex24">cex24</a>, <a href="experiments.html#cex25">cex25</a>, <a href="experiments.html#cex26">cex26</a>, <a href="experiments.html#cex27">cex27</a>, <a href="experiments.html#cex28">cex28</a>, <a href="experiments.html#cex29">cex29</a>, <a href="experiments.html#cex30">cex30</a>, <a href="experiments.html#cex31">cex31</a>, <a href="experiments.html#cex32">cex32</a>, <a href="experiments.html#cex33">cex33</a>, <a href="experiments.html#cex34">cex34</a>, <a href="experiments.html#cex35">cex35</a>, <a href="experiments.html#cex36">cex36</a>, <a href="experiments.html#cex37">cex37</a>, <a href="experiments.html#cex38">cex38</a>, <a href="experiments.html#cex39">cex39</a>, <a href="experiments.html#cex40">cex40</a>, <a href="experiments.html#mq-wording-bench">mq-wording-bench</a></p></details></section></section>
+</main>
+</div>
+
+<script>
+(function () {
+  const links = new Map([...document.querySelectorAll("aside a")].map((a) => [a.hash.slice(1), a]));
+  const targets = [...links.keys()].map((id) => document.getElementById(id)).filter(Boolean);
+  const seen = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) {
+      for (const a of links.values()) a.classList.remove("active");
+      const a = links.get(e.target.id); if (a) a.classList.add("active");
+    }
+  }, { rootMargin: "0px 0px -80% 0px" });
+  targets.forEach((t) => seen.observe(t));
+})();
+(function () {
+  const alignSubnav = () => {
+    const sub = document.querySelector(".subnav");
+    const active = document.querySelector('.tabs a[aria-current="page"]');
+    if (!sub || !active) return;
+    sub.style.paddingLeft = "";
+    const left = Math.round(active.getBoundingClientRect().left);
+    const itemsW = [...sub.children].reduce((s, el) => s + el.getBoundingClientRect().width + 4, 0);
+    const pad = Math.max(16, Math.min(left, window.innerWidth - itemsW - 24));
+    sub.style.paddingLeft = pad + "px";
+  };
+  alignSubnav();
+  window.addEventListener("resize", alignSubnav);
+})();
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-toggle-cx-ref]");
+  if (!btn) return;
+  const raw = document.body.classList.toggle("cx-use-raw");
+  document.querySelectorAll("[data-toggle-cx-ref]").forEach((b) => {
+    b.setAttribute("aria-checked", String(raw));
+  });
+  document.querySelectorAll(".chart-scroll[data-scroll-end]").forEach((el) => {
+    if (el.scrollWidth > el.clientWidth) el.scrollLeft = el.scrollWidth;
+  });
+});
+(function () {
+  // Slideshows: wrap the children of each .slides in a snapping track, with ‹ ›, a counter and a chip per slide.
+  for (const box of document.querySelectorAll(".slides")) {
+    const slides = [...box.children];
+    if (slides.length < 2) continue;
+    const track = document.createElement("div");
+    track.className = "slides-track"; track.tabIndex = 0;
+    track.setAttribute("role", "region");
+    track.setAttribute("aria-label", box.getAttribute("aria-label") || "Examples");
+    slides.forEach((s) => track.appendChild(s));
+    const bar = document.createElement("div"); bar.className = "slides-bar";
+    const button = (text, label) => { const b = document.createElement("button"); b.type = "button";
+      b.textContent = text; if (label) b.setAttribute("aria-label", label); return b; };
+    const prev = button("← Prev", "Previous example"), next = button("Next →", "Next example");
+    const count = document.createElement("span"); count.className = "count";
+    const chips = slides.map((s, i) => { const lab = s.querySelector(".lab");
+      const title = lab ? lab.textContent.replace(/^Example\s*·\s*/i, "") : "Example " + (i + 1);
+      const b = button((i + 1) + " · " + title);
+      b.className = "chip"; b.addEventListener("click", () => go(i)); return b; });
+    const nav = document.createElement("span"); nav.className = "nav-group";
+    nav.append(prev, count, next);
+    bar.append(...chips, nav);
+    box.append(bar, track);
+    const step = () => slides.length > 1 ? slides[1].offsetLeft - slides[0].offsetLeft : track.clientWidth;
+    const index = () => Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / step())));
+    const go = (i) => track.scrollTo({ left: i * step(), behavior: "smooth" });
+    const show = () => { const i = index();
+      count.textContent = (i + 1) + " / " + slides.length;
+      prev.disabled = i === 0; next.disabled = i === slides.length - 1;
+      chips.forEach((c, k) => c.setAttribute("aria-current", k === i ? "true" : "false")); };
+    prev.addEventListener("click", () => go(index() - 1));
+    next.addEventListener("click", () => go(index() + 1));
+    track.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") { e.preventDefault(); go(index() - 1); }
+      if (e.key === "ArrowRight") { e.preventDefault(); go(index() + 1); } });
+    let pending = false;
+    track.addEventListener("scroll", () => { if (!pending) { pending = true;
+      requestAnimationFrame(() => { pending = false; show(); }); } });
+    show();
+  }
+})();
+</script>
+
+</body>
+</html>
