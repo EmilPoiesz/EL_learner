@@ -17,6 +17,7 @@ from learner.el_types import GCI
 from learner.hypothesis import Hypothesis
 from learner.oracles.base import STEPS
 from utils.experiment.evaluation import OracleSnapshot, RunOutcome, score_run
+from utils.llm.llm_backend import API_BACKENDS
 
 if TYPE_CHECKING:
     import argparse
@@ -425,8 +426,15 @@ def print_llm_header(
     """Print the run configuration banner before starting an ``LLMOracle`` session."""
     section(f"EL Learner — LLMOracle (signature)  ({args.model})")
     print(f"\n  Ontology : {args.ontology}")
-    print(f"  Device   : {args.device}")
-    print(f"  Backend  : {args.backend}")
+    if args.backend in API_BACKENDS:
+        print(f"  Backend  : {args.backend} (remote API)")
+        if getattr(args, "api_base", None):
+            print(f"  API base : {args.api_base}")
+        if getattr(args, "api_key_env", None):
+            print(f"  Key env  : {args.api_key_env}")
+    else:
+        print(f"  Device   : {args.device}")
+        print(f"  Backend  : {args.backend}")
     print(f"  MQs      : {query_settings.mq.describe()}")
     print(f"  Max new tokens : {query_settings.max_new_tokens}")
     if query_settings.temperature > 0:
@@ -455,9 +463,11 @@ def print_llm_header(
             repair_line += "; weakening prunes refuted sub-parts inside existential fillers"
         print(f"  Repair   : {repair_line}")
     if not thinking:
-        print("  Thinking : off (enable_thinking=False in the chat template)")
+        detail = "thinking disabled" if args.backend in API_BACKENDS else "enable_thinking=False in the chat template"
+        print(f"  Thinking : off ({detail})")
     if args.reasoning_effort:
-        print(f"  Reasoning: {args.reasoning_effort} (reasoning_effort in the chat template)")
+        detail = "API reasoning effort" if args.backend in API_BACKENDS else "reasoning_effort in the chat template"
+        print(f"  Reasoning: {args.reasoning_effort} ({detail})")
 
 
 def evaluate_and_report(

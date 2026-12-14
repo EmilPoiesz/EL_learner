@@ -17,6 +17,7 @@ Usage
   # LLMOracle (signature-only, direct LLM equivalence queries)
   python run.py --oracle signature --ontology ontologies/animals.owl --model <hf-model>
   python run.py --oracle signature --ontology ontologies/animals.owl --model <hf-model> --backend hf --device mps
+  python run.py --oracle signature --ontology ontologies/animals.owl --backend api --model <model-id>
 
   # From a JSON run configuration (utils/experiment/config_schema.py)
   python run.py --config run.json --ontology ontologies/animals.owl --seed 0 --model <hf-model>
@@ -133,6 +134,7 @@ def run_llm(
     file's signature, then evaluate H against the file post-learning."""
     from learner.oracles.llm_oracle import LLMOracle
     from utils.el.owl_parser import extract_ontology, extract_signature
+    from utils.llm.llm_backend import API_BACKENDS
     from utils.reasoning.elk_reasoner import ELKReasoner
     from utils.reasoning.java_utils import build_classpath
 
@@ -140,6 +142,7 @@ def run_llm(
     java_dir = os.path.join(PROJECT_ROOT, "java")
     thinking = args.thinking
     settings = learner_settings(args)
+    is_api = args.backend in API_BACKENDS
     print_llm_header(args, query_settings, settings, thinking=thinking)
 
     classpath = build_classpath(java_dir)
@@ -150,7 +153,10 @@ def run_llm(
         print("\n  Starting ELK H-reasoner …")
         with ELKReasoner(classpath) as h_reasoner:
             print("  H-reasoner ready.")
-            print(f"\n  Loading model '{args.model}' …")
+            if is_api:
+                print(f"\n  Connecting to {args.backend} API model '{args.model}' …")
+            else:
+                print(f"\n  Loading model '{args.model}' …")
             with LLMOracle(
                 model_name_or_path=args.model,
                 signature=classes,
@@ -161,9 +167,11 @@ def run_llm(
                 backend=args.backend,
                 thinking=thinking,
                 reasoning_effort=args.reasoning_effort,
+                api_base=args.api_base,
+                api_key_env=args.api_key_env,
                 verbose=args.verbose,
             ) as oracle:
-                print("  Model loaded.")
+                print("  API backend ready." if is_api else "  Model loaded.")
                 print(f"  Σ = {sorted(oracle.signature)}")
                 print(f"  Roles = {sorted(roles)}")
                 print()

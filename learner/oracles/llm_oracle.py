@@ -1,7 +1,8 @@
 """
 LLMOracle: an Oracle whose membership and equivalence queries are answered by
-a local language model (vLLM or HuggingFace via ``utils/llm/llm_backend.py``), with
-H-entailment delegated to ``ELKReasoner`` (ELK).
+a language model (local vLLM / HuggingFace or remote OpenAI-compatible HTTP API
+via ``utils/llm/llm_backend.py``), with H-entailment delegated to
+``ELKReasoner`` (ELK).
 
 Reading order: ``LLMOracle`` (init, MQ, EQ, cleanup) first, followed by its
 configuration dataclasses (``MQSettings``, ``EQSettings``, ``QuerySettings``)
@@ -59,7 +60,8 @@ def query_kind(label: str) -> str:
 # ------------------------------------------------------------------
 
 class LLMOracle(Oracle):
-    """Oracle backed by a local language model for O-entailment (MQ/EQ) and ELK for H-entailment."""
+    """Oracle backed by a local or remote API language model for O-entailment (MQ/EQ)
+    and ELK for H-entailment."""
 
     def __init__(
         self,
@@ -73,6 +75,9 @@ class LLMOracle(Oracle):
         backend: str = "vllm",
         thinking: bool = True,
         reasoning_effort: str | None = None,
+        api_base: str | None = None,
+        api_key: str | None = None,
+        api_key_env: str | None = None,
         engine: LLMBackend | None = None,
         cache: LLMCache | None = None,
         verbose: bool = False,
@@ -106,6 +111,9 @@ class LLMOracle(Oracle):
             thinking=thinking,
             reasoning_effort=reasoning_effort,
             seeded=bool(self._sampling or cfg.eq.temperature > 0),
+            api_base=api_base,
+            api_key=api_key,
+            api_key_env=api_key_env,
         )
         self._cache = cache if cache is not None else LLMCache(
             enabled=os.getenv("LLM_CACHE_ENABLED", "1") != "0",

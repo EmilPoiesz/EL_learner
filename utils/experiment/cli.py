@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from learner.el_algorithm import LearnerSettings
 from learner.repair import HypothesisRepairer
 from utils.experiment.reporting import ReportSpec
+from utils.llm.llm_backend import API_BACKENDS, BACKENDS
 
 if TYPE_CHECKING:
     from learner.oracles.llm_oracle import QuerySettings
@@ -112,16 +113,25 @@ def build_parser() -> argparse.ArgumentParser:
     llm_grp = parser.add_argument_group("LLMOracle options")
     llm_grp.add_argument(
         "--model", default=None,
-        help="HuggingFace model name or local path (needed with --oracle signature).",
+        help="Model name or local path (HuggingFace/local path for vllm/hf, or model ID for API backends; "
+             "needed with --oracle signature).",
     )
     llm_grp.add_argument(
         "--device", default="cpu",
         help="Inference device: cpu, cuda, or mps (used with --backend hf).",
     )
     llm_grp.add_argument(
-        "--backend", choices=["vllm", "hf"], default="vllm",
-        help="LLM inference backend: 'vllm' (default; GPU with prefix caching) or 'hf' "
-             "(HuggingFace transformers.pipeline; CPU/MPS compatible).",
+        "--backend", choices=list(BACKENDS), default="vllm",
+        help="LLM inference backend: 'vllm' (default GPU with prefix caching), 'hf' (HuggingFace "
+             "pipeline on CPU/MPS), or 'api' (remote OpenAI-compatible HTTP API).",
+    )
+    llm_grp.add_argument(
+        "--api-base", default=None, metavar="URL",
+        help="Base URL for --backend api (default: LLM_API_BASE or https://gpt.uio.no/api/v1).",
+    )
+    llm_grp.add_argument(
+        "--api-key-env", default=None, metavar="VAR",
+        help="Name of the environment variable (or .env entry) holding the API key (default: LLM_API_KEY).",
     )
     llm_grp.add_argument(
         "--max-new-tokens", type=_count, default=None, metavar="N",
@@ -250,6 +260,11 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -
         parser.error("--refutations-to-persist needs --repair")
     if args.prune_fillers and not args.repair:
         parser.error("--prune-fillers needs --repair")
+    # For remote API configs, allow 'model' in JSON to satisfy --model without repeating it on the CLI.
+    if args.model is None and config_resolved is not None and args.backend in API_BACKENDS:
+        cfg_model = config_resolved.get("model")
+        if isinstance(cfg_model, str) and cfg_model:
+            args.model = cfg_model
     args._config_resolved = config_resolved
     return args
 
@@ -302,15 +317,24 @@ def query_settings(args: argparse.Namespace) -> QuerySettings:
 
 def build_run_meta(args: argparse.Namespace) -> dict:
     """Build top-level run metadata recorded in ``result.json``."""
-    return {
+    model_meta = None
+    if args.model:
+        if args.backend in API_BACKENDS:
+            model_meta = args.model
+        else:
+            model_meta = os.path.basename(args.model.rstrip("/"))
+    meta = {
         "oracle": args.oracle,
         "backend": args.backend if args.oracle == "signature" else None,
         "ontology": args.ontology,
         "seed": args.seed,
-        "model": os.path.basename(args.model.rstrip("/")) if args.model else None,
+        "model": model_meta,
         "config_path": args.config,
         "config_resolved": getattr(args, "_config_resolved", None),
     }
+    if args.oracle == "signature" and args.backend in API_BACKENDS and args.api_base:
+        meta["api_base"] = args.api_base
+    return meta
 
 
 def report_spec(args: argparse.Namespace, project_root: str) -> ReportSpec:

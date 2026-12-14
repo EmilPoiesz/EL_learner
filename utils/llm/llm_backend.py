@@ -1,9 +1,9 @@
 """
-Local LLM inference backends (vLLM and HuggingFace ``transformers.pipeline``)
-and model-agnostic generation helpers.
+LLM inference backends — local (vLLM, HuggingFace ``transformers.pipeline``) and
+remote OpenAI-compatible HTTP API (``api``) — plus model-agnostic generation helpers.
 
-Keeps model loading, KV-cache sizing, chat-template capability detection,
-sampling RNG isolation, and token counting separate from ``LLMOracle``'s
+Keeps model loading, API transport, KV-cache sizing, chat-template capability
+detection, sampling RNG isolation, and token counting separate from ``LLMOracle``'s
 ontology-querying logic.
 """
 
@@ -19,9 +19,13 @@ import random
 
 logger = logging.getLogger(__name__)
 
-# Inference backend: "vllm" (default: PagedAttention + prefix caching on GPU) or
-# "hf" (HuggingFace transformers.pipeline; works on CPU/MPS and matches pre-vLLM runs).
-BACKENDS = ("vllm", "hf")
+# Inference backends:
+# - local: "vllm" (default: PagedAttention + prefix caching on GPU),
+#          "hf" (HuggingFace transformers.pipeline; works on CPU/MPS and matches pre-vLLM runs).
+# - remote: "api" (OpenAI-compatible HTTP API, defaulting to https://gpt.uio.no/api/v1).
+LOCAL_BACKENDS = ("vllm", "hf")
+API_BACKENDS = ("api",)
+BACKENDS = LOCAL_BACKENDS + API_BACKENDS
 
 # Seed offset isolating fresh repair sampling streams from the main sampling stream.
 _REPAIR_SEED_OFFSET = 1_000_003
@@ -476,14 +480,29 @@ def create_backend(
     thinking: bool = True,
     reasoning_effort: str | None = None,
     seeded: bool = False,
+    api_base: str | None = None,
+    api_key: str | None = None,
+    api_key_env: str | None = None,
 ) -> LLMBackend:
-    """Create a local LLM inference backend (``"vllm"`` or ``"hf"``).  *reasoning_effort*
-    goes to the chat template (gpt-oss reads it; other templates ignore it)."""
+    """Create a local (``"vllm"``, ``"hf"``) or remote API (``"api"``) LLM inference backend.
+    *reasoning_effort* goes to the chat template on local models (gpt-oss reads it; other
+    templates ignore it) or the request payload on the API backend."""
     if backend not in BACKENDS:
         raise ValueError(f"backend must be one of {BACKENDS}, not {backend!r}")
     template_kwargs = {} if thinking else {"enable_thinking": False}
     if reasoning_effort is not None:
         template_kwargs["reasoning_effort"] = reasoning_effort
+    if backend in API_BACKENDS:
+        from utils.llm.api_backend import APIBackend
+
+        return APIBackend(
+            model_name_or_path,
+            seed=seed,
+            template_kwargs=template_kwargs,
+            api_base=api_base,
+            api_key=api_key,
+            api_key_env=api_key_env,
+        )
     if backend == "vllm":
         return VLLMBackend(
             model_name_or_path,

@@ -1,1 +1,1 @@
-"""Local LLM inference backends (vLLM / HuggingFace) and the response cache."""
+"""LLM inference backends (local vLLM/HuggingFace, remote OpenAI-compatible API) and the response cache."""
