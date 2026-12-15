@@ -316,9 +316,18 @@ svg.fl { width: min(calc(100vw - 380px), max(var(--w, 960px), calc((100vh - 200p
 .fl-ex-item[open][data-path] > summary:hover::before,
 .fl-ex-item[open][data-path] > summary:focus-visible::before { color: var(--accent); }
 .fl-example ol { margin: 0; padding-left: 1.3em; display: grid; gap: 10px; }
-.fl-ex-given { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0 0 12px; }
+.fl-ex-given { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; margin: 0 0 12px; }
 .fl-ex-given dt { font-weight: 600; }
 .fl-ex-given dd { margin: 0; }
+.fl-set { position: relative; display: inline-block; padding: 0 14px; }
+.fl-brace { position: absolute; top: 0; bottom: 0; width: 10px; height: 100%; display: block; color: var(--muted); overflow: visible; }
+.fl-brace-l { left: 0; }
+.fl-brace-r { right: 0; }
+.fl-brace path { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.fl-set-items { display: block; line-height: 1.45; padding: 2px 0; }
+.fl-set-inline { display: inline-flex; align-items: center; gap: 6px; }
+.fl-set-eq { white-space: nowrap; }
+.fl-qa-full { grid-column: 1 / -1; }
 .fl-ex-step { display: block; font-weight: 600; margin-bottom: 2px; }
 .fl-ex-qa { display: grid; grid-template-columns: 1fr 3.4em; gap: 1px 10px; color: var(--muted); }  /* answers line up across steps */
 .fl-ex-qa .yes { color: var(--ok); font-weight: 600; }
