@@ -6,13 +6,12 @@ A configuration nests like the setup it describes::
     {
       "model": "Qwen3-14B",
       "ontologies": ["animals", "university"], "seeds": [0, 1, 2, 3, 4],
-      "learner": {"phase1": false, "max_eqs": 50, "max_failed_eqs": 5, "repair": true},
+      "learner": {"phase1": false, "max_eqs": 30, "repair": true},
       "oracle": {
         "kind": "signature",
         "backend": "vllm",
         "eq": {
-          "counterexample": {"temperature": 1.0, "memory": true, "none": true},
-          "check": {"domain": "names"}
+          "counterexample": {"temperature": 1.0, "attempts": 10, "mask": 1}
         }
       }
     }
@@ -39,9 +38,12 @@ META_KEYS = ("experiment", "description", "based_on", "extends")
 
 # Legacy fixed/dismissed keys retained so historical experiment configs load cleanly.
 DEPRECATED_KEYS: frozenset[str] = frozenset({
+    "learner.max_failed_eqs",
     "learner.repair_majority",
     "learner.repair_at_once",
     "learner.refuted_per_repair",
+    "learner.refutations_to_persist",
+    "learner.prune_fillers",
     "learner.repair_until_confirmed",
     "oracle.mq.prompt",
     "oracle.mq.asked_as",
@@ -52,10 +54,16 @@ DEPRECATED_KEYS: frozenset[str] = frozenset({
     "oracle.eq.judge",
     "oracle.eq.language",
     "oracle.eq.counterexample.prompt",
+    "oracle.eq.counterexample.memory",
+    "oracle.eq.counterexample.none",
+    "oracle.eq.counterexample.explain",
     "oracle.eq.counterexample.explain_form",
+    "oracle.eq.counterexample.el_rules",
     "oracle.eq.check.asked_as",
     "oracle.eq.check.system",
     "oracle.eq.check.question",
+    "oracle.eq.check.domain",
+    "oracle.eq.check.override_refuted",
 })
 
 GROUP_KEYS: tuple[str, ...] = (
@@ -65,7 +73,7 @@ GROUP_KEYS: tuple[str, ...] = (
     "oracle.mq",        # retained so historical configs with deprecated oracle.mq.* keys load
     "oracle.eq",
     "oracle.eq.counterexample",
-    "oracle.eq.check",
+    "oracle.eq.check",  # retained so historical configs with deprecated oracle.eq.check.* keys load
 )
 
 
@@ -97,22 +105,12 @@ OPTIONS: tuple[Option, ...] = (
     Option("learner.phase1", "bool", "Start with Phase 1 (MQ for every ordered pair of concept names).",
            flag="--no-phase1", default=True, invert=True),
     Option("learner.max_eqs", "int", "Maximum equivalence queries per run.", flag="--max-eqs", nullable=True),
-    Option("learner.max_failed_eqs", "int", "Consecutive failed EQs tolerated before stopping.",
-           flag="--max-failed-eqs", default=0),
     Option("learner.reuse_counterexamples", "bool",
            "Reprocess a counterexample while H still misses it after an extending round.",
            flag="--reuse-counterexamples", default=False),
     Option("learner.repair", "bool",
            "Dispute and weaken H axioms immediately during an EQ when a proposal already follows from H.",
            flag="--repair", default=False),
-    Option("learner.refutations_to_persist", "int",
-           "With learner.repair: refutations a statement needs before its refutation lasts the run "
-           "(1: every refutation does; above 1, one below the count is lifted before the next EQ).",
-           flag="--refutations-to-persist", default=1),
-    Option("learner.prune_fillers", "bool",
-           "With learner.repair: prune only the refuted sub-parts inside existential fillers "
-           "instead of dropping the whole existential conjunct.",
-           flag="--prune-fillers", default=False),
     Option("learner.saturation", "choice", "Order and pruning strategy for right-side saturation.",
            flag="--saturation", default="paper", choices=("paper", "hierarchy")),
     # --- Oracle ---
@@ -146,34 +144,15 @@ OPTIONS: tuple[Option, ...] = (
     Option("oracle.eq.counterexample.temperature", "float",
            "Sampling temperature for counterexample prompts only (0: inherit oracle.temperature).",
            flag="--eq-temperature", default=0.0),
-    Option("oracle.eq.counterexample.memory", "bool",
-           "List earlier rejected counterexamples in subsequent EQ prompts.",
-           flag="--eq-memory", default=False),
     Option("oracle.eq.counterexample.mask", "int",
            "Number of accepted counterexamples in the initial masked phase (0: off).",
            flag="--eq-mask", default=0, minimum=0),
-    Option("oracle.eq.counterexample.none", "bool",
-           "Allow the one-word answer 'none' in the counterexample prompt to end learning.",
-           flag="--eq-none", default=True),
-    Option("oracle.eq.counterexample.explain", "bool",
-           "Include corrective guidance for rejected answers in EQ retry prompts.",
-           flag="--eq-explain", default=False),
-    Option("oracle.eq.counterexample.el_rules", "bool",
-           "State the EL grammar restrictions (SubClassOf/and/some only) upfront in the EQ prompt.",
-           flag="--eq-el-rules", default=False),
     Option("oracle.eq.counterexample.attempts", "int",
            "Maximum counterexample attempts per EQ.",
            flag="--eq-attempts", default=3, minimum=1),
     Option("oracle.eq.counterexample.max_new_tokens", "int",
            "Minimum generation token budget for counterexample prompts (never below oracle.max_new_tokens).",
            flag="--eq-max-new-tokens", nullable=True, minimum=1),
-    # --- Oracle EQ check ---
-    Option("oracle.eq.check.domain", "choice", "Optional domain-vocabulary note in the MQ system prompt.",
-           flag="--eq-check-domain", default="off", choices=("off", "names")),
-    Option("oracle.eq.check.override_refuted", "bool",
-           "Ask the model during the EQ check even when a proposal implies a refuted statement, "
-           "releasing those refutations from R if confirmed.",
-           flag="--eq-override-refuted", default=False),
 )
 
 BY_KEY: dict[str, Option] = {o.key: o for o in OPTIONS}

@@ -48,7 +48,6 @@ class LearningLoopController:
         self.on_round = on_round
 
         self.iteration = 0                                     # EQs asked so far
-        self.failed_eqs = 0                                    # EQs in a row without a usable answer
         self.unproductive: Optional[tuple[GCI, int]] = None    # progress guard: the last unproductive
                                                                # counterexample, and H.version then
         self.stopped = False                                   # set when learning ends (_stop)
@@ -212,7 +211,7 @@ class LearningLoopController:
     # --- EQ polling, progress guard, and round-event emission --------------------------
 
     def _poll_eq(self) -> Optional[GCI]:
-        """Ask one fresh EQ, enforcing ``max_eqs`` and ``max_failed_eqs``."""
+        """Ask one fresh EQ, enforcing ``max_eqs``."""
         if self.iteration >= self.settings.max_eqs:
             self._stop(
                 EventKind.MAX_EQS, None, logging.WARNING,
@@ -221,26 +220,14 @@ class LearningLoopController:
             )
             return None
 
-        # Before the EQ: refutations below the run's threshold are lifted
-        # (learner.refutations_to_persist; with the default 1, none ever is).
-        self._record(self.repairer.lift_refutations(self.oracle, self.iteration + 1))
-
         # Line 3: the teacher answers the EQ; with repair, a proposal of its that already
         # follows from H goes to the repair during the EQ (the callback).
         try:
             with step(Step.EQ):
                 answer = self.oracle.EQ(self.H.axioms, repair=self._repair_callback(self.iteration + 1))
-        except OracleError as exc:
+        except OracleError:
             self.iteration += 1
-            self.failed_eqs += 1
-            if self.failed_eqs > self.settings.max_failed_eqs:
-                raise
-            logger.warning(
-                "EQ %d gave no usable answer (%s); failed EQ %d of %d allowed in a row, asking again.",
-                self.iteration, exc, self.failed_eqs, self.settings.max_failed_eqs,
-            )
-            self._emit(EventKind.FAILED_EQ, reason=str(exc))
-            return None
+            raise
 
         if answer.kind is EQAnswerKind.COMPLETE:
             self._stop(
@@ -250,7 +237,6 @@ class LearningLoopController:
             return None
 
         self.iteration += 1
-        self.failed_eqs = 0
         if answer.kind is EQAnswerKind.REPAIRED:
             return self._after_repair(answer.counterexample)
 
@@ -314,7 +300,6 @@ class EventKind(StrEnum):
 
     LEARNED = "learned"                 # a round added α (or decomposition links) to H
     REPAIRED = "repaired"               # a repair from a proposal changed H
-    FAILED_EQ = "failed_eq"             # an EQ gave no usable answer, tolerated (max_failed_eqs)
     COMPLETE = "complete"               # the EQ found H complete: learning ends
     MAX_EQS = "max_eqs"                 # the EQ budget is used up: learning ends
     STOPPED = "stopped"                 # learning ended early, for the event's reason

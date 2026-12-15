@@ -275,11 +275,7 @@ def test_46_phase1_off_h_starts_empty(phase1, expected_mqs):
     assert oracle.hypotheses == [{GCI(A, B)} if phase1 else set()]
 
 
-@pytest.mark.parametrize("max_failed_eqs, expected_eqs, expected_h", [
-    (0, 1, set()),            # the first failed EQ ends learning, as before
-    (1, 3, {GCI(A, B)}),      # EQ 1 fails, EQ 2 gives A ⊑ B, EQ 3 says H ≡ O
-])
-def test_47_failed_eqs_tolerated(caplog, max_failed_eqs, expected_eqs, expected_h):
+def test_47_failed_eq_stops_learning(caplog):
     class MockOracle(FakeOracle):
         signature = {"A", "B"}
 
@@ -295,9 +291,10 @@ def test_47_failed_eqs_tolerated(caplog, max_failed_eqs, expected_eqs, expected_
 
     oracle = MockOracle()
     with caplog.at_level("WARNING", logger="learner"):
-        H = learn_el_terminology(oracle, LearnerSettings(max_eqs=10, phase1=False, max_failed_eqs=max_failed_eqs)).H
-    assert oracle.eq_count == expected_eqs
-    assert H == expected_h
+        result = learn_el_terminology(oracle, LearnerSettings(max_eqs=10, phase1=False))
+    assert oracle.eq_count == 1
+    assert result.H == set()
+    assert result.ended.event == "stopped"
 
 
 # ===========================================================================
@@ -435,11 +432,9 @@ def test_74_learned_event_reports_only_what_was_added(monkeypatch):
 def test_75_learner_settings_validation():
     with pytest.raises(ValueError, match="max_eqs"):
         LearnerSettings(max_eqs=-1)
-    with pytest.raises(ValueError, match="max_failed_eqs"):
-        LearnerSettings(max_failed_eqs=-1)
     with pytest.raises(ValueError, match="saturation"):
         LearnerSettings(saturation="invalid")
-    assert LearnerSettings(max_eqs=0, max_failed_eqs=0, saturation="hierarchy").saturation == "hierarchy"
+    assert LearnerSettings(max_eqs=0, saturation="hierarchy").saturation == "hierarchy"
 
 
 def test_87_progress_guard_forgets_after_h_changed(monkeypatch):

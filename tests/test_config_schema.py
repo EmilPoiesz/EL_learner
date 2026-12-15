@@ -68,11 +68,9 @@ def test_1_catalogue_matches_parser():
 
 
 def test_2_choices_are_the_codes():
-    from learner.prompts.llm_prompts import CHECK_DOMAINS
     from utils.llm.llm_backend import BACKENDS
     choices = lambda key: list(BY_KEY[key].choices)
     assert choices("oracle.backend") == list(BACKENDS)
-    assert choices("oracle.eq.check.domain") == list(CHECK_DOMAINS)
     for opt in OPTIONS:
         assert opt.help, opt.key
         if opt.kind == "choice":
@@ -81,7 +79,7 @@ def test_2_choices_are_the_codes():
 
 @pytest.mark.parametrize("change, message", [
     ({"oracle": {"kind": "signature", "eq": {"chek": {}}}}, "oracle.eq.chek: unknown key; expected one of"),
-    ({"oracle": {"kind": "signature", "eq": {"check": {"domain": "full"}}}}, "oracle.eq.check.domain: 'full' is not one of"),
+    ({"learner": {"saturation": "full"}}, "learner.saturation: 'full' is not one of"),
     ({"learner": {"phase1": "no"}}, "learner.phase1: expected true or false"),
     ({"learner": {"max_eqs": -1}}, "learner.max_eqs: expected a whole number"),
     ({"seeds": []}, "seeds: expected a non-empty list"),
@@ -112,14 +110,14 @@ def test_3_required_and_valid(tmp_path):
 
 def test_4_to_argv():
     argv = config_schema.to_argv(STANDARD)
-    assert "--no-phase1" in argv and "--eq-memory" in argv
+    assert "--no-phase1" in argv
     for flag in ("--model", "--ontology", "--seed", "--cluster"):
         assert flag not in argv                     # job options, or several to pick from
-    expected = {"--max-eqs": "50", "--max-failed-eqs": "5", "--oracle": "signature",
+    expected = {"--max-eqs": "50", "--oracle": "signature",
                 "--eq-temperature": "1.0", "--eq-attempts": "3"}
     flags = [a for a in argv if a.startswith("--")]
-    assert set(flags) == set(expected) | {"--no-phase1", "--eq-memory"}
-    rest = [a for a in argv if a not in ("--no-phase1", "--eq-memory")]
+    assert set(flags) == set(expected) | {"--no-phase1"}
+    rest = [a for a in argv if a != "--no-phase1"]
     assert dict(zip(rest[::2], rest[1::2])) == expected
     one = {**STANDARD, "ontologies": ["animals"], "seeds": [3],
            "learner": {"phase1": True}, "oracle": {"kind": "signature", "max_new_tokens": None}}
@@ -133,7 +131,7 @@ def test_5_cli_config_then_command_line(tmp_path):
     args = cli.parse_args(parser, ["--config", path, "--ontology", "ontologies/university.owl",
                                     "--seed", "2", "--eq-attempts", "7"])
     assert (args.oracle, args.eq_temperature) == ("signature", 1.0)
-    assert args.no_phase1 and args.eq_memory and args.max_failed_eqs == 5
+    assert args.no_phase1
     assert args.eq_attempts == 7                     # the command line wins
     assert (args.ontology, args.seed) == ("ontologies/university.owl", 2)
     plain = cli.parse_args(parser, ["--oracle", "signature"])
@@ -191,9 +189,9 @@ def test_9_review_fixes(tmp_path, capsys):
     assert (args.ontology, args.seed) == ("ontologies/animals.owl", 1)
 
     args = cli.parse_args(parser, ["--config", path, "--ontology", "ontologies/animals.owl", "--seed", "0",
-                                    "--no-eq-memory", "--phase1"])
-    assert not args.eq_memory and not args.no_phase1
-    assert cli.parse_args(parser, ["--eq-memory", "--no-phase1"]).no_phase1
+                                    "--phase1"])
+    assert not args.no_phase1
+    assert cli.parse_args(parser, ["--no-phase1"]).no_phase1
     # The flags' old names (--no-precompute, --precompute) still work.
     assert cli.parse_args(parser, ["--no-precompute"]).no_phase1
     assert not cli.parse_args(parser, ["--no-precompute", "--precompute"]).no_phase1
@@ -270,15 +268,13 @@ def test_14_deprecated_repair_keys_load_cleanly(tmp_path):
 
 
 def test_15_default_on_bool_turned_off(tmp_path):
-    off = {**STANDARD, "oracle": {**STANDARD["oracle"],
-                                  "eq": {**STANDARD["oracle"]["eq"],
-                                         "counterexample": {**STANDARD["oracle"]["eq"]["counterexample"], "none": False}}}}
+    off = {**STANDARD, "oracle": {**STANDARD["oracle"], "thinking": False}}
     argv = config_schema.to_argv(off)
-    assert "--no-eq-none" in argv and "--eq-none" not in argv
+    assert "--no-thinking" in argv and "--thinking" not in argv
     args = cli.parse_args(cli.build_parser(), ["--config", _write(tmp_path, off), "--ontology",
                                                   "ontologies/animals.owl", "--seed", "0"])
-    assert args.eq_none is False
-    assert "--eq-none" not in config_schema.to_argv(STANDARD)       # on, the default: no flag
+    assert args.thinking is False
+    assert "--thinking" not in config_schema.to_argv(STANDARD)      # on, the default: no flag
 
 
 def test_19_extends_inheritance_and_resolve(tmp_path, capsys):
@@ -359,16 +355,16 @@ def test_21_cli_get_requires_key(tmp_path, capsys):
     assert "usage" in capsys.readouterr().err
 
 
-def test_22_override_refuted_config_and_cli(tmp_path):
-    assert BY_KEY["oracle.eq.check.override_refuted"].default is False
-    assert "--eq-override-refuted" not in config_schema.to_argv(STANDARD)
-    cfg = json.loads(json.dumps(STANDARD))
-    cfg["oracle"]["eq"]["check"]["override_refuted"] = True
-    argv = config_schema.to_argv(cfg)
-    assert "--eq-override-refuted" in argv
-    args = cli.parse_args(
-        cli.build_parser(),
-        ["--config", _write(tmp_path, cfg, "ovr.json"), "--ontology", "ontologies/animals.owl", "--seed", "0"],
-    )
-    assert args.eq_override_refuted is True
-    assert cli.query_settings(args).eq.override_refuted is True
+def test_22_retired_standard_options_ignored_in_historical_configs(tmp_path):
+    legacy = json.loads(json.dumps(STANDARD))
+    legacy["learner"].update({"max_failed_eqs": 2, "refutations_to_persist": 3, "prune_fillers": True})
+    legacy["oracle"]["eq"]["counterexample"].update({"memory": True, "none": True, "explain": True, "el_rules": True})
+    legacy["oracle"]["eq"]["check"].update({"domain": "names", "override_refuted": True})
+    loaded = config_schema.load(_write(tmp_path, legacy, "legacy.json"))
+    argv = config_schema.to_argv(loaded)
+    for retired in (
+        "--max-failed-eqs", "--refutations-to-persist", "--prune-fillers",
+        "--eq-memory", "--eq-none", "--eq-explain", "--eq-el-rules",
+        "--eq-check-domain", "--eq-override-refuted",
+    ):
+        assert retired not in argv

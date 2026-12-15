@@ -316,7 +316,7 @@ def test_7_truncation_steps_down_reasoning_effort_in_eq_and_mq(tmp_path):
     cache = LLMCache(enabled=True, db_path=str(tmp_path / "eq_stepdown.db"))
     oracle = LLMOracle(
         "gpt-5", {"A", "B"}, lambda g: False,
-        settings=QuerySettings(max_new_tokens=64, eq=EQSettings(attempts=5, none=True)),
+        settings=QuerySettings(max_new_tokens=64, eq=EQSettings(attempts=5)),
         engine=eng, cache=cache,
     )
     ans1 = oracle.EQ(set())

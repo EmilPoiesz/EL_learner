@@ -128,10 +128,11 @@ def test_57_repair_refutes_a_filler_part_by_part():
                            {"Animal", "Bird", "Egg"})
     H = {GCI(_BIRD, lays(ELConcept(frozenset({"Animal", "Egg"}))))}
     result = _repair(oracle, H, GCI(_BIRD, lays(_EGG)))
-    # Only the part denied on its own is refuted: it blocks every filler holding Animal.
+    # Only the part denied on its own is refuted: fine-grained pruning keeps ∃lays.Egg in H
+    # while blocking every filler holding Animal.
     assert oracle.refuted == [GCI(_BIRD, lays(_ANIMAL))]
-    assert H == set()
-    assert result.confirmed == GCI(_BIRD, lays(_EGG))    # the proposal, confirmed, is learned next
+    assert H == {GCI(_BIRD, lays(_EGG))}
+    assert result.changed and result.confirmed is None and result.exit == RepairExit.STILL_IMPLIED
     assert oracle.MQ(GCI(_BIRD, lays(ELConcept(frozenset({"Animal", "Bird", "Egg"}))))) is False
 
 
@@ -282,16 +283,17 @@ def test_66_repair_during_eq():
 
 
 def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
-    # H holds the wrong Bird ⊑ ∃lays.(Animal ⊓ Egg).  EQ 1 proposes its correct core,
-    # Bird ⊑ ∃lays.Egg; the repair refutes Bird ⊑ ∃lays.Animal, which drops the whole
-    # filler, and confirms the proposal.  It is EQ 1's counterexample: learned in the same
-    # round, not left for a later one.  EQ 2 then finds H complete.
+    # H holds the 2-axiom chain Bird ⊑ Backbone, Backbone ⊑ Animal.  EQ 1 proposes
+    # Bird ⊑ Animal; repair refutes Bird ⊑ Backbone and drops it, so H now misses
+    # Bird ⊑ Animal, confirms it, and learns it in the same round.  EQ 2 finds H complete.
     import logging
-    proposal = GCI(_BIRD, _lays("Egg"))
+    proposal = GCI(_BIRD, _ANIMAL)
+    wrong = GCI(_BIRD, _BACKBONE)
+    chain = GCI(_BACKBONE, _ANIMAL)
 
     class AtOnce(_BeliefOracle):
         def _EQ(self, H):
-            if entails(H, proposal) and not entails(self.O, next(iter(H))):
+            if entails(H, proposal) and wrong in H:
                 repair = self.repair_proposal(proposal)
                 if repair is not None and repair.changed:
                     return None
@@ -300,14 +302,14 @@ def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
                     return gci
             return None
 
-    oracle = AtOnce({proposal}, set(), {"Animal", "Bird", "Egg"})
+    oracle = AtOnce({proposal, chain}, set(), {"Animal", "Backbone", "Bird"})
     with caplog.at_level(logging.INFO, logger="learner"):
         result = learn_el_terminology(
             oracle,
             LearnerSettings(max_eqs=10, phase1=False, repair=True),
-            initial_H={GCI(_BIRD, _lays("Animal", "Egg"))},
+            initial_H={wrong, chain},
         )
-    assert entails(result.H, proposal) and not entails(result.H, GCI(_BIRD, _lays("Animal")))
+    assert entails(result.H, proposal) and not entails(result.H, wrong)
     assert oracle.eq_count == 2
     assert "(the proposal the repair confirmed)" in caplog.text
     assert "reused" not in caplog.text                                  # learned in its own EQ's round
@@ -316,23 +318,25 @@ def test_68_repair_learns_the_confirmed_proposal_at_once(caplog):
 
 
 def test_69_repair_exits():
-    # The proposal Bird ⊑ ∃lays.Egg follows from the wrong Bird ⊑ ∃lays.(Animal ⊓ Egg).  The repair
-    # refutes Bird ⊑ ∃lays.Animal and drops the filler, so H misses the proposal; asked once more,
-    # the model denies it: "H changed", not learned.  A proposal whose parts the model all confirms
-    # leaves H unchanged.
-    proposal = GCI(_BIRD, _lays("Egg"))
+    # The proposal Bird ⊑ Animal follows from the chain Bird ⊑ Backbone, Backbone ⊑ Animal.
+    # Repair refutes Bird ⊑ Backbone and drops it so H misses the proposal; asked once more,
+    # the model denies it: "H changed", not learned.  A proposal whose parts the model all
+    # confirms leaves H unchanged.
+    proposal = GCI(_BIRD, _ANIMAL)
+    wrong = GCI(_BIRD, _BACKBONE)
+    chain = GCI(_BACKBONE, _ANIMAL)
 
     class Denies(_BeliefOracle):
         def _MQ_without_H(self, gci):
             return False if gci == proposal else super()._MQ_without_H(gci)
 
-    oracle = Denies({proposal}, set(), {"Animal", "Bird", "Egg"})
-    H = {GCI(_BIRD, _lays("Animal", "Egg"))}
+    oracle = Denies({proposal, chain}, set(), {"Animal", "Backbone", "Bird"})
+    H = {wrong, chain}
     result = _repair(oracle, H, proposal)
     assert result.changed and result.confirmed is None and result.exit == RepairExit.DENIED
     assert result.event["exit"] == RepairExit.DENIED
     # Every part confirmed: nothing refuted, H unchanged.
-    oracle = _BeliefOracle({proposal}, set(), {"Animal", "Bird", "Egg"})
+    oracle = _BeliefOracle({proposal}, set(), {"Animal", "Backbone", "Bird"})
     H = {proposal}
     result = _repair(oracle, H, proposal)
     assert not result.changed and result.exit == RepairExit.UNCHANGED
@@ -454,39 +458,7 @@ def test_78_repair_events_come_back_with_the_run():
     fresh = learn_el_terminology(_BeliefOracle(O, wrong, sig),
                                  LearnerSettings(max_eqs=10, phase1=False, repair=True))
     assert again.repairs == fresh.repairs and again.H == fresh.H
-    assert vars(repairer) == {"enforce_rounds": 20, "refutations_to_persist": 1, "prune_fillers": False}
-
-
-def test_90_refutations_lifted_below_the_count():
-    # A refutation lasts the run only once its statement has been refuted k times; before
-    # that it is lifted before the next EQ, and a later refutation counts again.
-    A, C_ = (ELConcept(frozenset({n})) for n in "AC")
-    oracle = _BeliefOracle(set(), set(), {"A", "C"})
-    ac = GCI(A, C_)
-    assert oracle.refute(ac) and oracle.refutation_counts[ac] == 1
-    assert HypothesisRepairer().lift_refutations(oracle, 2) is None           # k = 1: kept
-    assert oracle.refuted == [ac]
-    k2 = HypothesisRepairer(refutations_to_persist=2)
-    event = k2.lift_refutations(oracle, 2)                                       # refuted once: lifted
-    assert oracle.refuted == [] and [label for label, _ in event["notes"]] == ["lifted"]
-    ev = {"refuted": [], "culprits": [], "weakened": []}
-    assert k2.record_refutation(ac, oracle, ev)                                  # refuted again: 2
-    assert ev["notes"][0][0] == "permanent" and oracle.refutation_counts[ac] == 2
-    assert k2.lift_refutations(oracle, 3) is None and oracle.refuted == [ac]    # it stays
-    oracle.start_run()
-    assert oracle.refuted == [] and not oracle.refutation_counts
-    with pytest.raises(ValueError):
-        HypothesisRepairer(refutations_to_persist=0)
-
-
-def test_91_learning_with_refutations_to_persist():
-    lays = lambda f: ELConcept(existentials=frozenset({("lays", f)}))
-    O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, lays(_EGG))}
-    oracle = _BeliefOracle(O, {GCI(_BIRD, _BACKBONE)}, {"Animal", "Backbone", "Bird", "Egg"})
-    settings = LearnerSettings(max_eqs=10, phase1=False, repair=HypothesisRepairer(refutations_to_persist=2))
-    H = learn_el_terminology(oracle, settings).H
-    assert all(entails(H, ax) for ax in O)
-    assert not entails(H, GCI(_BIRD, _BACKBONE))
+    assert vars(repairer) == {"enforce_rounds": 20}
 
 
 def test_92_prune_fillers_depth1_depth2_and_compound_fallback():
@@ -495,7 +467,7 @@ def test_92_prune_fillers_depth1_depth2_and_compound_fallback():
     oracle = _BeliefOracle(set(), set(), {"Animal", "Bird", "Egg"})
     oracle.refute(GCI(_BIRD, _lays("Animal")))
     ax = GCI(_BIRD, ELConcept(frozenset({"Animal"}), frozenset({("lays", ELConcept(frozenset({"Animal", "Egg"})))})))
-    pruner = HypothesisRepairer(prune_fillers=True)
+    pruner = HypothesisRepairer()
     weaker, changed = pruner._drop_refuted_conjuncts(ax, oracle)
     expected = GCI(_BIRD, ELConcept(frozenset({"Animal"}), frozenset({("lays", _EGG)})))
     assert changed and weaker == expected
@@ -520,23 +492,20 @@ def test_92_prune_fillers_depth1_depth2_and_compound_fallback():
 
 def test_93_repair_with_prune_fillers_keeps_valid_sibling_in_place():
     # H has Bird ⊑ Animal ⊓ ∃lays.(Animal ⊓ Egg); proposal is Bird ⊑ ∃lays.Egg.
-    # With prune_fillers=True, repair removes only Animal from the filler, so H directly
-    # becomes Bird ⊑ Animal ⊓ ∃lays.Egg and exits STILL_IMPLIED without re-asking or re-learning.
+    # Repair removes only Animal from the filler, so H directly becomes
+    # Bird ⊑ Animal ⊓ ∃lays.Egg and exits STILL_IMPLIED without re-asking or re-learning.
     O = {GCI(_BIRD, _ANIMAL), GCI(_BIRD, _lays("Egg"))}
     bad = GCI(_BIRD, ELConcept(frozenset({"Animal"}), frozenset({("lays", ELConcept(frozenset({"Animal", "Egg"})))})))
     oracle = _BeliefOracle(O, {bad}, {"Animal", "Bird", "Egg"})
     H = Hypothesis({bad}, oracle.h_reasoner)
     proposal = GCI(_BIRD, _lays("Egg"))
-    res = HypothesisRepairer(prune_fillers=True).repair_from_proposal(H, proposal, oracle, eq=1)
+    res = HypothesisRepairer().repair_from_proposal(H, proposal, oracle, eq=1)
     assert res.changed and res.exit == RepairExit.STILL_IMPLIED and res.confirmed is None
     assert H.entails(proposal) and not H.entails(GCI(_BIRD, _lays("Animal")))
     assert H.axioms == {GCI(_BIRD, ELConcept(frozenset({"Animal"}), frozenset({("lays", _EGG)})))}
 
 
 def test_94_reported_refuted_list_is_the_one_at_the_end_of_the_run():
-    # With refutations_to_persist above 1 the refuted list can end empty while the repair
-    # events refuted statements (they were lifted): the report gives the list as it ended,
-    # not every statement the events ever refuted.
     from utils.experiment.reporting import refuted_statements
 
     refuted_then_lifted = [{"eq": 3, "refuted": ["Bird ⊑ Backbone"]},
@@ -549,7 +518,7 @@ def test_94_reported_refuted_list_is_the_one_at_the_end_of_the_run():
 def test_94_dispute_asks_filler_parts_before_compound():
     # Case A: model mistakenly answers True to the compound Bird ⊑ ∃lays.(Egg ⊓ Meat),
     # but False to Bird ⊑ ∃lays.Meat on its own. Asking filler parts first catches Meat
-    # without ever asking the compound, and prune_fillers keeps Bird ⊑ ∃lays.Egg.
+    # without ever asking the compound, and filler pruning keeps Bird ⊑ ∃lays.Egg.
     bird = _BIRD
     egg_meat = _lays("Egg", "Meat")
     lays_egg = GCI(bird, _lays("Egg"))
@@ -567,7 +536,7 @@ def test_94_dispute_asks_filler_parts_before_compound():
     O = {lays_egg}
     oracle_a = _CompoundAcceptingOracle(O, {compound}, signature={"Bird", "Egg", "Meat"})
     H_a = {compound}
-    res_a = HypothesisRepairer(prune_fillers=True).repair_from_proposal(
+    res_a = HypothesisRepairer().repair_from_proposal(
         Hypothesis(H_a, oracle_a.h_reasoner), lays_egg, oracle_a, 1
     )
     assert res_a.changed
@@ -591,7 +560,7 @@ def test_94_dispute_asks_filler_parts_before_compound():
 
     oracle_b = _ComboDenyingOracle({hp_bb, hp_wing}, {hp_both}, signature={"Bird", "Backbone", "Wing"})
     H_b = {hp_both}
-    res_b = HypothesisRepairer(prune_fillers=True).repair_from_proposal(
+    res_b = HypothesisRepairer().repair_from_proposal(
         Hypothesis(H_b, oracle_b.h_reasoner), hp_wing, oracle_b, 1
     )
     assert res_b.changed

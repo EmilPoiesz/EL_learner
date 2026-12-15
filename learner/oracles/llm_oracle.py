@@ -27,7 +27,7 @@ from learner.el_o_essentials import desaturate
 from learner.oracles.base import Oracle, OracleError, current_step
 from learner.prompts import llm_prompts as prompts
 from learner.prompts.counterexample_parser import parse_counterexample
-from learner.prompts.llm_prompts import CHECK_DOMAINS, EQ_SYSTEM_PROMPT
+from learner.prompts.llm_prompts import EQ_SYSTEM_PROMPT
 from utils.el.el_syntax import gci_names, gci_to_manchester
 from utils.llm.llm_backend import (
     BACKENDS, LLMBackend, create_backend, lower_reasoning_effort, sampling_params,
@@ -141,7 +141,6 @@ class LLMOracle(Oracle):
         self.eq_proposals: list[dict] = []
         self.query_stats: dict = {}
         self._rejected: tuple[str, ...] = ()
-        self._clear_failed_eq()
         self._accepted = 0
         self._mask_accepted = 0
 
@@ -150,10 +149,6 @@ class LLMOracle(Oracle):
         (H and its reasoner start afresh with the learner's ``Hypothesis``)."""
         super().start_run()
         self._init_run_state()
-
-    def _clear_failed_eq(self) -> None:
-        """Forget failed-EQ carry-over once an EQ makes progress or ends cleanly."""
-        self._failed, self._failed_eqs = (), 0
 
     def _MQ_without_H(self, gci: GCI) -> bool:
         """Ask *gci* on its own, without the H layer (no yes for what H entails, no
@@ -248,10 +243,8 @@ class LLMOracle(Oracle):
     # ------------------------------------------------------------------
 
     def _mq_label(self, kind: str | None = None) -> str:
-        parts = [kind] if kind else []
-        if self._mq.check_domain != "off":
-            parts.append(f"{self._mq.check_domain} domain")
-        return f"MQ ({', '.join(parts)})" if parts else "MQ"
+        parts = [kind, "names domain"] if kind else ["names domain"]
+        return f"MQ ({', '.join(parts)})"
 
     def _MQ(self, gci: GCI) -> bool:
         return self._ask_mq(gci, label=self._mq_label())
@@ -272,14 +265,12 @@ class LLMOracle(Oracle):
             rhs = conjoin(unknown)
             lhs = desaturate(gci.lhs, lambda c, old=gci.lhs: self._h_reasoner(GCI(c, old)))
             rhs = desaturate(rhs, lambda c, old=rhs: self._h_reasoner(GCI(c, old)))
-        system = prompts.mq_system_prompt(self._mq.check_domain, self._sig, self._roles)
-        gci_refuted = not check_refuted and self.is_refuted(gci)
+        system = prompts.mq_system_prompt(self._sig, self._roles)
         for conjunct in rhs_conjuncts(rhs):
             part = GCI(lhs, conjunct)
             # Re-check after desaturation: a more general lhs strengthens part, so it
             # can imply a refuted statement even when the original gci did not.
-            part_refuted = self.is_refuted(part)
-            if check_refuted and part_refuted:
+            if check_refuted and self.is_refuted(part):
                 return False
             mq_effort: str | None = self._engine.template_kwargs.get("reasoning_effort")
             effort_override: str | None = None
@@ -292,7 +283,7 @@ class LLMOracle(Oracle):
                     axiom=gci_to_manchester(part),
                     system=system,
                     sampling=sampling,
-                    fresh=fresh or (not check_refuted and (part_refuted or gci_refuted)),
+                    fresh=fresh,
                     update_cache=update_cache,
                     reasoning_effort=effort_override,
                 )
@@ -313,17 +304,11 @@ class LLMOracle(Oracle):
     def _check_counterexample(self, gci: GCI) -> bool:
         """Verify a proposed counterexample with a fresh natural-language MQ.
 
-        Always bypasses the MQ cache so an explicit EQ proposal is never rejected by a
-        stale cached ``False`` from earlier saturation, and updates the cache with the
-        fresh answer so subsequent learning MQs stay consistent.  With
-        ``eq.override_refuted``, also asks even when a proposal implies a refuted
-        statement in R and releases those refutations from R on confirmation.
+        Always bypasses the MQ cache (updating it with the fresh non-truncated answer)
+        and asks even when *gci* implies a refuted statement in R; on confirmation,
+        any overridden refutations are released from R.
         """
         self.count_mq()
-        if not self._eq.override_refuted:
-            if self.is_refuted(gci):
-                return False
-            return self._ask_mq(gci, label=self._mq_label("check"), fresh=True, update_cache=True)
         parts: list[GCI] = []
         if not self._ask_mq(
             gci, label=self._mq_label("check"), fresh=True, update_cache=True,
@@ -349,7 +334,6 @@ class LLMOracle(Oracle):
                      f"{time.monotonic() - self._loaded_at:.0f} s after the model was loaded, |H| = {len(hypothesis)}")
         view = self._build_eq_view(hypothesis)
         attempt_reasons: list[str] = []   # retry feedback within this EQ
-        carry_on_failure: list[str] = []  # carried to the next EQ only if every attempt fails
         eq_effort: str | None = self._engine.template_kwargs.get("reasoning_effort")
         effort_override: str | None = None
 
@@ -363,7 +347,6 @@ class LLMOracle(Oracle):
             except ValueError as exc:
                 reason = self._explained(str(exc), prompts.explain_unusable(exc, allow_none=view.allow_none))
                 attempt_reasons.append(reason)
-                carry_on_failure.append(reason)
                 self._outcome("unusable")
                 self._eq_log(f"attempt {attempt}: unusable, {exc}")
                 if self.truncated > prev_truncated and self._engine.supports_reasoning_effort:
@@ -378,7 +361,6 @@ class LLMOracle(Oracle):
             if proposal is None:
                 self._outcome("none")
                 self._eq_log(f"attempt {attempt}: none, the model names no counterexample: H is complete")
-                self._clear_failed_eq()
                 return None
 
             if self._h_reasoner(proposal):
@@ -386,20 +368,14 @@ class LLMOracle(Oracle):
                 if reason is None:
                     return None
                 attempt_reasons.append(reason)
-                carry_on_failure.append(reason)
                 continue
 
             if self._check_counterexample(proposal):
                 return self._accept_counterexample(proposal, attempt, masked=bool(view.masked))
 
-            reason = self._handle_rejected(proposal, attempt)
-            attempt_reasons.append(reason)
-            if not self._eq.memory:
-                carry_on_failure.append(reason)
+            attempt_reasons.append(self._handle_rejected(proposal, attempt))
 
         self._eq_log(f"no usable counterexample in {self._eq.attempts} attempts")
-        self._failed += tuple(r for r in dict.fromkeys(carry_on_failure) if r not in self._failed)
-        self._failed_eqs += 1
         raise OracleError(
             f"no usable counterexample in {self._eq.attempts} attempts: " + "; ".join(attempt_reasons)
         )
@@ -426,14 +402,12 @@ class LLMOracle(Oracle):
             def visible(line: str) -> bool:
                 return True
 
-        earlier = [prompts.repeated_feedback(self._failed_eqs)] if self._failed_eqs else []
-        earlier += [prompts.rejected_earlier_feedback(text) for text in self._rejected if visible(text)]
-        earlier += [prompts.unusable_feedback(r) for r in self._failed if visible(r)]
+        earlier = [prompts.rejected_earlier_feedback(text) for text in self._rejected if visible(text)]
         return _EQView(
             shown=shown,
             sig=sig,
             masked=masked,
-            allow_none=self._eq.none and not masked,
+            allow_none=not masked,
             earlier=earlier,
         )
 
@@ -446,8 +420,7 @@ class LLMOracle(Oracle):
     ) -> Optional[GCI]:
         """Prompt the LLM for one counterexample (or ``None`` on ``"none"``) and parse it."""
         prompt = prompts.eq_counterexample_prompt(
-            view.sig, self._roles, view.shown, feedback,
-            allow_none=view.allow_none, el_rules=self._eq.el_rules,
+            view.sig, self._roles, view.shown, feedback, allow_none=view.allow_none,
         )
         eq_budget = max(self._max_new_tokens, self._eq.max_new_tokens or 0, EQ_MIN_NEW_TOKENS)
         return self._query(
@@ -496,11 +469,10 @@ class LLMOracle(Oracle):
             if repair.changed:
                 self._outcome("repaired H")
                 self._eq_log(f"attempt {attempt}: repair exit: {repair.exit}; this EQ ends")
-                self._clear_failed_eq()
                 return None
             self._eq_log(f"attempt {attempt}: repair exit: {repair.exit}; the attempts go on")
         because: tuple[GCI, ...] = ()
-        if self._eq.explain and shown_hypothesis and not _trivial(proposal):
+        if shown_hypothesis and not _trivial(proposal):
             if repair is not None and repair.culprits:
                 because = tuple(g for g in repair.culprits if g in shown_hypothesis)
             else:
@@ -514,7 +486,6 @@ class LLMOracle(Oracle):
         """Record an accepted counterexample and update masked/accepted counters."""
         self._record_proposal(proposal, "accepted", attempt=attempt)
         self._eq_log(f"attempt {attempt}: counterexample {proposal}")
-        self._clear_failed_eq()
         if masked:
             self._mask_accepted += 1
         self._accepted += 1
@@ -527,14 +498,14 @@ class LLMOracle(Oracle):
             f"asked whether '{rendered}' is true in O, you answered no",
             prompts.explain_rejected(),
         )
-        if self._eq.memory and rendered not in self._rejected:
+        if rendered not in self._rejected:
             self._rejected += (rendered,)
         self._record_proposal(proposal, "rejected", attempt=attempt)
         self._eq_log(f"attempt {attempt}: {proposal} rejected by the model's own MQ")
         return reason
 
     def _explained(self, reason: str, explanation: str) -> str:
-        if not self._eq.explain or not explanation:
+        if not explanation:
             return reason
         return f"{reason}. {explanation.rstrip('.')}"
 
@@ -584,25 +555,19 @@ class MQSettings:
 
     Attributes
     ----------
-    check_domain : str
-        Optional domain-vocabulary note in the MQ system prompt (``"off"`` or ``"names"``).
     repair_temperature : float
         Sampling temperature for fresh uncached repair MQs (0 replays the normal cache).
     """
 
-    check_domain: str = "off"
     repair_temperature: float = 0.0
 
     def __post_init__(self):
-        if self.check_domain not in CHECK_DOMAINS:
-            raise ValueError(f"check_domain must be one of {CHECK_DOMAINS}, not {self.check_domain!r}")
         if self.repair_temperature < 0:
             raise ValueError(f"repair_temperature must be at least 0, not {self.repair_temperature}")
 
     def describe(self) -> str:
         """Human-readable summary of MQ settings for run headers."""
-        domain = f", {self.check_domain} domain" if self.check_domain != "off" else ""
-        return f"natural language{domain}"
+        return "natural language, names domain"
 
 
 @dataclass(frozen=True)
@@ -611,17 +576,8 @@ class EQSettings:
 
     Attributes
     ----------
-    memory : bool
-        Include counterexamples rejected in earlier EQs in subsequent EQ prompts.
-    explain : bool
-        Add corrective guidance to retry lines explaining how to fix failed answers.
-    el_rules : bool
-        State the EL grammar restrictions (``SubClassOf`` / ``and`` / ``some`` only)
-        upfront in the counterexample prompt.
     mask : int
         Number of accepted counterexamples in the initial masked phase (0 disables it).
-    none : bool
-        Allow the one-word answer ``"none"`` in the counterexample prompt to end learning.
     temperature : float
         Sampling temperature for counterexample prompts only (0 inherits oracle temperature).
     attempts : int
@@ -630,20 +586,12 @@ class EQSettings:
         Minimum generation token budget for counterexample prompts (effective budget is
         ``max(settings.max_new_tokens, eq.max_new_tokens or 0, EQ_MIN_NEW_TOKENS)`` so
         raising ``oracle.max_new_tokens`` automatically propagates to EQs).
-    override_refuted : bool
-        When True, the EQ check asks the model even if a proposal implies a refuted
-        statement in R; if confirmed, those refutations are released from R.
     """
 
-    memory: bool = False
-    explain: bool = False
-    el_rules: bool = False
     mask: int = 0
-    none: bool = True
     temperature: float = 0.0
     attempts: int = 3
     max_new_tokens: int | None = None
-    override_refuted: bool = False
 
     def __post_init__(self):
         if self.mask < 0:
@@ -658,24 +606,14 @@ class EQSettings:
     def describe(self, seed: int = 0) -> str:
         """Human-readable summary of non-default settings for run headers."""
         parts = ["counterexample"]
-        if self.memory:
-            parts.append("rejections remembered across EQs")
-        if self.explain:
-            parts.append("failed answers explained")
-        if self.el_rules:
-            parts.append("EL syntax rules stated")
         if self.mask:
             parts.append(f"masked phase of {self.mask} counterexamples after the first")
-        if not self.none:
-            parts.append("'none' disabled")
         if self.temperature > 0:
             parts.append(f"counterexamples sampled at temperature {self.temperature}, seed {seed}")
         if self.attempts != 3:
             parts.append(f"{self.attempts} attempts per EQ")
         if self.max_new_tokens:
             parts.append(f"{self.max_new_tokens} tokens per counterexample")
-        if self.override_refuted:
-            parts.append("EQ check can override and release refuted statements")
         return ", ".join(parts)
 
 

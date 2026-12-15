@@ -103,23 +103,12 @@ class HypothesisRepairer:
 
     *enforce_rounds*: the most rounds of dispute and weakening in one repair.  Each
     round refutes something new, so it ends anyway; the cap guards against a bug.
-
-    *refutations_to_persist* (k): how often a statement must be refuted before its
-    refutation lasts the rest of the run.  With 1 (the default) every refutation does.
-    Above 1, a refutation of a statement refuted fewer than k times so far is lifted
-    before the next EQ (``lift_refutations``), so the statement can be asked, and
-    refuted, again: one wrong "no" does not block it for good.
     """
 
     enabled = True                      # a run with repair: each EQ gets the repair callback
 
-    def __init__(self, enforce_rounds: int = 20, refutations_to_persist: int = 1,
-                 prune_fillers: bool = False) -> None:
-        if refutations_to_persist < 1:
-            raise ValueError(f"refutations_to_persist must be at least 1, not {refutations_to_persist}")
+    def __init__(self, enforce_rounds: int = 20) -> None:
         self.enforce_rounds = enforce_rounds
-        self.refutations_to_persist = refutations_to_persist
-        self.prune_fillers = prune_fillers
 
     # ------------------------------------------------------------------
     # Entry points (called by learning_loop_controller.LearningLoopController)
@@ -184,24 +173,6 @@ class HypothesisRepairer:
         event["outcome"] = "counterexample weakened"
         logger.info("Counterexample %s implies a refuted statement; processed as %s.", gci, weaker)
         return weaker, event
-
-    def lift_refutations(self, oracle: Oracle, eq: int) -> Optional[RepairEvent]:
-        """Before EQ number *eq*: lift every refutation whose statement was refuted fewer
-        than ``refutations_to_persist`` times so far; the rest last the run.  Returns the
-        event (the lifted statements in its notes), or None when nothing was lifted (always
-        with the default 1)."""
-        if self.refutations_to_persist <= 1:
-            return None
-        lifted = [n for n in oracle.refuted if oracle.refutation_counts[n] < self.refutations_to_persist]
-        if not lifted:
-            return None
-        oracle.refuted[:] = [n for n in oracle.refuted if n not in lifted]
-        event = _new_event(eq, f"(before the EQ: refutations seen fewer than {self.refutations_to_persist} times)")
-        event["notes"] = [("lifted", f"{n}  (refuted {oracle.refutation_counts[n]}×)") for n in lifted]
-        event["outcome"] = "refutations lifted"
-        logger.info("Before EQ %d: lifted %d refutation(s) seen fewer than %d times: %s",
-                    eq, len(lifted), self.refutations_to_persist, [str(n) for n in lifted])
-        return event
 
     # ------------------------------------------------------------------
     # The steps, in the pipeline's order (each overridable)
@@ -270,10 +241,6 @@ class HypothesisRepairer:
         if not oracle.refute(q):
             return False
         event["refuted"].append(str(q))
-        k = self.refutations_to_persist
-        if k > 1 and oracle.refutation_counts[q] == k:
-            event.setdefault("notes", []).append(("permanent", f"{q}  (refuted {k}×)"))
-            logger.info("Refutation of %s lasts the run: refuted %d times.", q, k)
         return True
 
     def enforce(self, H: Hypothesis, oracle: Oracle, event: RepairEvent) -> None:
@@ -319,8 +286,8 @@ class HypothesisRepairer:
 
     def _weaken_part(self, lhs: ELConcept, part: ELConcept, oracle: Oracle,
                      wrap=lambda c: c) -> Optional[ELConcept]:
-        """Recursively prune refuted sub-parts inside an existential filler when
-        ``prune_fillers`` is enabled; returns None when the whole part must be dropped."""
+        """Recursively prune refuted sub-parts inside an existential filler;
+        returns None when the whole part must be dropped."""
         if not oracle.is_refuted(GCI(lhs, wrap(part))):
             return part
         if part.existentials:
@@ -340,15 +307,9 @@ class HypothesisRepairer:
         return None
 
     def _drop_refuted_conjuncts(self, gci: GCI, oracle: Oracle) -> tuple[Optional[GCI], bool]:
-        """Return *(weaker_or_None, changed)* after dropping right-hand conjuncts
-        that imply a refuted statement (or pruning inside existential fillers when
-        ``prune_fillers`` is enabled)."""
+        """Return *(weaker_or_None, changed)* after pruning refuted right-hand conjuncts
+        and refuted sub-parts inside existential fillers."""
         parts = rhs_conjuncts(gci.rhs)
-        if not self.prune_fillers:
-            keep = [c for c in parts if not oracle.is_refuted(GCI(gci.lhs, c))]
-            if len(keep) == len(parts):
-                return gci, False
-            return (GCI(gci.lhs, conjoin(keep)) if keep else None), True
         keep = []
         changed = False
         for c in parts:
@@ -388,7 +349,6 @@ class Repairer(Protocol):
     def repair_from_proposal(self, H: Hypothesis, proposal: GCI, oracle: Oracle, eq: int) -> RepairResult: ...
     def weaken_counterexample(self, gci: GCI, oracle: Oracle,
                               eq: int) -> tuple[Optional[GCI], Optional[RepairEvent]]: ...
-    def lift_refutations(self, oracle: Oracle, eq: int) -> Optional[RepairEvent]: ...
 
 
 class NoOpRepairer:
@@ -406,9 +366,6 @@ class NoOpRepairer:
     def weaken_counterexample(self, gci: GCI, oracle: Oracle,
                               eq: int) -> tuple[Optional[GCI], Optional[RepairEvent]]:
         return gci, None
-
-    def lift_refutations(self, oracle: Oracle, eq: int) -> Optional[RepairEvent]:
-        return None
 
 
 NO_OP_REPAIRER = NoOpRepairer()

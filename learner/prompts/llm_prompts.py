@@ -41,7 +41,6 @@ EQ_SYSTEM_PROMPT = (
 # ---------------------------------------------------------------------------
 
 MQ_SYSTEM_PROMPT = "Answer with only True or False."
-CHECK_DOMAINS = ("off", "names")
 
 
 def _concept_order(concept: ELConcept) -> tuple:
@@ -114,10 +113,8 @@ def domain_note(sig: set[str], roles: set[str]) -> str:
             "of that domain.")
 
 
-def mq_system_prompt(domain: str, sig: set[str], roles: set[str]) -> str:
-    """MQ system prompt, optionally followed by the domain-context note."""
-    if domain == "off":
-        return MQ_SYSTEM_PROMPT
+def mq_system_prompt(sig: set[str], roles: set[str]) -> str:
+    """MQ system prompt followed by the domain-context note."""
     return f"{MQ_SYSTEM_PROMPT}\n\n{domain_note(sig, roles)}"
 
 
@@ -156,23 +153,16 @@ def _eq_context(sig: set[str], roles: set[str], H: set[GCI],
 
 def eq_counterexample_prompt(sig: set[str], roles: set[str], H: set[GCI],
                              feedback: Sequence[str] = (),
-                             allow_none: bool = True,
-                             el_rules: bool = False) -> str:
+                             allow_none: bool = True) -> str:
     """Prompt asking for one Manchester-syntax counterexample (or ``"none"`` if *allow_none*)."""
     examples = "".join(f"  {e}\n" for e in EQ_EXAMPLES_G2B)
     return _eq_context(sig, roles, H, feedback) + (
         "Name one counterexample: a statement that is true in O but does not follow from H.\n"
         + (NONE_LINE if allow_none else "")
-        + (EL_RULES_LINE if el_rules else "")
+        + EL_RULES_LINE
         + "Output exactly one line in Manchester syntax, for example, about cars:\n"
         f"{examples}Output nothing else."
     )
-
-
-def repeated_feedback(failed: int) -> str:
-    """Opening line for a new EQ after *failed* consecutive failed EQs."""
-    queries = "equivalence query" if failed == 1 else f"{failed} equivalence queries"
-    return f"The previous {queries} in a row gave no usable answer; this is a new one."
 
 
 def unusable_feedback(reason: str, times: int = 1) -> str:

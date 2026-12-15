@@ -173,15 +173,11 @@ class Oracle(ABC):
 
         refuted      statements the repair step refuted; every later MQ answers no
                      to a GCI that implies one (``is_refuted``)
-        refutation_counts
-                     how often each statement was refuted this run (the repair step
-                     lifts refutations below its threshold before each EQ)
 
         The learner's repair callback is not kept here: it comes with each EQ (``EQ``);
         nor are the repair events: the learner keeps them (``LearningResult.repairs``).
         """
         self.refuted: list[GCI] = []
-        self.refutation_counts: Counter = Counter()
         self._repair_handler: Optional[Callable[[GCI], RepairResult]] = None
 
     def start_run(self) -> None:
@@ -217,7 +213,6 @@ class Oracle(ABC):
         if gci in self.refuted:
             return False
         self.refuted.append(gci)
-        self.refutation_counts[gci] += 1
         return True
 
     def release_refuted(self, gci: GCI) -> list[GCI]:

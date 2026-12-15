@@ -10,7 +10,6 @@ import sys
 from typing import TYPE_CHECKING
 
 from learner.el_algorithm import LearnerSettings
-from learner.repair import HypothesisRepairer
 from utils.experiment.reporting import ReportSpec
 from utils.llm.llm_backend import API_BACKENDS, BACKENDS
 
@@ -69,11 +68,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Stop after N equivalence queries (default: 50).",
     )
     learner_grp.add_argument(
-        "--max-failed-eqs", type=int, default=0, metavar="N",
-        help="Tolerate N EQs in a row without a usable answer before learning stops (default 0: stop at the first); "
-             "the next EQ asks again, with the earlier failures in its prompt.  Failed EQs count towards --max-eqs.",
-    )
-    learner_grp.add_argument(
         "--no-phase1", "--no-precompute", dest="no_phase1", action="store_true",
         help="Skip Phase 1 (the MQ for every ordered pair of concept names) so H starts empty.",
     )
@@ -96,17 +90,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--repair", action=argparse.BooleanOptionalAction, default=False,
         help="When a counterexample proposal already follows from H, ask about the parts of the H axioms "
              "it follows from, refute denied parts, and weaken H (--oracle signature only).",
-    )
-
-    learner_grp.add_argument(
-        "--refutations-to-persist", type=int, default=1, metavar="K",
-        help="With --repair: refutations a statement needs before its refutation lasts the run "
-             "(default 1: every refutation does; above 1, one below K is lifted before the next EQ).",
-    )
-    learner_grp.add_argument(
-        "--prune-fillers", action=argparse.BooleanOptionalAction, default=False,
-        help="With --repair: prune only the refuted sub-parts inside existential fillers "
-             "instead of dropping the whole existential conjunct.",
     )
 
     # --- LLMOracle options ---
@@ -158,35 +141,9 @@ def build_parser() -> argparse.ArgumentParser:
     # --- Equivalence query options ---
     eq_grp = parser.add_argument_group("Equivalence query options")
     eq_grp.add_argument(
-        "--eq-check-domain", choices=["off", "names"], default="off",
-        help="Optional domain-vocabulary note in the MQ system prompt ('off': none; "
-             "'names': list concept and role names in scope).",
-    )
-    eq_grp.add_argument(
-        "--eq-override-refuted", action=argparse.BooleanOptionalAction, default=False,
-        help="Let the EQ check ask the model even when a proposal implies a refuted statement in R; "
-             "on confirmation, release those refutations from R.",
-    )
-    eq_grp.add_argument(
-        "--eq-memory", action=argparse.BooleanOptionalAction, default=False,
-        help="List counterexamples rejected at earlier EQs in subsequent counterexample prompts.",
-    )
-    eq_grp.add_argument(
-        "--eq-explain", action=argparse.BooleanOptionalAction, default=False,
-        help="Add corrective guidance to retry lines explaining why earlier answers could not be used.",
-    )
-    eq_grp.add_argument(
-        "--eq-el-rules", action=argparse.BooleanOptionalAction, default=False,
-        help="State the EL grammar restrictions (SubClassOf, and, some only) upfront in the EQ prompt.",
-    )
-    eq_grp.add_argument(
         "--eq-mask", type=int, default=0, metavar="N",
         help="After the first accepted counterexample, run a masked phase of N counterexamples "
              "showing an empty H with H's concepts out of scope (default 0: off).",
-    )
-    eq_grp.add_argument(
-        "--eq-none", action=argparse.BooleanOptionalAction, default=True,
-        help="Allow the one-word answer 'none' in the counterexample prompt to end learning (default: on).",
     )
     eq_grp.add_argument(
         "--eq-temperature", type=float, default=0.0, metavar="T",
@@ -259,12 +216,6 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str] | None = None) -
         args, config_resolved = parser.parse_args(argv), None
     if args.repair and args.oracle == "reasoner":
         parser.error("--repair needs --oracle signature (ELK never proposes a statement H already implies)")
-    if args.refutations_to_persist < 1:
-        parser.error("--refutations-to-persist must be at least 1")
-    if args.refutations_to_persist != 1 and not args.repair:
-        parser.error("--refutations-to-persist needs --repair")
-    if args.prune_fillers and not args.repair:
-        parser.error("--prune-fillers needs --repair")
     # For remote API configs, allow 'model' in JSON to satisfy --model without repeating it on the CLI.
     if args.model is None and config_resolved is not None and args.backend in API_BACKENDS:
         cfg_model = config_resolved.get("model")
@@ -284,13 +235,9 @@ def learner_settings(args: argparse.Namespace) -> LearnerSettings:
     return LearnerSettings(
         max_eqs=LearnerSettings.max_eqs if args.max_eqs is None else args.max_eqs,
         phase1=not args.no_phase1,
-        max_failed_eqs=args.max_failed_eqs,
         reuse_counterexamples=args.reuse_counterexamples,
         saturation=args.saturation,
-        repair=(HypothesisRepairer(refutations_to_persist=args.refutations_to_persist,
-                                   prune_fillers=args.prune_fillers)
-                if args.repair and (args.refutations_to_persist != 1 or args.prune_fillers)
-                else args.repair),
+        repair=args.repair,
     )
 
 
@@ -300,20 +247,12 @@ def query_settings(args: argparse.Namespace) -> QuerySettings:
 
     max_new_tokens = QuerySettings.max_new_tokens if args.max_new_tokens is None else args.max_new_tokens
     return QuerySettings(
-        mq=MQSettings(
-            check_domain=args.eq_check_domain,
-            repair_temperature=args.repair_temperature,
-        ),
+        mq=MQSettings(repair_temperature=args.repair_temperature),
         eq=EQSettings(
-            memory=args.eq_memory,
-            explain=args.eq_explain,
-            el_rules=args.eq_el_rules,
             mask=args.eq_mask,
-            none=args.eq_none,
             temperature=args.eq_temperature,
             attempts=args.eq_attempts,
             max_new_tokens=args.eq_max_new_tokens,
-            override_refuted=args.eq_override_refuted,
         ),
         temperature=args.temperature,
         max_new_tokens=max_new_tokens,

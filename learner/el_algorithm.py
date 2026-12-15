@@ -57,7 +57,7 @@ def learn_el_terminology(
     Line 12     Return minimised H.
 
     An ``OracleError`` stops learning with a warning and returns the H learned so far
-    with a ``STOPPED`` final event (unless ``settings.max_failed_eqs`` tolerates it).
+    with a ``STOPPED`` final event.
     Pass *initial_H* to start from an existing hypothesis (preserving any pre-seeded
     oracle state rather than calling ``oracle.start_run()``).
     """
@@ -170,7 +170,6 @@ class LearnerSettings:
 
     max_eqs: int = 50
     phase1: bool = True
-    max_failed_eqs: int = 0
     reuse_counterexamples: bool = False   # Lines 4–10 again while H misses the counterexample (not in the paper)
     saturation: str = "paper"
     repair: RepairSpec = False
@@ -178,8 +177,6 @@ class LearnerSettings:
     def __post_init__(self) -> None:
         if self.max_eqs < 0:
             raise ValueError(f"max_eqs must be at least 0, not {self.max_eqs}")
-        if self.max_failed_eqs < 0:
-            raise ValueError(f"max_failed_eqs must be at least 0, not {self.max_failed_eqs}")
         if self.saturation not in ("paper", "hierarchy"):
             raise ValueError(f"saturation must be 'paper' or 'hierarchy', not {self.saturation!r}")
 

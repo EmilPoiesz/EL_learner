@@ -445,8 +445,6 @@ def print_llm_header(
     )
     if not settings.phase1:
         print("  Phase 1  : skipped, H starts empty (no MQ per pair of concept names)")
-    if settings.max_failed_eqs:
-        print(f"  Stopping : after {settings.max_failed_eqs + 1} EQs in a row without a usable answer")
     _print_learner_options(settings)
     if settings.repair:
         repair_line = "proposals that follow from H are repaired immediately during the EQ"
@@ -455,12 +453,6 @@ def print_llm_header(
                 f"; its questions sampled afresh at temperature "
                 f"{query_settings.mq.repair_temperature} (never from the cache)"
             )
-        k = getattr(settings.repair, "refutations_to_persist", 1)
-        if k > 1:
-            repair_line += (f"; a refutation lasts the run once its statement is refuted {k} times, "
-                            "until then it is lifted before the next EQ")
-        if getattr(settings.repair, "prune_fillers", False):
-            repair_line += "; weakening prunes refuted sub-parts inside existential fillers"
         print(f"  Repair   : {repair_line}")
     if not thinking:
         detail = "thinking disabled" if args.backend in API_BACKENDS else "enable_thinking=False in the chat template"
