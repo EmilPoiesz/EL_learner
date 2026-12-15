@@ -156,19 +156,32 @@ table.highlights td.num.rec { font-weight: 700; }
 .verdict.done, .verdict.wont-fix { color: var(--muted); } .verdict.fix { color: var(--accent); }
 .tally { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 0; }
 .fl-wrap { overflow-x: auto; margin: 10px 0 12px; }
-/* A chart with its legend beside it (.fl-side), centred together under the tabs.  The chart is at least its
-   natural width (--w) and grows with the window: as tall as it leaves room for under the tabs and the card
-   (--ar: its width / height), as wide as it leaves beside the legend.  Below 1400 px the legend goes under it. */
-.fl-view { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center;
-  column-gap: 36px; }
+/* A chart with its legend on the left (.fl-legend-col) and optional examples on the right (.fl-examples-col),
+   top-aligned so opening or closing an example never shifts the flowchart.  The chart grows with the window
+   (--w, --ar) up to the available width beside the side columns, and stacks on narrower windows. */
+.fl-view { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: start;
+  column-gap: 32px; }
+.fl-view.has-ex { grid-template-columns: auto auto auto; column-gap: 28px; }
 .fl-view > .fl-title { grid-column: 1 / -1; }
-.fl-side { width: calc(240px * min(var(--fl-scale, 1), 1.4)); }
-.fl-side:has(.fl-example) { width: calc(270px * min(var(--fl-scale, 1), 1.4)); }   /* room for its statements */
-svg.fl { width: min(calc(100vw - 460px), max(var(--w, 960px), calc((100vh - 200px) * var(--ar, 1.25))));
+.fl-side { width: calc(225px * min(var(--fl-scale, 1), 1.4)); margin-top: 14px; }
+.fl-view.has-ex .fl-legend-col { width: calc(215px * min(var(--fl-scale, 1), 1.4)); }
+.fl-examples-col { width: calc(270px * min(var(--fl-scale, 1), 1.4)); }
+.fl-examples-col .fl-example { margin-top: 0; }
+svg.fl { width: min(calc(100vw - 380px), max(var(--w, 960px), calc((100vh - 200px) * var(--ar, 1.25))));
   height: auto; display: block; }
-@media (max-width: 1400px) {
+.fl-view.has-ex svg.fl { width: min(calc(100vw - 650px), max(var(--w, 960px), calc((100vh - 200px) * var(--ar, 1.25)))); }
+@media (max-width: 1350px) {
+  .fl-view.has-ex { grid-template-columns: minmax(0, 1fr); }
+  .fl-view.has-ex .fl-wrap { order: -1; }
+  .fl-view.has-ex .fl-side { width: auto; margin-top: 12px; }
+  .fl-view.has-ex svg.fl { width: min(100%, max(var(--w, 960px), calc((100vh - 300px) * var(--ar, 1.25)))); min-width: 600px;
+    margin-inline: auto; }
+  .fl-view.has-ex .fl-legend { flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
+}
+@media (max-width: 1180px) {
   .fl-view { grid-template-columns: minmax(0, 1fr); }
-  .fl-side { width: auto; }
+  .fl-view .fl-wrap { order: -1; }
+  .fl-side { width: auto; margin-top: 12px; }
   svg.fl { width: min(100%, max(var(--w, 960px), calc((100vh - 300px) * var(--ar, 1.25)))); min-width: 600px;
     margin-inline: auto; }
   #fl-explorer .fl-legend { flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
@@ -273,6 +286,18 @@ svg.fl { width: min(calc(100vw - 460px), max(var(--w, 960px), calc((100vh - 200p
   .fl .fl-link.fl-hi .fl-lbl { fill: var(--accent); font-weight: 700; }
   .fl .fl-node.fl-hi > rect, .fl .fl-node.fl-hi > polygon { stroke: var(--accent); stroke-width: 3.5; }
 }
+/* Highlighting an example's path while hovering its open title (.fl-ex-item[open][data-path] summary). */
+.fl.fl-path-on .fl-node, .fl.fl-path-on .fl-link { transition: opacity .15s ease; }
+.fl.fl-path-on .fl-node:not(.fl-path):not([data-id="p-frame"]),
+.fl.fl-path-on .fl-link:not(.fl-path) { opacity: .22; }
+.fl.fl-path-on .fl-node.fl-path > rect,
+.fl.fl-path-on .fl-node.fl-path > polygon { stroke: var(--accent); stroke-width: 2.6; }
+.fl.fl-path-on .fl-link.fl-path .fl-e { stroke: var(--accent); stroke-width: 2.8; }
+.fl.fl-path-on .fl-link.fl-path .fl-lbl { fill: var(--accent); font-weight: 700; }
+.fl.fl-path-on .fl-link.fl-path circle.fl-ah { fill: var(--accent); }
+.fl .fl-step-badge { pointer-events: none; }
+.fl .fl-step-badge rect { fill: var(--accent); stroke: var(--bg); stroke-width: 1.5; }
+.fl .fl-step-badge text { font: 700 10.5px/1 var(--mono); fill: var(--surface); }
 .fl-legend svg.sw-zoom { display: inline-block; width: 22px; height: 14px; vertical-align: -2px; margin-right: 6px; }
 .fl-legend svg.sw-zoom circle { fill: var(--accent); }
 .fl-legend svg.sw-zoom path { stroke: var(--surface); stroke-width: 1.6; fill: none; }
@@ -291,6 +316,10 @@ svg.fl { width: min(calc(100vw - 460px), max(var(--w, 960px), calc((100vh - 200p
 .fl-ex-item summary::before { content: "▸"; font-size: .85em; color: var(--muted); transition: transform .15s; }
 .fl-ex-item[open] summary::before { transform: rotate(90deg); }
 .fl-ex-item[open] summary { margin-bottom: 8px; }
+.fl-ex-item[open][data-path] > summary:hover,
+.fl-ex-item[open][data-path] > summary:focus-visible { color: var(--accent); }
+.fl-ex-item[open][data-path] > summary:hover::before,
+.fl-ex-item[open][data-path] > summary:focus-visible::before { color: var(--accent); }
 .fl-example ol { margin: 0; padding-left: 1.3em; display: grid; gap: 10px; }
 .fl-ex-given { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0 0 12px; }
 .fl-ex-given dt { font-weight: 600; }
@@ -706,7 +735,7 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
 <nav class="subnav" aria-label="Sub-pages"><a href="exploration-wrong.html" aria-current="page">Wrong answers</a><a href="exploration-mistakes.html">Finding mistakes</a><a href="exploration-beliefs.html">What is learned</a><a href="exactlearner-repair.html">Repair</a></nav></div>
 <div class="page no-rail">
 <main>
-<header class="top"><h1>Exploration: wrong answers</h1><span class="meta">Not in the paper; built on Algorithm 1 (see ExactLearner) · built 2026-12-15 08:09</span><p>How one wrong answer of the teacher enters H, spreads, and stays. Simulated with ELK as the teacher, on animals.</p></header>
+<header class="top"><h1>Exploration: wrong answers</h1><span class="meta">Not in the paper; built on Algorithm 1 (see ExactLearner) · built 2026-12-15 08:22</span><p>How one wrong answer of the teacher enters H, spreads, and stays. Simulated with ELK as the teacher, on animals.</p></header>
 <div class="stmt"><span class="lab">In short</span>One wrong yes from the teacher is permanent. Simulated on animals with one wrong answer and an otherwise perfect teacher and EQ: the wrong axiom enters H, spreads only through the oracle's H layer, and holds back 1–3 correct axioms; in 49 of 49 affected runs H ends ≡ O ∪ {the wrong answer}. With only positive counterexamples, nothing can take it out again.</div>
 
 <section id="wrong-axiom" data-toc="A wrong axiom enters H">
