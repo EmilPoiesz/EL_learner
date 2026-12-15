@@ -61,6 +61,8 @@ Test catalogue
 53  compute_right_essential — links: decomposition at the root from Cat to Carnivore reports Cat ⊑ Carnivore
 55  saturate_concept_rhs    — hierarchy: a no to a name rules out the names H puts below it; same result, fewer MQs
 71  saturate_concept_rhs    — hierarchy keeps alphabetical order inside fillers: the same GCI as "paper" when H is sound
+95  decompose_left case 1  — the cut keeps any name, not only the target: ⊑ CityParent fails, ⊑ Parent holds
+96  compute_left_essential  — Lemma 6's bound with the any-name cut: 2 nodes (3 when only the target counts)
 """
 
 from __future__ import annotations
@@ -728,3 +730,49 @@ def test_71_hierarchy_saturation_matches_paper_in_fillers():
     lhs = at("X")
     rhs = ELConcept(frozenset(), frozenset({("r", ELConcept())}))
     assert saturate_concept_rhs(rhs, sig, MQ, lhs) == saturate_concept_rhs(rhs, sig, MQ, lhs, H_MQ=H_MQ)
+
+
+# ===========================================================================
+# 95–96  decompose_left: the cut keeps any name (Lemma 6 as printed, KR 2014 Lemma 8)
+# ===========================================================================
+
+# O = {∃hasChild.Human ⊑ Parent, Parent ⊓ ∃livesIn.City ⊑ CityParent}, decided by completing
+# the left side under O (both inclusions are applied bottom-up, then checked structurally).
+_HUMAN, _CITY = ELConcept(frozenset({"Human"})), ELConcept(frozenset({"City"}))
+_CITY_SIG = {"Adult", "City", "CityParent", "Human", "Parent"}
+
+
+def _city_complete(c: ELConcept) -> ELConcept:
+    exs = frozenset((r, _city_complete(f)) for r, f in c.existentials)
+    atoms = set(c.atoms)
+    if any(r == "hasChild" and "Human" in f.atoms for r, f in exs):
+        atoms.add("Parent")
+    if "Parent" in atoms and any(r == "livesIn" and "City" in f.atoms for r, f in exs):
+        atoms.add("CityParent")
+    return ELConcept(frozenset(atoms), exs)
+
+
+def _city_mq(gci: GCI) -> bool:
+    return subsumed_without_axioms(_city_complete(gci.lhs), gci.rhs)
+
+
+def test_95_decompose_left_cut_keeps_any_name():
+    # Adult ⊓ ∃hasChild.Human ⊓ ∃livesIn.City ⊑ CityParent, H = ∅.  Cutting the city leaves
+    # Adult ⊓ ∃hasChild.Human: not a CityParent, but a Parent, so the cut switches to Parent.
+    # Adult sorts before Parent and holds trivially at the root: it must be skipped.
+    lhs = ELConcept(frozenset({"Adult"}), frozenset({("hasChild", _HUMAN), ("livesIn", _CITY)}))
+    cityparent = ELConcept(frozenset({"CityParent"}))
+    assert _city_mq(GCI(lhs, cityparent))
+    result = decompose_left(lhs, cityparent, _city_mq, lambda _: False, _CITY_SIG)
+    adult_with_child = ELConcept(frozenset({"Adult"}), frozenset({("hasChild", _HUMAN)}))
+    assert result == GCI(adult_with_child, ELConcept(frozenset({"Parent"})))
+
+
+def test_96_left_essential_meets_lemma6_bound():
+    # The page's example for the Lemma 6 note: the largest left side in O has 2 nodes.  With the
+    # target-only cut the result kept all 3 (∃hasChild.Human ⊓ ∃livesIn.City ⊑ CityParent).
+    lhs = ELConcept(frozenset(), frozenset({("hasChild", _HUMAN), ("livesIn", _CITY)}))
+    result = compute_left_essential(lhs, ELConcept(frozenset({"CityParent"})), _city_mq,
+                                    _CITY_SIG, lambda _: False)
+    assert result == GCI(ELConcept(frozenset(), frozenset({("hasChild", _HUMAN)})),
+                         ELConcept(frozenset({"Parent"})))

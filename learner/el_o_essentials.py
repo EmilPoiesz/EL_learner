@@ -602,11 +602,13 @@ def decompose_left(
     as required by Lemma 6 of the paper.
 
     Note: the paper (page 3) contains a typo — both cases of the rule list
-    the same consequence Cd ⊑ A'.  The proof of Lemma 6 clarifies the intent:
-      Case 1 (prune):   if O ⊨ lhs|⁻_d↓ ⊑ rhs, return lhs|⁻_d↓ ⊑ rhs.
-                        No H-check needed — since ⊨ lhs ⊑ lhs|⁻_d↓ (EL
-                        monotonicity), H |= lhs|⁻_d↓ ⊑ rhs would imply
-                        H |= lhs ⊑ rhs, contradicting lhs ⊑ rhs being a CE.
+    the same consequence Cd ⊑ A'.  Read as intended:
+      Case 1 (prune):   if O ⊨ lhs|⁻_d↓ ⊑ A' for a name A' not in the root's
+                        label (rhs first, then the rest of ΣO), return
+                        lhs|⁻_d↓ ⊑ A'.  Any name, as printed and as in KR 2014
+                        Lemma 8: Lemma 6's size bound needs it (tests 95–96).
+                        No H-check needed: H-saturation has already put every
+                        name H implies into the root's label.
       Case 2 (subtree): if O ⊨ lhs_d ⊑ A' and H ⊭ lhs_d ⊑ A' for some
                         A' ∈ ΣO (skipping atoms already in lhs_d.atoms),
                         return lhs_d ⊑ A'.
@@ -619,11 +621,18 @@ def decompose_left(
     while stack:
         parent_path, role, node = stack.pop()
 
-        # Case 1 (prune): remove the subtree rooted at node from lhs;
-        # if the result still forces rhs under O, return it immediately.
+        # Case 1 (prune): remove the subtree rooted at node from lhs; if the
+        # result still forces rhs under O, return it immediately.
         pruned = remove_subtree(lhs, parent_path, role, node)
         if MQ(GCI(pruned, rhs)):
             return GCI(pruned, rhs)
+
+        # Lemma 6 as printed: the cut may keep any name A′
+        # that the smaller left side implies under O and that is not in the root's
+        # H-saturated label; H ⊭ pruned ⊑ A′ then holds automatically.
+        for A_prime in sorted(signature - lhs.atoms - rhs.atoms):
+            if MQ(GCI(pruned, ELConcept({A_prime}))):
+                return GCI(pruned, ELConcept({A_prime}))
 
         # Case 2 (subtree zoom): find A' ∈ ΣO that the subtree implies
         # under O but H does not yet entail.
