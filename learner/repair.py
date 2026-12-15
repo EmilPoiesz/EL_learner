@@ -163,7 +163,13 @@ class HypothesisRepairer:
             event["outcome"] = "repaired"
         logger.info("Repair at EQ %d: %s follows from %s; refuted %s; %s",
                     eq, proposal, event["culprits"], event["refuted"], event["outcome"])
-        return RepairResult(changed, exit_, proposal if exit_ == RepairExit.CONFIRMED else None, event)
+        return RepairResult(
+            changed,
+            exit_,
+            proposal if exit_ == RepairExit.CONFIRMED else None,
+            event,
+            culprits=tuple(J),
+        )
 
     def weaken_counterexample(self, gci: GCI, oracle: Oracle,
                               eq: int) -> tuple[Optional[GCI], Optional[RepairEvent]]:
@@ -228,22 +234,31 @@ class HypothesisRepairer:
     def _dispute_conjunct(self, lhs: ELConcept, conjunct: ELConcept, oracle: Oracle,
                           event: RepairEvent) -> bool:
         """Dispute one right-hand conjunct *conjunct* of *lhs*; returns whether anything
-        new was refuted."""
+        new was refuted.
+
+        For a compound existential ``∃r.(F₁ ⊓ … ⊓ Fₖ)``, ask each filler part ``C ⊑ ∃r.Fᵢ``
+        first: if any part is denied, refute those parts without asking the compound (which
+        also catches bad fillers the model misreads as true in compound form).  Only if every
+        part is confirmed, ask the compound itself to catch impossible combinations
+        (e.g. ``Bird ⊑ ∃has_part.(Backbone ⊓ Wing)`` where each part holds separately).
+        """
         q = GCI(lhs, conjunct)
-        if oracle.is_refuted(q) or not self.is_denied(q, oracle, event):
+        if oracle.is_refuted(q):
             return False
         if conjunct.existentials:
             (role, filler), = conjunct.existentials
             parts = rhs_conjuncts(filler)
             if len(parts) > 1:
                 candidates = [GCI(lhs, ELConcept(existentials={(role, p)})) for p in parts]
-                denied = [pq for pq in candidates if self.is_denied(pq, oracle, event)]
+                denied = [pq for pq in candidates if not oracle.is_refuted(pq) and self.is_denied(pq, oracle, event)]
                 if denied:
                     new = False
                     for pq in denied:
                         if self.record_refutation(pq, oracle, event):
                             new = True
                     return new
+        if not self.is_denied(q, oracle, event):
+            return False
         return self.record_refutation(q, oracle, event)
 
     def is_denied(self, q: GCI, oracle: Oracle, event: RepairEvent) -> bool:
@@ -437,6 +452,7 @@ class RepairResult:
     exit: RepairExit
     confirmed: Optional[GCI] = None
     event: Optional[RepairEvent] = None
+    culprits: tuple[GCI, ...] = ()
 
 
 class RepairEvent(TypedDict, total=False):

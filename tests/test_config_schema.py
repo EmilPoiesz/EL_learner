@@ -357,3 +357,18 @@ def test_21_cli_get_requires_key(tmp_path, capsys):
     assert "usage" in capsys.readouterr().err
     assert config_schema.main([path, "get", "model", "extra"]) == 2
     assert "usage" in capsys.readouterr().err
+
+
+def test_22_override_refuted_config_and_cli(tmp_path):
+    assert BY_KEY["oracle.eq.check.override_refuted"].default is False
+    assert "--eq-override-refuted" not in config_schema.to_argv(STANDARD)
+    cfg = json.loads(json.dumps(STANDARD))
+    cfg["oracle"]["eq"]["check"]["override_refuted"] = True
+    argv = config_schema.to_argv(cfg)
+    assert "--eq-override-refuted" in argv
+    args = cli.parse_args(
+        cli.build_parser(),
+        ["--config", _write(tmp_path, cfg, "ovr.json"), "--ontology", "ontologies/animals.owl", "--seed", "0"],
+    )
+    assert args.eq_override_refuted is True
+    assert cli.query_settings(args).eq.override_refuted is True

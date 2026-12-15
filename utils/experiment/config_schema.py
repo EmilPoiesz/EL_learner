@@ -170,6 +170,10 @@ OPTIONS: tuple[Option, ...] = (
     # --- Oracle EQ check ---
     Option("oracle.eq.check.domain", "choice", "Optional domain-vocabulary note in the MQ system prompt.",
            flag="--eq-check-domain", default="off", choices=("off", "names")),
+    Option("oracle.eq.check.override_refuted", "bool",
+           "Ask the model during the EQ check even when a proposal implies a refuted statement, "
+           "releasing those refutations from R if confirmed.",
+           flag="--eq-override-refuted", default=False),
 )
 
 BY_KEY: dict[str, Option] = {o.key: o for o in OPTIONS}

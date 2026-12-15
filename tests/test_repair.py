@@ -544,3 +544,57 @@ def test_94_reported_refuted_list_is_the_one_at_the_end_of_the_run():
     assert refuted_statements([], refuted_then_lifted) == []
     assert refuted_statements(["Bird ⊑ Backbone"], refuted_then_lifted[:1]) == ["Bird ⊑ Backbone"]
     assert refuted_statements(["Bird ⊑ Backbone"], []) == []          # no repair, nothing to report
+
+
+def test_94_dispute_asks_filler_parts_before_compound():
+    # Case A: model mistakenly answers True to the compound Bird ⊑ ∃lays.(Egg ⊓ Meat),
+    # but False to Bird ⊑ ∃lays.Meat on its own. Asking filler parts first catches Meat
+    # without ever asking the compound, and prune_fillers keeps Bird ⊑ ∃lays.Egg.
+    bird = _BIRD
+    egg_meat = _lays("Egg", "Meat")
+    lays_egg = GCI(bird, _lays("Egg"))
+    lays_meat = GCI(bird, _lays("Meat"))
+    compound = GCI(bird, egg_meat)
+    asked: list[GCI] = []
+
+    class _CompoundAcceptingOracle(_BeliefOracle):
+        def _MQ_without_H(self, gci: GCI) -> bool:
+            asked.append(gci)
+            if gci == compound:
+                return True                     # mistakenly confirms the compound
+            return super()._MQ_without_H(gci)
+
+    O = {lays_egg}
+    oracle_a = _CompoundAcceptingOracle(O, {compound}, signature={"Bird", "Egg", "Meat"})
+    H_a = {compound}
+    res_a = HypothesisRepairer(prune_fillers=True).repair_from_proposal(
+        Hypothesis(H_a, oracle_a.h_reasoner), lays_egg, oracle_a, 1
+    )
+    assert res_a.changed
+    assert oracle_a.refuted == [lays_meat]
+    assert compound not in asked                # never needed to ask the compound
+    assert H_a == {lays_egg}
+
+    # Case B: every filler part holds individually (Bird ⊑ ∃has_part.Backbone and Wing),
+    # yet the compound ∃has_part.(Backbone ⊓ Wing) is false (no part is both). Parts-first
+    # confirms both parts, then asks the compound and refutes it.
+    has_part = lambda *names: ELConcept(existentials=frozenset({("has_part", ELConcept(frozenset(names)))}))
+    hp_bb = GCI(bird, has_part("Backbone"))
+    hp_wing = GCI(bird, has_part("Wing"))
+    hp_both = GCI(bird, has_part("Backbone", "Wing"))
+    asked_b: list[GCI] = []
+
+    class _ComboDenyingOracle(_BeliefOracle):
+        def _MQ_without_H(self, gci: GCI) -> bool:
+            asked_b.append(gci)
+            return gci in (hp_bb, hp_wing)
+
+    oracle_b = _ComboDenyingOracle({hp_bb, hp_wing}, {hp_both}, signature={"Bird", "Backbone", "Wing"})
+    H_b = {hp_both}
+    res_b = HypothesisRepairer(prune_fillers=True).repair_from_proposal(
+        Hypothesis(H_b, oracle_b.h_reasoner), hp_wing, oracle_b, 1
+    )
+    assert res_b.changed
+    assert hp_both in asked_b
+    assert oracle_b.refuted == [hp_both]
+    assert H_b == set()

@@ -163,6 +163,11 @@ def build_parser() -> argparse.ArgumentParser:
              "'names': list concept and role names in scope).",
     )
     eq_grp.add_argument(
+        "--eq-override-refuted", action=argparse.BooleanOptionalAction, default=False,
+        help="Let the EQ check ask the model even when a proposal implies a refuted statement in R; "
+             "on confirmation, release those refutations from R.",
+    )
+    eq_grp.add_argument(
         "--eq-memory", action=argparse.BooleanOptionalAction, default=False,
         help="List counterexamples rejected at earlier EQs in subsequent counterexample prompts.",
     )
@@ -308,6 +313,7 @@ def query_settings(args: argparse.Namespace) -> QuerySettings:
             temperature=args.eq_temperature,
             attempts=args.eq_attempts,
             max_new_tokens=args.eq_max_new_tokens,
+            override_refuted=args.eq_override_refuted,
         ),
         temperature=args.temperature,
         max_new_tokens=max_new_tokens,

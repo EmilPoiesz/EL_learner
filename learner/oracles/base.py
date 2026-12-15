@@ -220,6 +220,14 @@ class Oracle(ABC):
         self.refutation_counts[gci] += 1
         return True
 
+    def release_refuted(self, gci: GCI) -> list[GCI]:
+        """Remove from ``self.refuted`` every refuted statement implied by *gci*
+        and return the released statements."""
+        released = [n for n in self.refuted if gci_implies(gci, n)]
+        if released:
+            self.refuted[:] = [n for n in self.refuted if n not in released]
+        return released
+
     def MQ(self, gci: GCI) -> bool:
         """
         Membership query: return True iff O entails the given GCI.

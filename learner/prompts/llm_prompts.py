@@ -10,7 +10,7 @@ from typing import Sequence
 
 from learner.el_types import ELConcept, GCI, rhs_conjuncts
 from learner.prompts.counterexample_parser import CounterexampleParseError, ParseFailure
-from utils.el.el_syntax import hypothesis_to_manchester
+from utils.el.el_syntax import gci_to_manchester, hypothesis_to_manchester
 
 
 def _scope(sig: set[str] | Sequence[str], roles: set[str]) -> tuple[str, str]:
@@ -250,13 +250,24 @@ def explain_unusable(error: ValueError, allow_none: bool = True) -> str:
     return _explain_out_of_scope(error)
 
 
-def explain_follows(trivial: bool) -> str:
-    """One corrective sentence when a proposal already follows from H."""
+def explain_follows(trivial: bool, because: Sequence[GCI] = ()) -> str:
+    """One corrective sentence when a proposal already follows from H.
+
+    When *because* names the minimal justification axiom(s) in H that entail the
+    proposal, they are cited in Manchester syntax so the model can see how H implies it.
+    """
     if trivial:
         return ("It is true of anything, since its right-hand side is already part of its "
                 "left-hand side, so it says nothing new. Name a statement whose right-hand side "
                 "adds something.")
-    return ("H already implies it, so it is not a counterexample: name a statement that is "
+    if len(because) == 1:
+        why = f" (directly from '{gci_to_manchester(because[0])}')"
+    elif len(because) > 1:
+        joined = " + ".join(f"'{gci_to_manchester(g)}'" for g in because)
+        why = f" (by combining {joined})"
+    else:
+        why = ""
+    return (f"H already implies it{why}, so it is not a counterexample: name a statement that is "
             "true in O but that H does not imply.")
 
 

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional, TypeVar
 
 from learner.el_types import (
-    ELConcept, GCI, conjoin, rhs_conjuncts,
+    ELConcept, GCI, conjoin, gci_implies, rhs_conjuncts,
     subsumed_without_axioms,
 )
 from learner.el_o_essentials import desaturate
@@ -172,7 +172,8 @@ class LLMOracle(Oracle):
     def _query(self, prompt: str, parse: Callable[[str], T], label: str = "QUERY",
                axiom: str | None = None, system: str | None = None,
                max_new_tokens: int | None = None, sampling: dict | None = None,
-               fresh: bool = False, reasoning_effort: str | None = None) -> T:
+               fresh: bool = False, update_cache: bool = False,
+               reasoning_effort: str | None = None) -> T:
         """Query the backend, parse the response, and cache only parseable non-truncated replies."""
         engine = self._engine
         shown = prompt + (f"\n[AXIOM]\n{axiom}" if axiom else "")
@@ -218,7 +219,7 @@ class LLMOracle(Oracle):
                 print("[TRUNCATED: no </think>, read as no answer]")
         result = parse(answer)
 
-        if not fresh and not cut_off:
+        if (not fresh or update_cache) and not cut_off:
             self._cache.set(self._model_name, messages, response, params)
         return result
 
@@ -256,7 +257,10 @@ class LLMOracle(Oracle):
         return self._ask_mq(gci, label=self._mq_label())
 
     def _ask_mq(self, gci: GCI, *, label: str, use_H: bool = True,
-                sampling: dict | None = None, fresh: bool = False) -> bool:
+                sampling: dict | None = None, fresh: bool = False,
+                update_cache: bool = False,
+                check_refuted: bool = True,
+                checked_parts: list[GCI] | None = None) -> bool:
         """Natural-language membership query with H-entailment short-circuit, desaturation,
         and right-hand conjunct splitting."""
         if not use_H:
@@ -269,11 +273,13 @@ class LLMOracle(Oracle):
             lhs = desaturate(gci.lhs, lambda c, old=gci.lhs: self._h_reasoner(GCI(c, old)))
             rhs = desaturate(rhs, lambda c, old=rhs: self._h_reasoner(GCI(c, old)))
         system = prompts.mq_system_prompt(self._mq.check_domain, self._sig, self._roles)
+        gci_refuted = not check_refuted and self.is_refuted(gci)
         for conjunct in rhs_conjuncts(rhs):
             part = GCI(lhs, conjunct)
             # Re-check after desaturation: a more general lhs strengthens part, so it
             # can imply a refuted statement even when the original gci did not.
-            if self.is_refuted(part):
+            part_refuted = self.is_refuted(part)
+            if check_refuted and part_refuted:
                 return False
             mq_effort: str | None = self._engine.template_kwargs.get("reasoning_effort")
             effort_override: str | None = None
@@ -286,7 +292,8 @@ class LLMOracle(Oracle):
                     axiom=gci_to_manchester(part),
                     system=system,
                     sampling=sampling,
-                    fresh=fresh,
+                    fresh=fresh or (not check_refuted and (part_refuted or gci_refuted)),
+                    update_cache=update_cache,
                     reasoning_effort=effort_override,
                 )
                 if self.truncated > prev_truncated and self._engine.supports_reasoning_effort:
@@ -299,14 +306,38 @@ class LLMOracle(Oracle):
                 break
             if not answer:
                 return False
+            if checked_parts is not None:
+                checked_parts.append(part)
         return True
 
     def _check_counterexample(self, gci: GCI) -> bool:
-        """Verify a proposed counterexample with a natural-language MQ (respecting refutations)."""
+        """Verify a proposed counterexample with a fresh natural-language MQ.
+
+        Always bypasses the MQ cache so an explicit EQ proposal is never rejected by a
+        stale cached ``False`` from earlier saturation, and updates the cache with the
+        fresh answer so subsequent learning MQs stay consistent.  With
+        ``eq.override_refuted``, also asks even when a proposal implies a refuted
+        statement in R and releases those refutations from R on confirmation.
+        """
         self.count_mq()
-        if self.is_refuted(gci):
+        if not self._eq.override_refuted:
+            if self.is_refuted(gci):
+                return False
+            return self._ask_mq(gci, label=self._mq_label("check"), fresh=True, update_cache=True)
+        parts: list[GCI] = []
+        if not self._ask_mq(
+            gci, label=self._mq_label("check"), fresh=True, update_cache=True,
+            check_refuted=False, checked_parts=parts,
+        ):
             return False
-        return self._ask_mq(gci, label=self._mq_label("check"))
+        released = self.release_refuted(gci)
+        for part in parts:
+            released.extend(self.release_refuted(part))
+        if released:
+            self._eq_log(
+                f"confirmed proposal {gci} overrides refuted {[str(r) for r in released]} (released from R)"
+            )
+        return True
 
     # ------------------------------------------------------------------
     # Equivalence queries
@@ -351,7 +382,7 @@ class LLMOracle(Oracle):
                 return None
 
             if self._h_reasoner(proposal):
-                reason = self._handle_follows_from_H(proposal, attempt)
+                reason = self._handle_follows_from_H(proposal, attempt, view.shown)
                 if reason is None:
                     return None
                 attempt_reasons.append(reason)
@@ -429,13 +460,35 @@ class LLMOracle(Oracle):
             reasoning_effort=reasoning_effort,
         )
 
-    def _handle_follows_from_H(self, proposal: GCI, attempt: int) -> Optional[str]:
+    def _find_justification(self, hypothesis: set[GCI], proposal: GCI) -> tuple[GCI, ...]:
+        """Minimal subset of *hypothesis* entailing *proposal* (single axiom first, else deletion)."""
+        if not hypothesis or _trivial(proposal):
+            return ()
+        ordered = sorted(hypothesis, key=str)
+        for h in ordered:
+            if gci_implies(h, proposal):
+                return (h,)
+        reset = getattr(self._h_reasoner, "reset", None)
+        if not callable(reset):
+            return ()
+        try:
+            reset(set())
+            if self._h_reasoner(proposal):
+                return ()
+            J = list(ordered)
+            for h in ordered:
+                rest = [x for x in J if x != h]
+                reset(rest)
+                if self._h_reasoner(proposal):
+                    J = rest
+            return tuple(J)
+        finally:
+            reset(hypothesis)
+
+    def _handle_follows_from_H(self, proposal: GCI, attempt: int,
+                               shown_hypothesis: set[GCI] = set()) -> Optional[str]:
         """Log an H-entailed proposal, trigger mid-EQ repair if enabled, and return retry text
         (or ``None`` if repair changed H and this EQ should end cleanly)."""
-        reason = self._explained(
-            f"'{gci_to_manchester(proposal)}' already follows from H",
-            prompts.explain_follows(_trivial(proposal)),
-        )
         self._outcome("follows from H")
         self._eq_log(f"attempt {attempt}: {proposal} already follows from H")
         repair = self.repair_proposal(proposal)
@@ -446,7 +499,16 @@ class LLMOracle(Oracle):
                 self._clear_failed_eq()
                 return None
             self._eq_log(f"attempt {attempt}: repair exit: {repair.exit}; the attempts go on")
-        return reason
+        because: tuple[GCI, ...] = ()
+        if self._eq.explain and shown_hypothesis and not _trivial(proposal):
+            if repair is not None and repair.culprits:
+                because = tuple(g for g in repair.culprits if g in shown_hypothesis)
+            else:
+                because = self._find_justification(shown_hypothesis, proposal)
+        return self._explained(
+            f"'{gci_to_manchester(proposal)}' already follows from H",
+            prompts.explain_follows(_trivial(proposal), because=because),
+        )
 
     def _accept_counterexample(self, proposal: GCI, attempt: int, *, masked: bool) -> GCI:
         """Record an accepted counterexample and update masked/accepted counters."""
@@ -568,6 +630,9 @@ class EQSettings:
         Minimum generation token budget for counterexample prompts (effective budget is
         ``max(settings.max_new_tokens, eq.max_new_tokens or 0, EQ_MIN_NEW_TOKENS)`` so
         raising ``oracle.max_new_tokens`` automatically propagates to EQs).
+    override_refuted : bool
+        When True, the EQ check asks the model even if a proposal implies a refuted
+        statement in R; if confirmed, those refutations are released from R.
     """
 
     memory: bool = False
@@ -578,6 +643,7 @@ class EQSettings:
     temperature: float = 0.0
     attempts: int = 3
     max_new_tokens: int | None = None
+    override_refuted: bool = False
 
     def __post_init__(self):
         if self.mask < 0:
@@ -608,6 +674,8 @@ class EQSettings:
             parts.append(f"{self.attempts} attempts per EQ")
         if self.max_new_tokens:
             parts.append(f"{self.max_new_tokens} tokens per counterexample")
+        if self.override_refuted:
+            parts.append("EQ check can override and release refuted statements")
         return ", ".join(parts)
 
 

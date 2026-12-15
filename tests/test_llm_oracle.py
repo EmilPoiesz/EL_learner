@@ -343,14 +343,16 @@ def test_24_check_system_prompt(tmp_path):
 
 @pytest.mark.parametrize("memory", [False, True])
 def test_25_rejections_remembered_across_eqs(tmp_path, memory):
-    oracle = _oracle(tmp_path, ["A SubClassOf B", "no", "B SubClassOf A", "True",
-                                "B SubClassOf A"])
+    eq2_replies = ["B SubClassOf A", "True"] if memory else ["no", "True"]
+    oracle = _oracle(tmp_path, ["A SubClassOf B", "no", "B SubClassOf A", "True", *eq2_replies])
     oracle._eq = EQSettings(memory=memory)
     assert oracle.EQ(set()).counterexample == GCI(ELConcept({"B"}), ELConcept({"A"}))
     assert oracle.EQ(set()).counterexample == GCI(ELConcept({"B"}), ELConcept({"A"}))
-    assert oracle._pipe.calls == (5 if memory else 4)
+    assert oracle._pipe.calls == 6
     if memory:
         assert "do not propose it again: 'A SubClassOf B'" in oracle._pipe.prompts[4]
+    else:
+        assert oracle._pipe.prompts[4] == oracle._pipe.prompts[1]  # re-checked A <= B
     assert oracle._rejected == (("A SubClassOf B",) if memory else ())
 
 
@@ -1485,3 +1487,124 @@ def test_86_harmony_decoding_and_reasoning_effort(monkeypatch):
     hf_plain = HFBackend.from_pipeline(pipe)
     hf_plain.generate([{"role": "user", "content": "q"}], {"max_new_tokens": 8})
     assert "skip_special_tokens" not in pipe.kwargs
+
+
+def test_87_eq_check_override_refuted_releases_on_confirm(tmp_path):
+    # Default (override_refuted=False): a refuted statement is rejected without asking.
+    ab = GCI(ELConcept({"A"}), ELConcept({"B"}))
+    ba = GCI(ELConcept({"B"}), ELConcept({"A"}))
+    for sub in ("default", "yes", "no"):
+        (tmp_path / sub).mkdir()
+    oracle_default = _oracle(tmp_path / "default", ["A SubClassOf B", "none"],
+                             settings=QuerySettings(max_new_tokens=16, eq=EQSettings(attempts=2)))
+    oracle_default.refute(ab)
+    assert oracle_default.EQ(set()).kind is EQAnswerKind.COMPLETE
+    assert oracle_default._pipe.calls == 2            # EQ attempt 1 + EQ attempt 2; check never called LLM
+    assert ab in oracle_default.refuted
+
+    # override_refuted=True, model confirms: asks fresh, accepts proposal, releases ab, keeps ba in R.
+    oracle_yes = _oracle(
+        tmp_path / "yes",
+        ["False", "A SubClassOf B", "True"],         # prime cache with False, then EQ proposes ab, check asks fresh -> True
+        settings=QuerySettings(max_new_tokens=16, eq=EQSettings(attempts=2, override_refuted=True)),
+    )
+    assert oracle_yes.MQ(ab) is False                # cached False from earlier greedy MQ
+    oracle_yes.refute(ab)
+    oracle_yes.refute(ba)
+    ans = oracle_yes.EQ(set())
+    assert ans.counterexample == ab
+    assert oracle_yes._pipe.calls == 3               # fresh check bypassed the cached False
+    assert ab not in oracle_yes.refuted              # released by EQ confirmation
+    assert ba in oracle_yes.refuted                  # unrelated refutation stays active for saturation MQs
+    assert oracle_yes.MQ(ba) is False                # still blocked without asking
+    assert oracle_yes._pipe.calls == 3
+
+    # override_refuted=True, model denies: asks LLM, rejects proposal, keeps ab in R.
+    oracle_no = _oracle(
+        tmp_path / "no",
+        ["A SubClassOf B", "False", "none"],
+        settings=QuerySettings(max_new_tokens=16, eq=EQSettings(attempts=2, override_refuted=True)),
+    )
+    oracle_no.refute(ab)
+    assert oracle_no.EQ(set()).kind is EQAnswerKind.COMPLETE
+    assert oracle_no._pipe.calls == 3                # EQ propose + check MQ (False) + EQ none
+    assert ab in oracle_no.refuted
+
+
+def test_88_eq_check_override_refuted_desaturated_lhs(tmp_path):
+    # H entails A ⊑ B and A ⊑ C is refuted; EQ proposes (A ⊓ B) ⊑ C. Desaturation generalizes
+    # lhs from A ⊓ B to A, turning the check into A ⊑ C, which must be asked fresh and released from R.
+    ab = GCI(ELConcept({"A"}), ELConcept({"B"}))
+    ac = GCI(ELConcept({"A"}), ELConcept({"C"}))
+    abc = GCI(ELConcept({"A", "B"}), ELConcept({"C"}))
+
+    def h_entails(gci: GCI) -> bool:
+        if gci.lhs == gci.rhs or gci.rhs.atoms <= gci.lhs.atoms and not gci.rhs.existentials:
+            return True
+        # With H = {A ⊑ B}, any lhs containing A entails B (and A ⊓ B).
+        return "A" in gci.lhs.atoms and gci.rhs.atoms <= (gci.lhs.atoms | {"B"}) and not gci.rhs.existentials
+
+    pipe = _StubPipe(["A and B SubClassOf C", "True"])
+    oracle = LLMOracle(
+        "stub",
+        {"A", "B", "C"},
+        h_entails,
+        settings=QuerySettings(max_new_tokens=16, eq=EQSettings(attempts=2, override_refuted=True)),
+        engine=HFBackend.from_pipeline(pipe),
+        cache=LLMCache(enabled=True, db_path=str(tmp_path / "cache.db")),
+    )
+    oracle.refute(ac)
+    ans = oracle.EQ({ab})
+    assert ans.counterexample == abc
+    assert pipe.calls == 2
+    assert ac not in oracle.refuted
+
+
+def test_89_follows_from_H_cites_justification_axioms(tmp_path):
+    # Single-axiom entailment: cites the direct axiom from H.
+    ab = GCI(ELConcept({"A"}), ELConcept({"B"}))
+    abc = GCI(ELConcept({"A"}), ELConcept({"B", "C"}))
+    bc = GCI(ELConcept({"B"}), ELConcept({"C"}))
+    ac = GCI(ELConcept({"A"}), ELConcept({"C"}))
+
+    (tmp_path / "single").mkdir()
+    pipe_s = _StubPipe(["A SubClassOf B", "B SubClassOf C", "True"])
+    oracle_s = LLMOracle(
+        "stub", {"A", "B", "C"},
+        lambda gci: gci in (ab, abc),
+        settings=QuerySettings(max_new_tokens=16, eq=EQSettings(attempts=3, explain=True)),
+        engine=HFBackend.from_pipeline(pipe_s),
+        cache=LLMCache(enabled=True, db_path=str(tmp_path / "single" / "cache.db")),
+    )
+    assert oracle_s.EQ({abc}).counterexample == bc
+    assert "directly from 'A SubClassOf B and C'" in pipe_s.prompts[1]
+
+    # Multi-axiom chain entailment (from repair.culprits): cites both axioms combined.
+    from learner.repair import RepairExit, RepairResult
+    (tmp_path / "chain").mkdir()
+    pipe_c = _StubPipe(["A SubClassOf C", "none"])
+    oracle_c = LLMOracle(
+        "stub", {"A", "B", "C"},
+        lambda gci: gci in (ab, bc, ac),
+        settings=QuerySettings(max_new_tokens=16, eq=EQSettings(attempts=3, explain=True)),
+        engine=HFBackend.from_pipeline(pipe_c),
+        cache=LLMCache(enabled=True, db_path=str(tmp_path / "chain" / "cache.db")),
+    )
+    ans = oracle_c.EQ({ab, bc}, repair=lambda p: RepairResult(False, RepairExit.UNCHANGED, culprits=(ab, bc)))
+    assert ans.kind is EQAnswerKind.COMPLETE
+    assert "by combining 'A SubClassOf B' + 'B SubClassOf C'" in pipe_c.prompts[1]
+
+
+def test_90_eq_check_asks_fresh_and_updates_cache(tmp_path):
+    # Earlier saturation MQ cached False for A ⊑ B; when the EQ explicitly proposes A ⊑ B,
+    # the EQ check asks fresh (bypassing the cached False) and updates the cache to True so
+    # subsequent saturation/decomposition MQs agree.
+    ab = GCI(ELConcept({"A"}), ELConcept({"B"}))
+    oracle = _oracle(tmp_path, ["False", "A SubClassOf B", "True"])
+    assert oracle.MQ(ab) is False                    # caches False
+    assert oracle._pipe.calls == 1
+    ans = oracle.EQ(set())                           # proposes ab, fresh check returns True
+    assert ans.counterexample == ab
+    assert oracle._pipe.calls == 3
+    assert oracle.MQ(ab) is True                     # reads updated cache (True) without another LLM call
+    assert oracle._pipe.calls == 3
