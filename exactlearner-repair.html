@@ -39,6 +39,11 @@ html { --tabs-h: 76px; scroll-padding-top: var(--tabs-h); scrollbar-gutter: stab
 .tabs a { font: 600 14px/1 var(--head); letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
   text-decoration: none; padding: 10px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .tabs a:hover { color: var(--ink); }
+/* Light/dark switch at the end of the tab row (THEME_JS); the choice is kept in localStorage. */
+.theme-toggle { margin: 0 0 6px auto; align-self: center; font: 600 12px/1 var(--head); letter-spacing: .06em;
+  text-transform: uppercase; color: var(--muted); background: transparent; border: 1px solid var(--rule);
+  border-radius: 999px; padding: 6px 11px; cursor: pointer; white-space: nowrap; }
+.theme-toggle:hover { color: var(--ink); border-color: var(--muted); }
 .tabs a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
 /* Second row for sub-pages of the active tab, so top-level tabs never shift horizontally. */
 .subnav { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--rule); background: var(--surface);
@@ -637,6 +642,14 @@ dl.why dd em { font-style: normal; font-weight: 600; color: var(--accent); }
 .flow .no { color: var(--muted); background: var(--code-bg); }
 ol.steps { padding-left: 22px; margin: 0 0 14px; }
 ol.steps > li { margin-bottom: 8px; }
+/* A collapsible section (proofs page: the sentence-by-sentence readings); closed by default. */
+details.reading > summary { list-style: none; cursor: pointer; }
+details.reading > summary::-webkit-details-marker { display: none; }
+details.reading > summary > h4::before { content: "▸ "; color: var(--accent); }
+details.reading[open] > summary > h4::before { content: "▾ "; }
+details.reading > summary > h4:hover { color: var(--accent); }
+/* A sentence quoted from the paper, picked apart below it (proofs page). */
+.paper-q { display: block; margin: 2px 0 6px; padding: 1px 0 1px 10px; border-left: 3px solid var(--rule); color: var(--muted); font-style: italic; }
 .gap { border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--rule)); background: color-mix(in srgb, var(--warn) 6%, transparent);
   border-radius: 6px; padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
 .gap .lab { color: var(--warn); }
@@ -686,18 +699,14 @@ ol.steps > li { margin-bottom: 8px; }
 a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
 
+<script>try { var t = localStorage.getItem("eq-site-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 </head>
 <body>
-<div class="nav-wrap"><nav class="tabs" aria-label="Pages"><a href="index.html">The learning loop</a><a href="overview.html">Experiments</a><a href="exactlearner.html">ExactLearner</a><a href="exploration-wrong.html" aria-current="page">Exploration</a></nav>
+<div class="nav-wrap"><nav class="tabs" aria-label="Pages"><a href="index.html">The learning loop</a><a href="overview.html">Experiments</a><a href="exactlearner.html">ExactLearner</a><a href="exploration-wrong.html" aria-current="page">Exploration</a><button class="theme-toggle" type="button"></button></nav>
 <nav class="subnav" aria-label="Sub-pages"><a href="exploration-wrong.html">Wrong answers</a><a href="exploration-mistakes.html">Finding mistakes</a><a href="exploration-beliefs.html">What is learned</a><a href="exactlearner-repair.html" aria-current="page">Repair</a></nav></div>
 <div class="page no-rail">
 <main>
-<header class="top"><h1>Exploration: repairing H</h1><span class="meta">Not in the paper; built on Algorithm 1 (see ExactLearner) · built 2026-12-14 11:08</span><p>Draft paper text justifying the repair step: why errors in H are permanent with an LLM teacher, the signal that points at them, the intervention, its properties and the evidence so far. The runs are on the Experiments page.</p></header>
-<!-- The ExactLearner repair page's main column (scripts/eq_site.py wraps it in the site's shell).
-     Draft paper text justifying the repair step; first written as a Claude doc on 2026-11-24
-     ("Repairing the hypothesis from counterexamples that already follow from it").
-     A <section> with data-toc="…" gets a contents entry. -->
-
+<header class="top"><h1>Exploration: repairing H</h1><span class="meta">Not in the paper; built on Algorithm 1 (see ExactLearner) · built 2026-12-15 08:09</span><p>Draft paper text justifying the repair step: why errors in H are permanent with an LLM teacher, the signal that points at them, the intervention, its properties and the evidence so far. The runs are on the Experiments page.</p></header>
 <section id="repair-status" data-toc="Status">
   <h2>Status</h2>
   <p>Draft text for the method section justifying the repair step. The figures come from Qwen3-14B runs on the animals and university ontologies (cex36–cex50). Citations marked [verify] are from memory and still need checking. Claims marked <strong>(claim)</strong> are argued here but not yet proved. Section 7 adds the later runs with the "none" answer and up to 30 EQs (cex52, cex53).</p>
@@ -956,6 +965,21 @@ document.addEventListener("click", (e) => {
       requestAnimationFrame(() => { pending = false; show(); }); } });
     show();
   }
+})();
+</script>
+
+<script>
+(function () {
+  const b = document.querySelector(".theme-toggle"), root = document.documentElement;
+  if (!b) return;
+  const system = matchMedia("(prefers-color-scheme: dark)");
+  const dark = () => root.dataset.theme ? root.dataset.theme === "dark" : system.matches;
+  const show = () => { const d = dark(); b.textContent = d ? "☀ Light" : "☾ Dark";
+    b.title = d ? "Switch to light mode" : "Switch to dark mode"; b.setAttribute("aria-pressed", d ? "true" : "false"); };
+  b.addEventListener("click", () => { const t = dark() ? "light" : "dark"; root.dataset.theme = t;
+    try { localStorage.setItem("eq-site-theme", t); } catch (e) {} show(); });
+  system.addEventListener("change", show);
+  show();
 })();
 </script>
 
