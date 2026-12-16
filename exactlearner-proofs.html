@@ -1426,29 +1426,23 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
   <div class="proof-grid">
     <div class="pcard note">
       <div class="phead">Rules 1 &amp; 2 preserve the counterexample</div>
-      <p>Saturation and merging replace C by a more specific C′ (<code>⊨ C′ ⊑ C</code>), and the MQ checks <code>O ⊨ A ⊑ C′</code>. If H already knew <code>A ⊑ C′</code>, it would entail <code>A ⊑ C</code> — contradiction, so <code>H ⊭ A ⊑ C′</code>.</p>
+      <p>Saturation and merging produce a stronger <code>C′</code> (<code>⊨ C′ ⊑ C</code>) confirmed by an MQ. If H knew <code>A ⊑ C′</code>, it would entail <code>A ⊑ C</code> — contradiction.</p>
     </div>
     <div class="pcard rec">
       <div class="phead">Rule 3 preserves the counterexample</div>
-      <p>Together, <code>{A ⊑ C|<sup>−</sup><sub>d′↓</sub>, A′ ⊑ ∃r.C<sub>d′</sub>} ⊨ A ⊑ C</code>. Since H misses <code>A ⊑ C</code>, it misses at least one of the two: <strong>3a</strong> switches to <code>A′ ⊑ ∃r.C<sub>d′</sub></code> when H lacks it; <strong>3b</strong> cuts to <code>A ⊑ C|<sup>−</sup><sub>d′↓</sub></code> when H already knows it.</p>
+      <p><code>{A ⊑ C|<sup>−</sup><sub>d′↓</sub>, A′ ⊑ ∃r.C<sub>d′</sub>} ⊨ A ⊑ C</code>, so H misses at least one: <strong>3a</strong> switches to <code>A′ ⊑ ∃r.C<sub>d′</sub></code> if H lacks it; <strong>3b</strong> cuts to <code>A ⊑ C|<sup>−</sup><sub>d′↓</sub></code> otherwise.</p>
     </div>
     <div class="pcard">
       <div class="phead">Termination &amp; polynomial cost</div>
-      <p>Saturation adds at most <code>|Σ<sub>O</sub>|</code> names per node; merging and cutting strictly remove nodes. In all, the paper bounds the loop by <code>|C|² · |Σ<sub>O</sub>|</code> rule applications — polynomial in <code>|H|</code>, <code>|C|</code>, and <code>|Σ<sub>O</sub>|</code>.</p>
+      <p>Saturation adds at most <code>|Σ<sub>O</sub>|</code> names per node; merging and cutting drop nodes; root switches climb strictly up (<code>A′ ≢<sub>O</sub> A</code>). At most <code>|C|² · |Σ<sub>O</sub>|</code> steps — polynomial in <code>|H|</code>, <code>|C|</code>, <code>|Σ<sub>O</sub>|</code>.</p>
     </div>
     <div class="pcard exit wide">
-      <div class="phead">Size bound · C fits 1-to-1 into A’s own definition in O</div>
-      <p>Since <code>O ⊨ A ⊑ C</code>, the counterexample’s right side <code>C</code> must map into <code>A</code>’s canonical model <code>I<sub>A,O</sub></code>. That model has two layers: a finite <strong>top layer <code>D₀</code></strong> (the direct definitions in <code>O</code> for <code>A</code> and its superclasses) plus a <strong>grown part</strong> (everything <code>O</code> expands further down from deeper nodes — which can even be infinite, like <code>Human → hasParent → …</code>). Once Rules 1–3 stop firing, <strong>Rule 3</strong> keeps <code>C</code> out of the grown part and splits off strict superclasses at the root, <strong>Rule 2</strong> prevents two siblings from colliding, and <strong>Rule 1</strong> fills every implied name so left-hand inclusions can’t hide extra structure. What remains for <code>C</code> to map into is just <code>A</code>’s own single definition in <code>O</code> — which by definition has at most as many nodes as the largest concept in <code>O</code> (<code>C<sub>O</sub></code>).</p>
+      <div class="phead">Size bound · C fits 1-to-1 into the top layer</div>
+      <p><code>O ⊨ A ⊑ C</code> maps <code>C</code> into <code>I<sub>A,O</sub></code>: a finite top layer <code>D₀</code> plus a grown part below. Once Rules 1–3 stop, <strong>Rule 3</strong> keeps <code>C</code> out of the grown part and splits off strict superclasses at the root, <strong>Rule 2</strong> makes the map 1-to-1, and <strong>Rule 1</strong> exposes every implied name. Without synonyms of <code>A</code>, <code>C</code> fits into <code>A</code>’s own definition (<code>≤ #nodes(C<sub>O</sub>)</code>); with synonyms, into their combined right sides (see the technical note below).</p>
     </div>
   </div>
   <figure class="fig">
-    <figcaption class="lead"><strong>Why the node bound holds, on an example.</strong> O = {<code>Bird ⊑ Vertebrate ⊓ ∃has_part.Wing ⊓ ∃lays.Egg ⊓ ∃has.Feather</code>, <code>Vertebrate ⊑ ∃has_part.Backbone</code>, <code>Egg ⊑ ∃has_part.Shell</code>}, and H already knows the last two. The teacher's counterexample is <code>Bird ⊑ C₀</code> with <code>C₀ = ∃has_part.Wing ⊓ ∃has_part.Backbone ⊓ ∃lays.(Egg ⊓ ∃has_part.Shell)</code>: "a bird has a wing, a backbone, and lays an egg that has a shell". Rules 1–3 turn C₀ into the C drawn on the left. Saturation writes Vertebrate on the root. Rule 3 cuts the Shell branch (Egg explains it, and H knows that) and the Backbone branch (Vertebrate explains it, and H knows that). On the right, three nested boxes, largest first:
-      <ul>
-        <li><strong>I<sub>Bird,O</sub></strong> (outer box): everything O says a bird has. It is the whole canonical model, Shell included: a bird lays an egg, and every egg has a shell.</li>
-        <li><strong>D₀</strong> (middle box): only what O <em>writes</em> for Bird and for the names above it: the right sides of Bird's and Vertebrate's axioms, joined at the root. Whatever O adds below D₀'s nodes, like Shell under the egg, is the <strong>grown part</strong>.</li>
-        <li><strong>D<sub>Bird</sub></strong> (green): Bird's own right side: Wing, Egg and Feather.</li>
-      </ul>
-      Once Rules 1–3 stop, C fits one-to-one into D<sub>Bird</sub> alone. It need not fill it: the teacher never mentioned feathers, and no rule adds a branch (saturation adds names; merging and Rule 3 only remove), so D<sub>Bird</sub>'s Feather node is left without a match. The lemma promises that C fits <em>inside</em> D<sub>Bird</sub>, which is all the size bound needs. (Our implementation, run with ELK, returns exactly this C.) The three dashed lines, together, are that mapping <code>h</code>. Rule 3 below the root keeps C out of the grown part, and Rule 3 at the root splits off Vertebrate's branch. So <code>#nodes(C) ≤ #nodes(D<sub>Bird</sub>) ≤ #nodes(C<sub>O</sub>)</code>.</figcaption>
+    <figcaption class="lead"><strong>Example.</strong> O = {<code>Bird ⊑ Vertebrate ⊓ ∃has_part.Wing ⊓ ∃lays.Egg ⊓ ∃has.Feather</code>, <code>Vertebrate ⊑ ∃has_part.Backbone</code>, <code>Egg ⊑ ∃has_part.Shell</code>}; H knows the last two. From <code>Bird ⊑ ∃has_part.Wing ⊓ ∃has_part.Backbone ⊓ ∃lays.(Egg ⊓ ∃has_part.Shell)</code>, Rules 1–3 cut Shell and Backbone, leaving C (left). The three dashed lines <code>h</code> map C 1-to-1 inside <code>D<sub>Bird</sub></code> (green, leaving Feather uncovered): <code>#nodes(C) ≤ #nodes(D<sub>Bird</sub>) ≤ #nodes(C<sub>O</sub>)</code>.</figcaption>
     <div class="svg-wrap"><svg viewBox="0 0 860 384" role="img" aria-label="Lemma 5 node bound on Bird. Left: C, a tree of three nodes: the root (Bird, Vertebrate), Wing and Egg. D_Bird also has a Feather node, which C does not cover. Right: three nested boxes: I_Bird,O, everything O says a bird has; inside it D0, what O writes for Bird and Vertebrate, with the grown part (Shell) below D0; inside D0, D_Bird (Wing, Egg) in green, and Vertebrate's Backbone branch outside it. Three dashed lines h map node 1 to 1, 2 to 2 and 3 to 3, all inside D_Bird.">
       <!-- Left: C after Rules 1-3 -->
       <text class="ptitle" x="16" y="22">C (after Rules 1–3)</text>
@@ -1543,51 +1537,70 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
   </ol>
   <p><strong>In short:</strong> saturation and merging make C say as much as it can with as few nodes as possible. Rule 3 removes every part that another name explains: it learns that part instead if H does not know it yet (a), or cuts it if H does (b). What survives fits within one statement of O, unless a synonym of A contributes branches of its own.</p>
   </details>
-  <div class="gap"><span class="lab">Technical note · where step 5 can fail: synonyms of A</span>
-    <p>Step 5 of the reading above takes C from the whole top layer down to <em>one</em> right side, D<sub>Bird</sub>, using Rule 3 at the root: a branch of C that comes from another name’s axiom, like Vertebrate’s Backbone, is cut or split off. But at the root, Rule 3 may not use a name that is <em>equivalent</em> to A, or the loop would never end. So a branch that comes from the axiom of a synonym of A stays.</p>
-    <p><strong>An example.</strong> Suppose O says: every bird is an avian, has a wing and lays an egg; every avian is a bird and has feathers.</p>
-    <p><strong>In symbols:</strong> O = {<code>Bird ⊑ Avian ⊓ ∃has_part.Wing ⊓ ∃lays.Egg</code>, <code>Avian ⊑ Bird ⊓ ∃has.Feather</code>}</p>
-    <p>For O, birds and avians are the same thing (<code>O ⊨ Bird ≡ Avian</code>), but O writes their facts in two places: the wing and the egg under Bird, the feather under Avian. Now the teacher gives the counterexample <code>Bird ⊑ C</code> with <code>C = Avian ⊓ ∃has_part.Wing ⊓ ∃lays.Egg ⊓ ∃has.Feather</code>: “a bird is an avian with a wing, an egg and a feather”. O entails it, and no rule changes it. Saturation and merging have nothing to add or merge. Decomposition could split the feather off only by using Avian, and Avian is equivalent to Bird.</p>
+  <div id="lemma5technicalnote" class="gap" style="scroll-margin-top: 16px;"><span class="lab">Technical note · a gap in the size bound: synonyms of A</span>
+    <p>Page 3 forbids root decomposition from using a name equivalent to A (needed for termination):</p>
+    <span class="paper-q">“If d′ is an r-successor of d in C, A′ is in the node label of d, and O ⊨ A′ ⊑ ∃r.C<sub>d′</sub> plus <span style="color:var(--warn);font-weight:600;font-style:normal;background:color-mix(in srgb, var(--warn) 14%, transparent);padding:0 2px;border-radius:3px">A′ ≢<sub>O</sub> A if d is the root of C</span>, then replace A ⊑ C by …”</span>
+    <p>Lemma 5’s proof (page 6) cites KR 2014 Lemma 4, but tightens the bound to a <em>single</em> right-hand side in O:</p>
+    <span class="paper-q">“… there is an injective homomorphism h from the labeled tree T<sub>C</sub> of C into the restriction J of I<sub>D₀,O</sub> to Δ<sup>I₀</sup> which maps a<sub>C</sub> to ρ<sub>D₀</sub>. <span style="color:var(--warn);font-weight:600;font-style:normal;background:color-mix(in srgb, var(--warn) 14%, transparent);padding:0 2px;border-radius:3px">By definition of A<sup>O</sup>, there is B ⊑ D ∈ O such that |Δ<sup>I<sub>C</sub></sup>| ≤ |Δ<sup>I<sub>D</sub></sup>|</span>, which means that |Δ<sup>I<sub>C</sub></sup>| ≤ |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|, …”</span>
+    <p>Because <code>A′ ≢<sub>O</sub> A</code> blocks splitting off branches from a synonym of A, C can keep branches from every name equivalent to A and fit into no single right side. KR 2014 Lemma 4 (p. 5) bounds C by the <em>sum</em> over A and its synonyms (<code>Σ<sub>A ≡ B, B ⊑ D ∈ O</sub> |Δ<sup>I<sub>D</sub></sup>|</code>); the 2018 tightening to one <code>D</code> holds only when A has no synonym with its own branches.</p>
     <figure class="fig">
-      <figcaption class="lead">The only two right sides in O, and C between them. Each branch of C is coloured by the right side it comes from: <span style="color:var(--ok);font-weight:600">green</span> from Bird’s, <span style="color:var(--university);font-weight:600">orange</span> from Avian’s. C needs both, so it fits into neither alone.</figcaption>
-      <div class="svg-wrap"><svg viewBox="0 0 860 296" role="img" aria-label="Left: Bird's right side, a root labelled Avian with has_part Wing and lays Egg, 3 nodes. Middle: C, a root labelled Avian with has_part Wing and lays Egg in green and has Feather in orange, 4 nodes. Right: Avian's right side, a root labelled Bird with has Feather, 2 nodes. The largest concept in O has 3 nodes; C has 4.">
-        <!-- Bird's right side -->
-        <rect x="20" y="40" width="230" height="190" rx="8" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.3" stroke-dasharray="5 3"/>
-        <text class="t" x="135" y="62" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:13px">Bird’s right side</text>
-        <line class="e" x1="129" y1="108" x2="91" y2="172" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="100" y="136" text-anchor="end">has_part</text>
-        <line class="e" x1="141" y1="108" x2="179" y2="172" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="170" y="136">lays</text>
-        <circle class="n" cx="135" cy="100" r="9"/><text class="t" x="149" y="104">Avian</text>
-        <circle class="n" cx="85" cy="180" r="9"/><text class="t" x="85" y="206" text-anchor="middle">Wing</text>
-        <circle class="n" cx="185" cy="180" r="9"/><text class="t" x="185" y="206" text-anchor="middle">Egg</text>
-        <text class="t" x="135" y="256" text-anchor="middle" style="font-weight:600">3 nodes</text>
+      <figcaption class="lead"><strong>Example.</strong> O’s two 2-node axioms make <code>PhDStudent ≡<sub>O</sub> DoctoralStudent</code>; C keeps both branches (3 nodes &gt; 2).</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 860 416" role="img" aria-label="Top: counterexample PhDStudent ⊑ DoctoralStudent ⊓ ∃writes.Thesis ⊓ ∃hasAdvisor.Professor with brackets naming A and C, and H = ∅. Middle left: target ontology O (largest concept: 2 nodes) containing PhDStudent ⊑ DoctoralStudent ⊓ ∃writes.Thesis (green) and DoctoralStudent ⊑ PhDStudent ⊓ ∃hasAdvisor.Professor (orange). Middle right: Tree of C (3 nodes > 2, with green writes edge to Thesis and orange hasAdvisor edge to Professor). Bottom: Rule 3 at root blocked because A′ = DoctoralStudent ≡_O PhDStudent (3 > 2); KR 2014 sum bound holds (2 + 2 = 4, 3 ≤ 4).">
+        <!-- Counterexample axiom with A / C brackets -->
+        <text class="t cl" font-size="16" x="74" y="34" text-anchor="middle">PhDStudent</text>
+        <text class="t" font-size="16" x="144" y="34" text-anchor="middle">⊑</text>
+        <text class="t" font-size="14.5" x="434" y="34" text-anchor="middle">DoctoralStudent ⊓ ∃writes.Thesis ⊓ ∃hasAdvisor.Professor</text>
+        <text class="t mut" x="842" y="34" text-anchor="end">H = ∅</text>
+        <path class="brk" d="M20,44 v8 h108 v-8"/><text class="t mut" x="74" y="70" text-anchor="middle">A: “a PhD student”</text>
+        <path class="brk" d="M172,44 v8 h524 v-8"/><text class="t mut" x="434" y="70" text-anchor="middle">C: “a doctoral student who writes a thesis and has a professor advisor”</text>
 
-        <!-- C -->
-        <text class="t" x="430" y="62" text-anchor="middle" style="font-weight:600;font-size:13px">C, after Rules 1–3</text>
-        <line class="e" x1="424" y1="108" x2="356" y2="173" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="376" y="134" text-anchor="end">has_part</text>
-        <line class="e" x1="430" y1="109" x2="430" y2="171" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="437" y="150">lays</text>
-        <line class="e" x1="436" y1="108" x2="504" y2="173" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="486" y="134">has</text>
-        <circle class="n hit" cx="430" cy="100" r="9"/><text class="t" x="444" y="104">Avian</text>
-        <circle class="n hit" cx="350" cy="180" r="9"/><text class="t" x="350" y="206" text-anchor="middle">Wing</text>
-        <circle class="n hit" cx="430" cy="180" r="9"/><text class="t" x="430" y="206" text-anchor="middle">Egg</text>
-        <circle class="n hit" cx="510" cy="180" r="9"/><text class="t" x="510" y="206" text-anchor="middle">Feather</text>
-        <text class="t" x="430" y="256" text-anchor="middle" style="font-weight:600">4 nodes</text>
+        <!-- Middle left: O containing the two synonym axioms -->
+        <rect x="18" y="92" width="506" height="214" rx="10" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+        <text class="t" x="30" y="112" style="font-size:12.5px;font-weight:600">O <tspan class="mut" font-weight="400" font-size="11.5">· largest concept: 2 nodes</tspan></text>
 
-        <!-- Avian's right side -->
-        <rect x="610" y="40" width="230" height="190" rx="8" fill="color-mix(in srgb, var(--university) 6%, transparent)" stroke="var(--university)" stroke-width="1.3" stroke-dasharray="5 3"/>
-        <text class="t" x="725" y="62" text-anchor="middle" style="fill:var(--university);font-weight:600;font-size:13px">Avian’s right side</text>
-        <line class="e" x1="725" y1="109" x2="725" y2="171" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="732" y="146">has</text>
-        <circle class="n" cx="725" cy="100" r="9"/><text class="t" x="739" y="104">Bird</text>
-        <circle class="n" cx="725" cy="180" r="9"/><text class="t" x="725" y="206" text-anchor="middle">Feather</text>
-        <text class="t" x="725" y="256" text-anchor="middle" style="font-weight:600">2 nodes</text>
+        <!-- First axiom inside O -->
+        <rect x="30" y="122" width="234" height="172" rx="8" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.3" stroke-dasharray="5 3"/>
+        <text class="t" x="147" y="140" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:11.5px">PhDStudent ⊑</text>
+        <text class="t" x="147" y="156" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:11px">DoctoralStudent ⊓ ∃writes.Thesis</text>
+        <line class="e" x1="147" y1="206" x2="147" y2="250" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="155" y="232">writes</text>
+        <circle class="n" cx="147" cy="198" r="8"/><text class="t" x="161" y="202" style="font-size:11px">DoctoralStudent</text>
+        <circle class="n" cx="147" cy="258" r="8"/><text class="t" x="161" y="262">Thesis</text>
+        <text class="t" x="147" y="284" text-anchor="middle" style="font-weight:600;font-size:11.5px">2 nodes</text>
 
-        <text class="t warn" x="430" y="288" text-anchor="middle" style="font-weight:600">Largest concept in O: 3 nodes. C: 4 nodes.</text>
+        <!-- Second axiom inside O -->
+        <rect x="278" y="122" width="234" height="172" rx="8" fill="color-mix(in srgb, var(--university) 6%, transparent)" stroke="var(--university)" stroke-width="1.3" stroke-dasharray="5 3"/>
+        <text class="t" x="395" y="140" text-anchor="middle" style="fill:var(--university);font-weight:600;font-size:11.5px">DoctoralStudent ⊑</text>
+        <text class="t" x="395" y="156" text-anchor="middle" style="fill:var(--university);font-weight:600;font-size:10.5px">PhDStudent ⊓ ∃hasAdvisor.Professor</text>
+        <line class="e" x1="395" y1="206" x2="395" y2="250" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="403" y="232">hasAdvisor</text>
+        <circle class="n" cx="395" cy="198" r="8"/><text class="t" x="409" y="202" style="font-size:11px">PhDStudent</text>
+        <circle class="n" cx="395" cy="258" r="8"/><text class="t" x="409" y="262">Professor</text>
+        <text class="t" x="395" y="284" text-anchor="middle" style="font-weight:600;font-size:11.5px">2 nodes</text>
+
+        <!-- Middle right: Tree of C -->
+        <rect x="542" y="92" width="300" height="214" rx="10" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="4 3"/>
+        <text class="t" x="692" y="116" text-anchor="middle" style="font-weight:600;font-size:12.5px">Tree of C (after Rules 1–3)</text>
+        <text class="t mut" x="692" y="154" text-anchor="middle" style="font-size:11px">PhDStudent, DoctoralStudent</text>
+        <line class="e" x1="685" y1="177" x2="631" y2="229" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="648" y="200" text-anchor="end">writes</text>
+        <line class="e" x1="699" y1="177" x2="753" y2="229" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="734" y="200">hasAdvisor</text>
+        <circle class="n hit" cx="692" cy="170" r="9"/>
+        <circle class="n hit" cx="624" cy="236" r="9"/><text class="t" x="624" y="259" text-anchor="middle">Thesis</text>
+        <circle class="n hit" cx="760" cy="236" r="9"/><text class="t" x="760" y="259" text-anchor="middle">Professor</text>
+        <text class="t warn" x="692" y="288" text-anchor="middle" style="font-weight:600;font-size:12px">3 nodes (&gt; 2)</text>
+
+        <!-- Divider -->
+        <line class="e" x1="18" y1="322" x2="842" y2="322" stroke-dasharray="2 4"/>
+
+        <!-- Left card: blocked by A' ≢_O A -->
+        <rect x="18" y="338" width="404" height="66" rx="8" fill="color-mix(in srgb, var(--warn) 6%, transparent)" stroke="var(--warn)" stroke-width="1.4"/>
+        <text class="t warn" x="220" y="362" text-anchor="middle" style="font-weight:600;font-size:12px">Rule 3 at root blocked (A′ ≢<tspan dy="2" font-size="8.5">O</tspan><tspan dy="-2"> A)</tspan></text>
+        <text class="t warn" x="220" y="386" text-anchor="middle" style="font-size:11.5px">A′ = DoctoralStudent ≡<tspan dy="2" font-size="8">O</tspan><tspan dy="-2"> PhDStudent → 3 &gt; 2</tspan></text>
+
+        <!-- Right card: KR 2014 sum bound holds -->
+        <rect x="438" y="338" width="404" height="66" rx="8" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.4"/>
+        <text class="t" x="640" y="362" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:12px">KR 2014 sum bound holds</text>
+        <text class="t" x="640" y="386" text-anchor="middle" style="fill:var(--ok);font-size:11.5px">2 + 2 = 4 (3 sharing root) → 3 ≤ 4 ✓</text>
       </svg></div>
     </figure>
-    <p>So the paper’s bound, “no more nodes than the largest concept in O”, fails here: 4 &gt; 3. Our implementation, run with ELK as the teacher on this O, returns exactly this C.</p>
-    <p><strong>Where synonyms come from.</strong> They need a cycle once inclusions are followed from left to right. Here Bird and Avian each name the other. <code>Avian ⊑ ∃has.Feather</code> with <code>∃has.Feather ⊑ Bird</code> gives one too: Avian’s axiom never mentions Bird, yet every avian is a bird (ELK: C gets 3 nodes, the largest concept 2). The paper’s definition of a terminology allows both and adds no assumption against equivalent names. None of our ontologies has two equivalent names (checked with ELK), so our runs are not affected.</p>
-    <p><strong>What the original source says.</strong> The sketch defers to Lemma 4 of Konev et al. (KR 2014, <code>papers/Kr14learning.pdf</code>; Claim 2 in its appendix, pp. 11–12). There the bound is a <strong>sum over A and the names equivalent to A</strong>, and the proof handles this case explicitly. It assumes no acyclicity:</p>
-    <p><code>n<sub>C</sub> ≤ Σ<sub>D ∈ A<sup>𝒯</sup></sub> n<sub>D</sub></code>, with <code>A<sup>𝒯</sup> = {B | A ⊑ B ∈ H<sub>basic</sub>} ∪ {D | A ≡<sub>𝒯</sub> B, B ⊑ D ∈ 𝒯}</code></p>
-    <p>On the example: Bird’s and Avian’s right sides together, 3 + 2, or 4 when their shared root is counted once. That is exactly C. KR 2018 rewrote the set as the right sides of all names <em>above</em> A, and then took a single one of them. That is right only when A has no synonym with an axiom of its own. Corrected for synonyms, Lemma 5 gives at most (number of names equivalent to A) × |C<sub>O</sub>| nodes. Still open: Theorem 1’s run time is stated with |C<sub>O</sub>| and, with synonyms, would need this larger bound.</p>
   </div>
   <p class="code-ref">In the code: <code>compute_right_essential</code>, built from <code>saturate_concept_rhs</code>, <code>sibling_merge</code> and <code>decompose_rhs</code>.</p>
 </section>
