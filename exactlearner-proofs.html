@@ -1790,7 +1790,8 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
     <p class="formal"><span class="flab">In symbols</span>Same O and counterexample, H = {∃hasChild.Human ⊑ Parent}. Output: ∃hasChild.Parent ⊑ Grandparent. Afterwards H entails the original.</p>
   </div>
   </div>
-  <h4>The proof, step by step</h4>
+  <details class="reading">
+    <summary><h4>The proof, step by step</h4></summary>
   <ol class="steps">
     <li><strong>Each rule keeps a positive counterexample.</strong> Saturation for H adds only names H already implies, so C means the same to H before and after: if H knew the new inclusion, it would have known the old one. The cut replaces C by C|<sup>−</sup><sub>d↓</sub> with ⊨ C ⊑ C|<sup>−</sup><sub>d↓</sub>, and O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′ is checked by the MQ. H ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′ would give H ⊨ C ⊑ A′. For A′ = A that contradicts C ⊑ A being a counterexample; for any other A′, saturation for H would have written A′ at the root, and the cut only uses names not at the root. So H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′. The zoom takes C<sub>d</sub> ⊑ A′ only when the MQ says O ⊨ it and H ⊭ it: a positive counterexample by construction.</li>
     <li><strong>The rules stop.</strong> The paper counts at most |C|·|Σ<sub>O</sub>| applications. Saturation adds at most |Σ<sub>O</sub>| names per node, a cut removes at least one node, and a zoom moves to a strictly smaller tree.</li>
@@ -1838,6 +1839,7 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
       <text class="t" x="640" y="306" text-anchor="middle" style="font-weight:600">after the cuts: 2 nodes</text>
     </svg></div>
   </figure>
+  </details>
   <details class="reading">
     <summary><h4>Reading the paper’s proof, sentence by sentence</h4></summary>
   <p>Each sentence of the proof is quoted in grey, then picked apart on the woman example of the figure above: O = {<code>∃hasChild.Human ⊑ Parent</code>}, H = ∅. Notation: I<sub>C</sub> is C’s own tree, read as a small world; I<sub>C,O</sub> is that tree grown by O (its canonical model); ρ<sub>C</sub> is its root; Δ<sup>I<sub>C</sub></sup> is its set of nodes.</p>
@@ -1888,13 +1890,100 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
   </ol>
   <p><strong>In short:</strong> O ⊨ C ⊑ A because some left side D′ of O matches inside C. Every node of C that D′ does not use is padding, and the cut removes it, provided the cut may use the name E of D′’s inclusion. Then C ends up no bigger than D′.</p>
   </details>
-<div class="gap"><span class="lab">Technical note · a mistake in the proof: the cut tests only A</span>
-    <p>The rule on page 3 lets the cut use any name:</p>
-    <span class="paper-q">“If d is a non-root node such that O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′, for some A′ ∈ Σ<sub>O</sub>, then replace C ⊑ A by C<sub>d</sub> ⊑ A′, …”</span>
-    <p>The proof of Lemma 6 then uses only the target A:</p>
+<div id="lemma6technicalnote" class="gap" style="scroll-margin-top: 16px;"><span class="lab">Technical note · typos in the cut rule and its proof</span>
+    <p>Page 3 lets the cut use any name A′, but prints <code>C<sub>d</sub></code> for <code>C|<sup>−</sup><sub>d↓</sub></code> and omits the guard that excludes names H already entails:</p>
+    <span class="paper-q">“If d is a non-root node such that O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′, for some A′ ∈ Σ<sub>O</sub>, then replace C ⊑ A by <span style="color:var(--warn);font-weight:600;font-style:normal;background:color-mix(in srgb, var(--warn) 14%, transparent);padding:0 2px;border-radius:3px">C<sub>d</sub></span> ⊑ A′, …”</span>
+    <p>Lemma 6’s proof (page 6) fixes <code>C|<sup>−</sup><sub>d↓</sub></code>, but states a different cut from page 3 — keeping only the target A instead of any A′ ∈ Σ<sub>O</sub>, which breaks the size bound (Step 9 needs the cut for the firing head E ≠ A):</p>
     <span class="paper-q">“Regarding decomposition on the left for O, either we take C|<sup>−</sup><sub>d↓</sub> ⊑ <span style="color:var(--warn);font-weight:600;font-style:normal;background:color-mix(in srgb, var(--warn) 14%, transparent);padding:0 2px;border-radius:3px">A</span>, which means that ⊨ C ⊑ C|<sup>−</sup><sub>d↓</sub>, …”</span>
-    <p>We take the highlighted A to be a typo for A′, the name from the rule. Step 9 needs the cut for the name E that fires, and E need not be A.</p>
-    <p><strong>Example.</strong> O = {<code>∃hasChild.Human ⊑ Parent</code>, <code>Parent ⊓ ∃livesIn.City ⊑ CityParent</code>}, H = ∅, counterexample <code>∃hasChild.Human ⊓ ∃livesIn.City ⊑ CityParent</code>. Since H is empty, saturation adds no Parent at the root. Cutting the City leaves “someone with a human child”, which is a Parent but not a CityParent. Tested only against A, the cut fails, and C keeps 3 nodes, where every left side in O has 2. With any name, the cut gives <code>∃hasChild.Human ⊑ Parent</code>: 2 nodes.</p>
+    <p>To keep the result a counterexample with any A′, either check <code>H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′</code> directly, or limit A′ to names not in the root of C: since C is saturated for H first, <code>H ⊭ C ⊑ A′</code>, and <code>⊨ C ⊑ C|<sup>−</sup><sub>d↓</sub></code> then gives <code>H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′</code>.</p>
+    <figure class="fig">
+      <figcaption class="lead"><strong>Example.</strong> Top: counterexample <code>C ⊑ A</code> with H = ∅. Middle: O’s two 2-node axioms (<span style="color:var(--ok);font-weight:600">green</span>: <code>∃hasChild.Human ⊑ Parent</code>; <span style="color:var(--university);font-weight:600">orange</span>: <code>Parent ⊓ ∃livesIn.City ⊑ CityParent</code>) beside the 3-node tree of C. Bottom: trying to cut <code>d = City</code> under all three readings.</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 860 576" role="img" aria-label="Top: counterexample ∃hasChild.Human ⊓ ∃livesIn.City ⊑ CityParent with brackets naming C and A, and H = ∅. Middle left: target ontology O containing ∃hasChild.Human ⊑ Parent (2 nodes, green) and Parent ⊓ ∃livesIn.City ⊑ CityParent (2 nodes, orange) side by side. Middle right: tree of C (3 nodes, root with green hasChild edge to Human and orange livesIn edge to non-root node d = City). Bottom row, trying non-root node d = City (C|⁻_{d↓} = ∃hasChild.Human, C_d = City): 1. Page 3 literal (C_d typo): checks ∃hasChild.Human ⊑ Parent (yes), outputs false City ⊑ Parent; fixing C_d to C|⁻_{d↓} gives ∃hasChild.Human ⊑ Parent; 2. Proof's reading (A only): checks ∃hasChild.Human ⊑ CityParent (no), no rule fires, stuck at 3 nodes > 2; fixing A to A′ gives ∃hasChild.Human ⊑ Parent; 3. Both fixed (C|⁻_{d↓} and A′): checks ∃hasChild.Human ⊑ Parent (yes), outputs ∃hasChild.Human ⊑ Parent, 2 nodes ≤ 2.">
+        <!-- Counterexample axiom with C / A brackets (matches Lemma 6 worked examples) -->
+        <text class="t" font-size="16" x="210" y="34" text-anchor="middle">∃hasChild.Human ⊓ ∃livesIn.City</text>
+        <text class="t" font-size="16" x="392" y="34" text-anchor="middle">⊑</text>
+        <text class="t cl" font-size="16" x="462" y="34" text-anchor="middle">CityParent</text>
+        <text class="t mut" x="842" y="34" text-anchor="end">H = ∅</text>
+        <path class="brk" d="M40,44 v8 h340 v-8"/><text class="t mut" x="210" y="70" text-anchor="middle">C: “someone with a human child who lives in a city”</text>
+        <path class="brk" d="M412,44 v8 h100 v-8"/><text class="t mut" x="462" y="70" text-anchor="middle">A: “a city parent”</text>
+
+        <!-- Middle left: O containing the two actual axioms side by side -->
+        <rect x="18" y="92" width="506" height="214" rx="10" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+        <text class="t" x="30" y="112" style="font-size:12.5px;font-weight:600">O <tspan class="mut" font-weight="400" font-size="11.5">· target ontology (largest concept: 2 nodes)</tspan></text>
+
+        <!-- First axiom inside O -->
+        <rect x="30" y="122" width="230" height="172" rx="8" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.3" stroke-dasharray="5 3"/>
+        <text class="t" x="145" y="144" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:12px">∃hasChild.Human ⊑ Parent</text>
+        <text class="t mut" x="145" y="160" text-anchor="middle" style="font-size:11px">fires first (D′ ⊑ E)</text>
+        <line class="e" x1="145" y1="204" x2="145" y2="250" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="153" y="231">hasChild</text>
+        <circle class="n" cx="145" cy="196" r="8"/><text class="t mut" x="159" y="200">someone</text>
+        <circle class="n" cx="145" cy="258" r="8"/><text class="t" x="159" y="262">Human</text>
+        <text class="t" x="145" y="284" text-anchor="middle" style="font-weight:600;font-size:11.5px">2 nodes</text>
+
+        <!-- Second axiom inside O -->
+        <rect x="274" y="122" width="238" height="172" rx="8" fill="color-mix(in srgb, var(--university) 6%, transparent)" stroke="var(--university)" stroke-width="1.3" stroke-dasharray="5 3"/>
+        <text class="t" x="393" y="144" text-anchor="middle" style="fill:var(--university);font-weight:600;font-size:11.5px">Parent ⊓ ∃livesIn.City ⊑ CityParent</text>
+        <text class="t mut" x="393" y="160" text-anchor="middle" style="font-size:11px">needs Parent at the root</text>
+        <line class="e" x1="393" y1="204" x2="393" y2="250" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="401" y="231">livesIn</text>
+        <circle class="n" cx="393" cy="196" r="8"/><text class="t" x="407" y="200" style="fill:var(--university);font-weight:600">Parent</text>
+        <circle class="n" cx="393" cy="258" r="8"/><text class="t" x="407" y="262">City</text>
+        <text class="t" x="393" y="284" text-anchor="middle" style="font-weight:600;font-size:11.5px">2 nodes</text>
+
+        <!-- Middle right: Tree of C -->
+        <rect x="542" y="92" width="300" height="214" rx="10" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="4 3"/>
+        <text class="t" x="692" y="114" text-anchor="middle" style="font-weight:600;font-size:12.5px">Tree of C</text>
+        <text class="t mut" x="692" y="131" text-anchor="middle" style="font-size:11px">root has no Parent (H = ∅)</text>
+        <text class="t mut" x="692" y="158" text-anchor="middle" style="font-size:11px">root</text>
+        <line class="e" x1="685" y1="181" x2="631" y2="233" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="648" y="204" text-anchor="end">hasChild</text>
+        <line class="e" x1="699" y1="181" x2="753" y2="233" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="736" y="204">livesIn</text>
+        <circle class="n hit" cx="692" cy="174" r="9"/>
+        <circle class="n hit" cx="624" cy="240" r="9"/><text class="t" x="624" y="263" text-anchor="middle">Human</text>
+        <circle class="n hit" cx="760" cy="240" r="9"/><text class="t" x="760" y="263" text-anchor="middle">City</text><text class="t hl" x="776" y="244" style="font-weight:600">d</text>
+        <text class="t" x="692" y="290" text-anchor="middle" style="font-weight:600;font-size:12px">3 nodes</text>
+
+        <!-- Divider -->
+        <line class="e" x1="18" y1="322" x2="842" y2="322" stroke-dasharray="2 4"/>
+        <text class="ptitle" x="18" y="342">Trying non-root node d = City</text>
+        <text class="t mut" x="842" y="342" text-anchor="end" style="font-size:11.5px">C|<tspan dy="-4" font-size="8">−</tspan><tspan dy="6" font-size="8">d↓</tspan><tspan dy="-2"> = ∃hasChild.Human   ·   C</tspan><tspan dy="2" font-size="8">d</tspan><tspan dy="-2"> = City</tspan></text>
+
+        <!-- Panel 1: Page 3 literal C_d typo -->
+        <rect x="18" y="354" width="262" height="212" rx="8" fill="color-mix(in srgb, var(--warn) 5%, transparent)" stroke="var(--warn)" stroke-width="1.2" stroke-dasharray="4 3"/>
+        <text class="t warn" x="149" y="376" text-anchor="middle" style="font-weight:600;font-size:12.5px">1. Page 3 literal (C<tspan dy="2" font-size="9">d</tspan><tspan dy="-2"> typo)</tspan></text>
+        <text class="t mut" x="149" y="394" text-anchor="middle" style="font-size:10.5px">if C|<tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A′, output C</tspan><tspan dy="2" font-size="7.5">d</tspan><tspan dy="-2"> ⊑ A′</tspan></text>
+        <circle class="n miss" cx="149" cy="434" r="8"/><text class="t hl" x="163" y="438" style="font-size:11px;font-weight:600">d</text><text class="t" x="149" y="457" text-anchor="middle">City</text>
+        <text class="t mut" x="149" y="486" text-anchor="middle" style="font-size:11px">Check: ∃hasChild.Human ⊑ Parent? yes</text>
+        <text class="t warn" x="149" y="506" text-anchor="middle" style="font-weight:600;font-size:12px">Output: City ⊑ Parent</text>
+        <text class="t warn" x="149" y="524" text-anchor="middle" style="font-size:11px">false in O (not entailed)</text>
+        <text class="t" x="149" y="552" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:10.5px">Fix C<tspan dy="2" font-size="7.5">d</tspan><tspan dy="-2"> → C|</tspan><tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2">: ∃hasChild.Human ⊑ Parent</tspan></text>
+
+        <!-- Panel 2: Proof's reading (A only) -->
+        <rect x="299" y="354" width="262" height="212" rx="8" fill="color-mix(in srgb, var(--warn) 6%, transparent)" stroke="var(--warn)" stroke-width="1.4"/>
+        <text class="t warn" x="430" y="376" text-anchor="middle" style="font-weight:600;font-size:12.5px">2. Proof’s reading (A only)</text>
+        <text class="t mut" x="430" y="394" text-anchor="middle" style="font-size:10.5px">if C|<tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A, output C|</tspan><tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A</tspan></text>
+        <line class="e" x1="424" y1="421" x2="388" y2="450" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="396" y="432" text-anchor="end">hasChild</text>
+        <line class="e" x1="436" y1="421" x2="472" y2="450" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="464" y="432">livesIn</text>
+        <circle class="n hit" cx="430" cy="416" r="7"/>
+        <circle class="n hit" cx="382" cy="456" r="7"/><text class="t" x="382" y="474" text-anchor="middle">Human</text>
+        <circle class="n hit" cx="478" cy="456" r="7"/><text class="t" x="478" y="474" text-anchor="middle">City</text><text class="t hl" x="491" y="460" style="font-size:11px;font-weight:600">d</text>
+        <text class="t warn" x="430" y="494" text-anchor="middle" style="font-size:11px">Check: ∃hasChild.Human ⊑ CityParent? no</text>
+        <text class="t warn" x="430" y="513" text-anchor="middle" style="font-weight:600;font-size:11.5px">Result: no rule fires (3 nodes &gt; 2)</text>
+        <text class="t mut" x="430" y="529" text-anchor="middle" style="font-size:10px">(cutting Human or zooming also fails)</text>
+        <text class="t" x="430" y="552" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:10.5px">Fix A → A′: ∃hasChild.Human ⊑ Parent</text>
+
+        <!-- Panel 3: Both fixed (C|⁻_{d↓} and A') -->
+        <rect x="580" y="354" width="262" height="212" rx="8" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.4"/>
+        <text class="t" x="711" y="376" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:12.5px">3. Both fixed (C|<tspan dy="-3" font-size="8">−</tspan><tspan dy="5" font-size="8">d↓</tspan><tspan dy="-2"> and A′)</tspan></text>
+        <text class="t mut" x="711" y="394" text-anchor="middle" style="font-size:10.5px">if C|<tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A′ (∉ root), output C|</tspan><tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A′</tspan></text>
+        <line class="e" x1="705" y1="421" x2="669" y2="450" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="677" y="432" text-anchor="end">hasChild</text>
+        <line class="e ghost" x1="717" y1="421" x2="753" y2="450"/>
+        <circle class="n hit" cx="711" cy="416" r="7"/>
+        <circle class="n hit" cx="663" cy="456" r="7"/><text class="t" x="663" y="474" text-anchor="middle">Human</text>
+        <circle class="n miss" cx="759" cy="456" r="7"/><text class="t mut" x="759" y="474" text-anchor="middle">City</text><text class="t mut" x="772" y="460" style="font-size:11px">d</text>
+        <text class="t" x="711" y="500" text-anchor="middle" style="fill:var(--ok);font-size:11px">Check: ∃hasChild.Human ⊑ Parent? yes</text>
+        <text class="t" x="711" y="523" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:11.5px">Output: ∃hasChild.Human ⊑ Parent</text>
+        <text class="t" x="711" y="546" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:11.5px">2 nodes ≤ 2 ✓</text>
+      </svg></div>
+    </figure>
   </div>
   <p class="code-ref">In the code: <code>compute_left_essential</code>, alternating <code>saturate_left</code> (saturation for H) with <code>decompose_left</code>, whose docstring records the typo. Our implementation also runs the paper's two extra heuristics, desaturation and sibling branching (<code>desaturate_left</code>), which the size argument does not need.</p>
 </section>
