@@ -1,0 +1,1255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EQ Oracle Experiments · ExactLearner · Corrections</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+
+<style>
+/* Lab notebook: a contents rail beside one reading column; the chart and summary lead, the record follows. */
+:root {
+  --bg: #f4f6f9; --surface: #ffffff; --ink: #18202e; --muted: #5a6476; --rule: #d8dde6;
+  --accent: #3446c9; --code-bg: #eceff5; --animals: #0d8576; --university: #b8610c; --warn: #a3332b; --ok: #2e7d32;
+  --s-unusable: #cfd3da; --s-follows: #aab6f5; --s-stopped: #4a5468; --s-lost: #e0a43a; --s-kept: #3446c9; --s-wrong: #c0392b;
+  --head: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10131a; --surface: #171b24; --ink: #e3e7ef; --muted: #98a2b4; --rule: #2a313d;
+  --accent: #93a1ff; --code-bg: #1f2531; --animals: #3cc3ae; --university: #eda04f; --warn: #f08a80; --ok: #7bd389;
+  --s-unusable: #3e4451; --s-follows: #4a5596; --s-stopped: #a9b3c6; --s-lost: #e9b54f; --s-kept: #93a1ff; --s-wrong: #f0786b; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #10131a; --surface: #171b24; --ink: #e3e7ef; --muted: #98a2b4; --rule: #2a313d;
+  --accent: #93a1ff; --code-bg: #1f2531; --animals: #3cc3ae; --university: #eda04f; --warn: #f08a80; --ok: #7bd389;
+  --s-unusable: #3e4451; --s-follows: #4a5596; --s-stopped: #a9b3c6; --s-lost: #e9b54f; --s-kept: #93a1ff; --s-wrong: #f0786b; color-scheme: dark }
+
+body { background: var(--bg); color: var(--ink); font: 16.5px/1.6 var(--body); }
+/* The page tabs stay at the top while scrolling; the rail and anchor jumps sit below them. */
+html { --tabs-h: 76px; scroll-padding-top: var(--tabs-h); scrollbar-gutter: stable; }
+.nav-wrap { position: sticky; top: 0; z-index: 10; background: var(--bg);
+  padding-top: calc(6px + env(safe-area-inset-top, 0px)); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.tabs a { font: 600 14px/1 var(--head); letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+  text-decoration: none; padding: 10px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.tabs a:hover { color: var(--ink); }
+/* Light/dark switch at the end of the tab row (THEME_JS); the choice is kept in localStorage. */
+.theme-toggle { margin: 0 0 6px auto; align-self: center; font: 600 12px/1 var(--head); letter-spacing: .06em;
+  text-transform: uppercase; color: var(--muted); background: transparent; border: 1px solid var(--rule);
+  border-radius: 999px; padding: 6px 11px; cursor: pointer; white-space: nowrap; }
+.theme-toggle:hover { color: var(--ink); border-color: var(--muted); }
+.tabs a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
+/* Second row for sub-pages of the active tab, so top-level tabs never shift horizontally. */
+.subnav { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--rule); background: var(--surface);
+  padding: 5px max(16px, env(safe-area-inset-right, 0px)) 5px max(24px, env(safe-area-inset-left, 0px)); }
+.subnav a { font: 500 13.5px/1.2 var(--body); color: var(--muted); text-decoration: none;
+  padding: 4px 10px; border-radius: 5px; white-space: nowrap; }
+.subnav a:hover { color: var(--ink); background: var(--code-bg); }
+.subnav a[aria-current="page"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 600; }
+.subtabs { display: none; }
+.subtabs { display: flex; } }
+.subtabs { flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.subtabs a { font: 500 13px/1 var(--body); color: var(--muted); text-decoration: none; padding: 7px 12px;
+  border: 1px solid var(--rule); border-radius: 999px; }
+.subtabs a:hover { color: var(--ink); border-color: var(--muted); }
+.subtabs a[aria-current="page"] { color: var(--accent); border-color: var(--accent); }
+p.next { margin-top: 32px; font-weight: 600; }
+.kind-mark { font: 600 10px/1 var(--head); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+aside a.out { color: var(--accent); }
+.page { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px 40px; max-width: none;
+  margin: 0; padding-block: 16px 80px;
+  padding-left: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-left, 0px));
+  padding-right: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-right, 0px)); }
+.page.no-rail { grid-template-columns: minmax(0, 1fr); max-width: none;
+  padding-left: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-left, 0px));
+  padding-right: max(clamp(24px, 3.5vw, 56px), env(safe-area-inset-right, 0px)); }
+aside { position: sticky; top: calc(env(safe-area-inset-top, 0px) + var(--tabs-h) + 16px); align-self: start;
+  max-height: calc(100vh - var(--tabs-h) - 32px); overflow-y: auto; font-size: 14px; }
+aside .rail-title { font: 600 12px/1 var(--head); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted); padding-block: 6px; }
+aside ol { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 1px; }
+aside li.sub a { padding-left: 20px; }
+aside li.group { margin-top: 10px; font: 600 11px/1.2 var(--head); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted); padding: 2px 8px; }
+aside a { color: var(--muted); text-decoration: none; display: block; padding: 2px 8px; border-left: 2px solid transparent; }
+aside a .id { font-family: var(--mono); font-size: 12px; color: var(--ink); }
+aside a:hover, aside a:focus-visible { color: var(--ink); border-left-color: var(--rule); }
+aside a.active { color: var(--accent); border-left-color: var(--accent); }
+main { min-width: 0; display: grid; gap: 0; align-content: start; }
+main > section, main > header { min-width: 0; }
+
+header.top { display: grid; gap: 6px; margin-bottom: 28px; }
+.eyebrow, .kind { font: 600 12px/1 var(--head); letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+h1 { font: 600 36px/1.15 var(--head); margin: 0; text-wrap: balance; }
+h2 { font: 600 26px/1.25 var(--head); margin: 48px 0 12px; padding-top: 14px; border-top: 1px solid var(--rule);
+  text-wrap: balance; scroll-margin-top: 16px; }
+main:not(:has(> header.top)) > section:first-of-type > h2:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+h3 { font: 600 21px/1.3 var(--head); margin: 0 0 4px; text-wrap: balance; }
+h4 { font: 700 19px/1.3 var(--head); margin: 32px 0 10px; padding-bottom: 5px; border-bottom: 1px solid var(--rule); }
+.meta, .muted { color: var(--muted); font-size: 14px; }
+.meta code { font-size: 12px; }
+
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px;
+  padding: 20px 22px; display: grid; gap: 14px; scroll-margin-top: 16px; }
+.panel h2 { margin: 0; border: 0; padding: 0; font-size: 18px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 13px; color: var(--muted); }
+.legend > span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+  margin-right: 6px; vertical-align: 1px; background: currentColor; }
+.legend .animals, .onto.animals { color: var(--animals); } .legend .university, .onto.university { color: var(--university); }
+.chart-wrap { overflow-x: auto; }
+.chart { width: 100%; min-width: 520px; height: auto; display: block; }
+#f1 .chart { max-width: 1120px; margin-inline: auto; }
+.chart-scroll-box { display: flex; align-items: flex-start; min-width: 0; }
+.chart-yaxis { flex: 0 0 auto; width: 44px; min-width: 44px; height: auto; background: var(--surface);
+  border-right: 1px solid var(--rule); z-index: 1; }
+.chart-scroll { flex: 1 1 auto; min-width: 0; overflow-x: auto; padding-bottom: 4px; }
+.chart.scrollable { width: auto; min-width: 0; max-width: none; height: auto; }
+.chart-footnotes { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.chart-footnotes summary { cursor: pointer; user-select: none; }
+.chart-footnotes ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+.chart .grid { stroke: var(--rule); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font: 11px var(--mono); }
+.chart .model { fill: var(--ink); font: 600 11px var(--mono); }
+.chart .model-sep { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .exp { fill: var(--accent); }
+.chart .dot { fill-opacity: .8; stroke: var(--surface); stroke-width: 1; }
+.chart .dot.animals { fill: var(--animals); } .chart .dot.university { fill: var(--university); }
+.chart .dot.cut { fill: var(--surface); stroke-width: 1.6; fill-opacity: 1; }
+.chart .dot.cut.animals { stroke: var(--animals); } .chart .dot.cut.university { stroke: var(--university); }
+.chart .mean { stroke-width: 3; stroke-linecap: round; }
+.chart .mean.animals { stroke: var(--animals); } .chart .mean.university { stroke: var(--university); }
+.chart .best { fill: none; stroke-width: 1.2; stroke-dasharray: 4 3; opacity: .7; }
+.chart .record { fill: none; stroke-width: 1.6; }
+.chart .best.animals, .chart .record.animals { stroke: var(--animals); }
+.chart .best.university, .chart .record.university { stroke: var(--university); }
+.chart .record.both { stroke: var(--ink); fill: var(--surface); }
+table.highlights td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.highlights td.num.rec { font-weight: 700; }
+.note { color: var(--muted); font-size: 13px; margin: 0; max-width: 100ch; }
+.panel .note { max-width: none; }   /* as wide as the chart and table above it */
+
+.entry { padding-block: 26px; border-top: 1px solid var(--rule); scroll-margin-top: 8px; display: grid; gap: 0; }
+.entry .meta { margin-bottom: 10px; }
+.exp-id, .exp-tag { font-family: var(--mono); color: var(--accent); }
+.exp-id { font-size: 15px; margin-right: 4px; }
+.exp-tag { font-size: 12px; }
+.status { font: 500 11px/1 var(--mono); color: var(--warn); border: 1px solid currentColor; border-radius: 3px;
+  padding: 2px 5px; vertical-align: 3px; margin-left: 4px; }
+.status.submitted { color: var(--accent); }
+.finding { padding-block: 18px; border-top: 1px solid var(--rule); scroll-margin-top: 8px; }
+.finding h3 { margin: 0 0 8px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.finding .where { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+.verdict { font: 500 11px/1 var(--mono); border: 1px solid currentColor; border-radius: 3px; padding: 3px 5px;
+  color: var(--warn); white-space: nowrap; }
+.verdict.done, .verdict.wont-fix { color: var(--muted); } .verdict.fix { color: var(--accent); }
+.tally { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 0; }
+.fl-wrap { overflow-x: auto; margin: 10px 0 12px; }
+/* A chart with its legend on the left (.fl-legend-col) and optional examples on the right (.fl-examples-col),
+   top-aligned so opening or closing an example never shifts the flowchart.  The chart grows with the window
+   (--w, --ar) up to the available width beside the side columns, and stacks on narrower windows. */
+.fl-view { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: start;
+  column-gap: 32px; }
+.fl-view.has-ex { grid-template-columns: auto auto auto; column-gap: 28px; }
+.fl-view > .fl-title { grid-column: 1 / -1; }
+.fl-side { width: calc(225px * min(var(--fl-scale, 1), 1.4)); margin-top: 14px; }
+.fl-view.has-ex .fl-legend-col { width: calc(215px * min(var(--fl-scale, 1), 1.4)); }
+.fl-examples-col { width: calc(270px * min(var(--fl-scale, 1), 1.4)); }
+.fl-examples-col .fl-example { margin-top: 0; }
+svg.fl { width: min(calc(100vw - 380px), max(var(--w, 960px), calc((100vh - 200px) * var(--ar, 1.25))));
+  height: auto; display: block; }
+.fl-view.has-ex svg.fl { width: min(calc(100vw - 650px), max(var(--w, 960px), calc((100vh - 200px) * var(--ar, 1.25)))); }
+@media (max-width: 1350px) {
+  .fl-view.has-ex { grid-template-columns: minmax(0, 1fr); }
+  .fl-view.has-ex .fl-wrap { order: -1; }
+  .fl-view.has-ex .fl-side { width: auto; margin-top: 12px; }
+  .fl-view.has-ex svg.fl { width: min(100%, max(var(--w, 960px), calc((100vh - 300px) * var(--ar, 1.25)))); min-width: 600px;
+    margin-inline: auto; }
+  .fl-view.has-ex .fl-legend { flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
+}
+@media (max-width: 1180px) {
+  .fl-view { grid-template-columns: minmax(0, 1fr); }
+  .fl-view .fl-wrap { order: -1; }
+  .fl-side { width: auto; margin-top: 12px; }
+  svg.fl { width: min(100%, max(var(--w, 960px), calc((100vh - 300px) * var(--ar, 1.25)))); min-width: 600px;
+    margin-inline: auto; }
+  #fl-explorer .fl-legend { flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
+}
+.fl .fl-t { font: 11px var(--body); fill: var(--ink); }
+.fl .fl-lbl { font: 10px var(--mono); fill: var(--muted); paint-order: stroke; stroke: var(--bg);
+  stroke-width: 4px; stroke-linejoin: round; }
+.fl .fl-e { fill: none; stroke: var(--muted); stroke-width: 1.3; }
+.fl .fl-lblbg { fill: var(--bg); }                       /* a label sitting on a line hides it */
+.fl .fl-lbl-link { fill: var(--accent); }
+.fl .fl-node:hover > rect.fl-lbllink { stroke: var(--accent); stroke-width: 1.2; }
+.fl .fl-frame { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 6 4; opacity: .8; }
+.fl .fl-frametab { fill: color-mix(in srgb, var(--accent) 10%, var(--surface)); stroke: var(--accent); stroke-width: 1.2; }
+.fl .fl-framet { font: 600 12px var(--head); fill: var(--muted); letter-spacing: .04em; }
+.fl .fl-framet-link { fill: var(--accent); }
+.fl .fl-node:hover > rect.fl-frametab { fill: color-mix(in srgb, var(--accent) 18%, var(--surface)); stroke-width: 2; }
+.fl .fl-noarrow { marker-end: none; }
+.fl .fl-ah { fill: var(--muted); fill: context-stroke; }
+.fl circle.fl-ah { fill: var(--muted); }
+.fl .fl-step { fill: var(--surface); stroke: var(--rule); stroke-width: 1.2; }
+.fl .fl-model { fill: color-mix(in srgb, var(--accent) 12%, var(--surface)); stroke: var(--accent); stroke-width: 1.2; }
+.fl .fl-dec { fill: var(--surface); stroke: var(--ink); stroke-width: 1.1; }
+.fl .fl-pill { fill: var(--code-bg); stroke: var(--rule); stroke-width: 1.2; }
+.fl .fl-out { fill: color-mix(in srgb, var(--animals) 14%, var(--surface)); stroke: var(--animals); stroke-width: 1.2; }
+.fl .fl-stop { fill: color-mix(in srgb, var(--warn) 12%, var(--surface)); stroke: var(--warn); stroke-width: 1.2; }
+.fl .fl-done { fill: color-mix(in srgb, var(--ok) 14%, var(--surface)); stroke: var(--ok); stroke-width: 1.4; }
+.fl .fl-new { fill: color-mix(in srgb, var(--university) 12%, var(--surface)); stroke: var(--university);
+  stroke-width: 1.4; stroke-dasharray: 5 3; }
+.fl .fl-node { cursor: pointer; outline: none; }
+.fl .fl-node > rect, .fl .fl-node > polygon { transition: stroke-width .12s; }
+.fl .fl-node:hover > rect, .fl .fl-node:hover > polygon { stroke-width: 2.4; }
+.fl .fl-node:focus-visible > rect, .fl .fl-node:focus-visible > polygon { stroke: var(--accent); stroke-width: 3; }
+.fl .fl-node.sel > rect, .fl .fl-node.sel > polygon { stroke: var(--accent); stroke-width: 3; }
+.fl .fl-rule { fill: none; stroke: var(--muted); stroke-opacity: .45; stroke-width: 1.1; }
+.fl .fl-prop { stroke: var(--university); stroke-dasharray: 5 3; }
+#fl-explorer:not(.show-sug) .fl-sug { display: none; }
+#fl-explorer.show-sug .fl-nosug { display: none; }
+.fl-sug-btn { margin: 8px 0 0; padding: 4px 10px; font: 500 12px var(--body); color: var(--muted);
+  background: var(--surface); border: 1px dashed var(--university); border-radius: 6px; cursor: pointer; }
+.fl-sug-btn:hover, .fl-sug-btn[aria-pressed="true"] { color: var(--ink);
+  background: color-mix(in srgb, var(--university) 12%, var(--surface)); }
+.fl .fl-ghost { fill: var(--surface); stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.fl .fl-faint { opacity: .4; transition: opacity .15s; }
+.fl .fl-faint:hover, .fl .fl-faint:focus-visible, .fl .fl-faint.sel { opacity: .85; }
+.fl-legend .sw.sw-faint { opacity: .4; border-color: var(--ink); }
+.fl .fl-band { fill: var(--code-bg); opacity: .55; }
+.fl .fl-bandt { font: 600 11px var(--head); fill: var(--muted); letter-spacing: .03em; }
+.fl .fl-zi circle { fill: var(--accent); }
+.fl .fl-main > rect, .fl .fl-main > polygon { stroke-width: 2.4; }
+.fl .fl-main .fl-t { font-weight: 600; font-size: 12.5px; }
+.fl .fl-spine { stroke: var(--ink); stroke-width: 2.6; }
+.fl .fl-ahs { fill: var(--ink); fill: context-stroke; }
+.fl .fl-zi path { stroke: var(--surface); stroke-width: 1.8; fill: none; }
+#fl-explorer { margin-top: 6px; }
+.fl-crumbs { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font: 600 14px/1.4 var(--head);
+  letter-spacing: .02em; min-height: 22px; }
+.fl-crumbs button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; }
+.fl-crumbs .sep { color: var(--muted); }
+.fl-card:empty { display: none; }            /* nothing clicked yet: no card */
+.fl-card { border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 6px;
+  background: var(--surface); padding: 10px 14px; margin: 8px 0 4px; min-height: 64px; font-size: 14px; }
+.fl-card h3 { margin: 0 0 4px; font: 600 15px/1.3 var(--head); }
+.fl-card p { margin: 0; }
+#fl-explorer.js .fl-view:not(.on) { display: none; }
+#fl-explorer.js .fl-title { display: none; }
+#fl-explorer:not(.js) .fl-card, #fl-explorer:not(.js) .fl-crumbs { display: none; }
+#fl-explorer.js .fl-view.on { animation: fl-in .22s ease-out; }
+@keyframes fl-in { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+.fl .fl-link.fl-hi { animation: fl-hi-glow 2.4s ease-out; }
+.fl .fl-link.fl-hi .fl-e { animation: fl-hi-edge 2.4s ease-out; }
+.fl .fl-link.fl-hi .fl-lbl { animation: fl-hi-lbl 2.4s ease-out; }
+.fl .fl-node.fl-hi { animation: fl-hi-glow 2.4s ease-out; }
+.fl .fl-node.fl-hi > rect, .fl .fl-node.fl-hi > polygon { animation: fl-hi-node 2.4s ease-out; }
+@keyframes fl-hi-glow {
+  0% { filter: drop-shadow(0 0 7px var(--accent)); }
+  18% { filter: drop-shadow(0 0 3px var(--accent)); }
+  32% { filter: drop-shadow(0 0 7px var(--accent)); }
+  68% { filter: drop-shadow(0 0 4px var(--accent)); }
+  100% { filter: none; }
+}
+@keyframes fl-hi-edge {
+  0% { stroke: var(--accent); stroke-width: 5.6; }
+  18% { stroke: var(--accent); stroke-width: 4.2; }
+  32% { stroke: var(--accent); stroke-width: 5.2; }
+  68% { stroke: var(--accent); stroke-width: 4.2; }
+}
+@keyframes fl-hi-lbl {
+  0%, 68% { fill: var(--accent); font-weight: 700; font-size: 11px; }
+}
+@keyframes fl-hi-node {
+  0% { stroke: var(--accent); stroke-width: 4.5; }
+  18% { stroke: var(--accent); stroke-width: 3.4; }
+  32% { stroke: var(--accent); stroke-width: 4.2; }
+  68% { stroke: var(--accent); stroke-width: 3.4; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #fl-explorer.js .fl-view.on,
+  .fl .fl-link.fl-hi, .fl .fl-link.fl-hi .fl-e, .fl .fl-link.fl-hi .fl-lbl,
+  .fl .fl-node.fl-hi, .fl .fl-node.fl-hi > rect, .fl .fl-node.fl-hi > polygon { animation: none; }
+  .fl .fl-link.fl-hi .fl-e { stroke: var(--accent); stroke-width: 4.2; }
+  .fl .fl-link.fl-hi .fl-lbl { fill: var(--accent); font-weight: 700; }
+  .fl .fl-node.fl-hi > rect, .fl .fl-node.fl-hi > polygon { stroke: var(--accent); stroke-width: 3.5; }
+}
+/* Highlighting an example's path while hovering its open title (.fl-ex-item[open][data-path] summary). */
+.fl.fl-path-on .fl-node, .fl.fl-path-on .fl-link { transition: opacity .15s ease; }
+.fl.fl-path-on .fl-node:not(.fl-path):not([data-id="p-frame"]),
+.fl.fl-path-on .fl-link:not(.fl-path) { opacity: .22; }
+.fl.fl-path-on .fl-node.fl-path > rect,
+.fl.fl-path-on .fl-node.fl-path > polygon { stroke: var(--accent); stroke-width: 2.6; }
+.fl.fl-path-on .fl-link.fl-path .fl-e { stroke: var(--accent); stroke-width: 2.8; }
+.fl.fl-path-on .fl-link.fl-path .fl-lbl { fill: var(--accent); font-weight: 700; }
+.fl.fl-path-on .fl-link.fl-path circle.fl-ah { fill: var(--accent); }
+.fl .fl-step-badge { pointer-events: none; }
+.fl .fl-step-badge rect { fill: var(--accent); stroke: var(--bg); stroke-width: 1.5; }
+.fl .fl-step-badge text { font: 700 10.5px/1 var(--mono); fill: var(--surface); }
+.fl-legend svg.sw-zoom { display: inline-block; width: 22px; height: 14px; vertical-align: -2px; margin-right: 6px; }
+.fl-legend svg.sw-zoom circle { fill: var(--accent); }
+.fl-legend svg.sw-zoom path { stroke: var(--surface); stroke-width: 1.6; fill: none; }
+.fl-legend svg.sw-svg { border: 0; background: none; overflow: visible; }
+.fl-legend svg.sw-svg polygon { fill: var(--surface); stroke: var(--ink); stroke-width: 1.1; }
+.fl-legend { display: flex; flex-direction: column; gap: 8px; list-style: none; padding: 0; margin: 0; font-size: 13px; }
+.fl-symbols { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 4px; color: var(--muted); }
+.fl-example { margin: 18px 0 0; }
+.fl-example-t { font: 600 12px var(--head); letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+  margin: 0 0 6px; }
+.fl-ex-item { border-top: 1px solid var(--rule); padding: 6px 0; }
+.fl-ex-item:last-child { border-bottom: 1px solid var(--rule); }
+.fl-ex-item summary { cursor: pointer; font-weight: 600; color: var(--ink); padding: 2px 0; list-style: none;
+  display: flex; align-items: center; gap: 6px; }
+.fl-ex-item summary::-webkit-details-marker { display: none; }
+.fl-ex-item summary::before { content: "▸"; font-size: .85em; color: var(--muted); transition: transform .15s; }
+.fl-ex-item[open] summary::before { transform: rotate(90deg); }
+.fl-ex-item[open] summary { margin-bottom: 8px; }
+.fl-ex-item[open][data-path] > summary:hover,
+.fl-ex-item[open][data-path] > summary:focus-visible { color: var(--accent); }
+.fl-ex-item[open][data-path] > summary:hover::before,
+.fl-ex-item[open][data-path] > summary:focus-visible::before { color: var(--accent); }
+.fl-example ol { margin: 0; padding-left: 1.3em; display: grid; gap: 10px; }
+.fl-ex-given { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; margin: 0 0 12px; }
+.fl-ex-given dt { font-weight: 600; }
+.fl-ex-given dd { margin: 0; }
+.fl-set { position: relative; display: inline-block; padding: 0 14px; }
+.fl-brace { position: absolute; top: 0; bottom: 0; width: 10px; height: 100%; display: block; color: var(--muted); overflow: visible; }
+.fl-brace-l { left: 0; }
+.fl-brace-r { right: 0; }
+.fl-brace path { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.fl-set-items { display: block; line-height: 1.45; padding: 2px 0; }
+.fl-set-inline { display: inline-flex; align-items: center; gap: 6px; }
+.fl-set-eq { white-space: nowrap; }
+.fl-qa-full { grid-column: 1 / -1; }
+.fl-ex-step { display: block; font-weight: 600; margin-bottom: 2px; }
+.fl-ex-qa { display: grid; grid-template-columns: 1fr 3.4em; gap: 1px 10px; color: var(--muted); }  /* answers line up across steps */
+.fl-ex-qa .yes { color: var(--ok); font-weight: 600; }
+.fl-ex-qa .no { color: var(--warn); font-weight: 600; }
+.fl-legend .sw { display: inline-block; width: 22px; height: 14px; border-radius: 3px; vertical-align: -2px;
+  margin-right: 6px; border: 1.2px solid var(--rule); background: var(--surface); }
+/* The text grows with the chart (--fl-scale; beside it at most 1.4×) and the card spans chart and legend
+   (--fl-width): both set by the explorer's script from what is drawn; without it, natural sizes. */
+#fl-explorer .fl-card, #fl-explorer .fl-crumbs { max-width: var(--fl-width, none); margin-inline: auto; }
+#fl-explorer .fl-legend { font-size: calc(13px * min(var(--fl-scale, 1), 1.4)); }
+#fl-explorer .fl-legend .sw, #fl-explorer .fl-legend .sw-zoom { width: 1.7em; }
+#fl-explorer .fl-legend .sw:not(.sw-spine), #fl-explorer .fl-legend svg.sw-zoom { height: 1.08em; }
+#fl-explorer .fl-symbols, #fl-explorer .fl-example { font-size: calc(13px * min(var(--fl-scale, 1), 1.4)); }
+#fl-explorer .fl-card, #fl-explorer .fl-crumbs { font-size: calc(14px * var(--fl-scale, 1)); }
+#fl-explorer .fl-card h3 { font-size: calc(15px * var(--fl-scale, 1)); }
+.fl-legend .sw.fl-model { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border-color: var(--accent); }
+.fl-legend .sw.fl-out { background: color-mix(in srgb, var(--animals) 14%, var(--surface)); border-color: var(--animals); }
+.fl-legend .sw.fl-stop { background: color-mix(in srgb, var(--warn) 12%, var(--surface)); border-color: var(--warn); }
+.fl-legend .sw.fl-done { background: color-mix(in srgb, var(--ok) 14%, var(--surface)); border-color: var(--ok); }
+.fl-legend .sw.sw-spine { height: 0; border: 0; border-top: 3px solid var(--ink); border-radius: 0; vertical-align: 4px; }
+.fl-legend .sw.fl-ghost { background: var(--surface); border: 1.4px dashed var(--muted); opacity: .5; }
+.fl-legend .sw.fl-new { background: color-mix(in srgb, var(--university) 12%, var(--surface)); border: 1.4px dashed var(--university); }
+.prompt-block { margin: 12px 0 18px; }
+.prompt-role { font: 600 11.5px/1 var(--head); letter-spacing: .07em; text-transform: uppercase;
+  color: var(--accent); margin: 0 0 4px; }
+.prompt-block pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
+.runs { font-size: 13px; margin-bottom: 2px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+.runs:not(:has(+ .runs)) { margin-bottom: 10px; }
+.onto { font: 600 11px/1 var(--head); letter-spacing: .06em; text-transform: uppercase; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.entry.note { background: color-mix(in srgb, var(--accent) 4%, transparent); padding-inline: 18px;
+  border-radius: 6px; border: 1px solid var(--rule); margin-block: 14px; }
+.kind { margin-bottom: 6px; font-size: 11px; }
+.entry.setup { border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 6px;
+  padding-inline: 18px; margin-block: 14px; background: var(--surface); }
+
+p, ul { margin: 0 0 12px; }
+ul { padding-left: 22px; }
+li { margin-bottom: 4px; }
+li > ul { margin-top: 4px; margin-bottom: 0; }
+strong { font-weight: 600; }
+a { color: var(--accent); }
+code { font: 14px/1.5 var(--mono); background: var(--code-bg); padding: 1px 5px; border-radius: 3px; }
+pre { background: var(--code-bg); padding: 12px 14px; border-radius: 5px; overflow-x: auto; margin: 0 0 14px; }
+pre code { background: none; padding: 0; font-size: 13.5px; }
+.table-wrap { overflow-x: auto; margin: 4px 0 16px; border: 1px solid var(--rule); border-radius: 5px; background: var(--surface); }
+table { border-collapse: collapse; font-size: 14.5px; min-width: 100%; }
+th, td { padding: 7px 11px; border-bottom: 1px solid var(--rule); vertical-align: top; text-align: left; }
+tbody tr:last-child td { border-bottom: 0; }
+thead th { font: 600 12.5px/1.3 var(--head); letter-spacing: .05em; text-transform: uppercase;
+  color: var(--muted); background: var(--code-bg); white-space: nowrap; }
+td code { font-size: 13px; }
+tr.highlight td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+table.summary td:first-child a { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+
+/* Setup tree: connector lines on each nested list; the current option is the highlighted one. */
+.tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+.tree { margin: 6px 0 22px; max-width: none; }
+.tree ul { margin-left: 9px; padding-left: 20px; border-left: 1px solid var(--rule); }
+.tree li { position: relative; padding-top: 9px; margin: 0; }
+.tree ul > li::before { content: ""; position: absolute; left: -20px; top: 21px; width: 14px; border-top: 1px solid var(--rule); }
+.tree ul > li:last-child::after { content: ""; position: absolute; left: -21px; top: 22px; bottom: 0; width: 3px; background: var(--bg); }
+.tree .node { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.tree .name { font: 600 14.5px/1.4 var(--head); }
+.tree li.group > .node .name { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tree .choice, .tree .opts .cur { font: 500 12.5px/1.5 var(--mono); color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 4px; padding: 1px 7px; }
+.tree .opts { display: inline-flex; flex-wrap: wrap; gap: 2px 4px; font: 12px/1.5 var(--mono); color: var(--muted); }
+.tree .opts span:not(.cur) { padding: 1px 4px; opacity: .75; }
+.tree .var { font-size: 11.5px; color: var(--muted); background: none; border: 1px solid var(--rule); }
+.tree .changed { display: inline; font-size: 12px; color: var(--muted); }
+.tree .changed summary { display: inline; cursor: pointer; list-style: none; }
+.tree .changed summary::-webkit-details-marker { display: none; }
+.tree .changed summary::before { content: "▸ "; font-size: .85em; }
+.tree .changed[open] summary::before { content: "▾ "; }
+.tree .changed summary:hover { color: var(--ink); }
+.tree .changed-list { margin-left: 4px; }
+.tree .changed a { font-family: var(--mono); font-size: 11.5px; }
+.tree .nnote { color: var(--muted); font-size: 13px; max-width: 100ch; margin-top: 1px; }
+.outcomes { margin: 0 0 12px; }
+td.cxcell, th.cxhead { white-space: nowrap; }
+body:not(.cx-use-raw) .cx-raw { display: none; }
+body.cx-use-raw .cx-rev { display: none; }
+.cx-switch { display: inline-flex; align-items: center; gap: 7px; margin-left: 10px; padding: 2px 8px;
+  font: 500 12px var(--body); color: var(--muted); background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 999px; cursor: pointer; vertical-align: middle; }
+.cx-switch span { margin: 0; }
+.panel-head .cx-switch { margin-left: 0; }
+.chart-tip { position: fixed; z-index: 90; pointer-events: none; max-width: 340px; padding: 8px 11px;
+  border-radius: 7px; background: var(--surface); color: var(--ink); border: 1px solid var(--rule);
+  box-shadow: 0 6px 20px rgba(0,0,0,.14); font: 400 13px/1.35 var(--body); opacity: 0; transition: opacity .1s; }
+.chart-tip.show { opacity: 1; }
+.chart-tip .tip-head { display: flex; align-items: baseline; gap: 7px; margin-bottom: 2px; }
+.chart-tip .tip-id { font: 600 12px/1 var(--mono); color: var(--accent); flex: none; }
+.chart-tip .tip-title { font-weight: 600; color: var(--ink); }
+.chart-tip .tip-change { font-size: 12px; color: var(--muted); font-family: var(--mono); word-break: break-word; }
+.chart a.exp-link:hover text.axis.exp, .chart a.exp-link:focus text.axis.exp { fill: var(--accent); font-weight: 600; }
+.cx-switch:hover { border-color: var(--accent); }
+/* Ontology tab bar on O-reviewed page (reviewed.html). */
+.rev-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 22px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+.rev-tab { display: inline-flex; align-items: center; gap: 10px; padding: 9px 16px; border-radius: 8px;
+  border: 1px solid var(--rule); background: var(--surface); color: var(--muted); cursor: pointer;
+  font: 600 14px/1.2 var(--head); letter-spacing: .04em; text-transform: uppercase; transition: border-color .15s, background .15s, color .15s; }
+.rev-tab .rev-counts { font: 400 12.5px/1.2 var(--body); text-transform: none; letter-spacing: 0; color: var(--muted); }
+.rev-tab:hover { color: var(--ink); border-color: var(--muted); }
+.rev-tab[aria-selected="true"] { color: var(--ink); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.rev-tab[data-onto="animals"][aria-selected="true"] { color: var(--animals); border-color: var(--animals); background: color-mix(in srgb, var(--animals) 11%, var(--surface)); }
+.rev-tab[data-onto="university"][aria-selected="true"] { color: var(--university); border-color: var(--university); background: color-mix(in srgb, var(--university) 11%, var(--surface)); }
+.rev-panel[hidden] { display: none; }
+.rev-panel > h2:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.rev-panel h3 { margin-top: 24px; }
+.cx-sw-track { position: relative; box-sizing: border-box; width: 32px; height: 16px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 22%, var(--code-bg)); border: 1px solid var(--accent); flex: 0 0 auto; }
+.cx-sw-knob { position: absolute; top: 50%; left: 1px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--accent); transform: translateY(-50%); transition: transform .15s ease; }
+body.cx-use-raw .cx-sw-knob { transform: translate(16px, -50%); }
+body:not(.cx-use-raw) .cx-sw-rev, body.cx-use-raw .cx-sw-raw { color: var(--ink); font-weight: 600; }
+body:not(.cx-use-raw) .f1-o { color: var(--muted); }
+body:not(.cx-use-raw) .f1-o strong { font-weight: 500; }
+body.cx-use-raw .f1-rev { color: var(--muted); }
+body.cx-use-raw .f1-rev strong { font-weight: 500; }
+body.cx-use-raw .f1-o { color: var(--ink); }
+th.model-col, td.model-col { width: 142px; min-width: 142px; max-width: 142px; box-sizing: border-box; }
+td.model-col { font-family: var(--mono); font-size: 12px; line-height: 1.35; color: var(--muted); overflow-wrap: break-word; }
+th.change-col, td.change-col { width: 350px; min-width: 260px; overflow-wrap: anywhere; }
+td.f1cell { min-width: 380px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.f1-line { line-height: 22px; min-height: 22px; white-space: nowrap; }
+.f1-line.f1-empty { color: var(--muted); }
+.cx { display: grid; grid-template-columns: 72px 110px 40px 10px auto; align-items: center; gap: 6px; line-height: 22px; min-height: 22px; }
+.cxhead .cxtitle { grid-column: 1 / 3; }
+.cxhead .cxn, .cxhead .cx6 { text-transform: none; letter-spacing: 0; font-family: var(--mono); font-size: 12px; }
+.cxo { font-size: 12.5px; color: var(--muted); }
+.bar { display: flex; height: 10px; border-radius: 2px; overflow: hidden; background: var(--code-bg); }
+.seg { height: 100%; display: block; }
+.s-unusable { background: var(--s-unusable); } .s-follows { background: var(--s-follows); }
+.s-stopped { background: var(--s-stopped); } .s-lost { background: var(--s-lost); }
+.s-kept { background: var(--s-kept); } .s-wrong { background: var(--s-wrong); }
+.cxn { color: var(--muted); text-align: right; font-size: 13px; }
+.cxsep { color: var(--rule); text-align: center; font-size: 12px; user-select: none; }
+.cx6 { display: grid; grid-template-columns: repeat(6, 40px); gap: 6px; font-size: 13px; font-weight: 600; text-align: right; }
+.cxv.c-s-unusable { color: var(--s-unusable); } .cxv.c-s-follows { color: var(--s-follows); }
+.cxv.c-s-stopped { color: var(--s-stopped); } .cxv.c-s-lost { color: var(--s-lost); }
+.cxv.c-s-kept { color: var(--s-kept); } .cxv.c-s-wrong { color: var(--s-wrong); }
+.cxv.zero { opacity: .3; font-weight: 400; }
+.cxl { font-size: 12px; white-space: nowrap; }
+.cxl .ok { color: var(--s-kept); } .cxl .no { color: var(--s-wrong); font-weight: 600; } .cxl .zero { color: var(--muted); }
+.cxlegend { margin: 0 0 10px; line-height: 1.9; max-width: none; }
+.cxlegend > span { white-space: nowrap; margin-left: 10px; }
+.cxlegend i { display: inline-block; width: 10px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.outcomes summary { cursor: pointer; color: var(--muted); font-size: 13px; padding-block: 2px; }
+table.otable td, table.otable th { white-space: nowrap; }
+table.otable td.bad, .bad { color: var(--warn); font-weight: 600; }
+.outcome-stmts { margin: 8px 0 4px; padding-left: 18px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
+.outcome-stmts strong { color: var(--ink); }
+.outcome-stmts code { font-size: 12.5px; }
+.skip { color: var(--muted); text-decoration: line-through; }
+.via-h, .via-llm { display: inline-block; font: 600 11px/1.5 var(--mono); padding: 0 6px; border-radius: 3px; }
+.via-h { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.via-llm { background: var(--code-bg); color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule); }
+table.layers td.h, table.layers th.h { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+table.layers td.llm, table.layers th.llm { background: var(--code-bg); }
+table.layers tr.phase td { background: var(--bg); color: var(--muted); font-size: 13px; }
+table.layers tr.result td { background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--warn); font-weight: 600; font-size: 14.5px; border-top: 2px solid var(--warn); }
+.tree a.name { color: var(--ink); text-decoration: none; border-bottom: 1px dotted var(--rule); }
+.tree li.group > .node a.name { color: var(--muted); }
+.tree a.name:hover { color: var(--accent); border-bottom-color: var(--accent); }
+.tree .dflt { font: 11px var(--mono); color: var(--muted); font-style: italic; }
+.raw-config { margin: 0 0 18px; }
+.raw-config summary { cursor: pointer; color: var(--muted); font-size: 13px; padding-block: 4px; }
+.raw-config pre { margin-top: 8px; }
+.error { color: var(--warn); }
+.ogroup { padding-top: 6px; }
+.ogroup > .note { margin-bottom: 8px; }
+.option { padding: 18px 0 8px; border-top: 1px solid var(--rule); scroll-margin-top: 12px; }
+.ometa { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 12.5px; margin: 2px 0 8px; }
+.ometa .key { color: var(--accent); }
+.std { font: 600 10px/1 var(--head); letter-spacing: .08em; text-transform: uppercase; color: var(--accent);
+  border: 1px solid currentColor; border-radius: 3px; padding: 2px 4px; margin-left: 6px; vertical-align: 1px; }
+.story, .std-line { font-size: 13px; color: var(--muted); }
+.story summary { cursor: pointer; padding-block: 2px; }
+.story p { margin: 4px 0 0; }
+.story a { font-family: var(--mono); font-size: 12px; }
+
+/* Proofs page: statements, flows, and tree diagrams drawn in the theme's colours. */
+svg.defs { position: absolute; width: 0; height: 0; }
+/* Algorithm 1 as the paper prints it: black on white in both themes, so it stands apart
+   from the page. Its lines use --ink, --muted and --rule, redefined here for the white. */
+.algo-grid { display: grid; grid-template-columns: max-content minmax(220px, 1fr); column-gap: 24px;
+  align-items: baseline; margin: 10px 0 22px; overflow-x: auto; }
+.ag-code { --ink: #111418; --muted: #5d6573; --rule: #c9ced8; background: #ffffff; color: var(--ink);
+  border-left: 1px solid var(--rule); border-right: 1px solid var(--rule); padding: 2px 22px; line-height: 1.75; }
+.ag-code sub { color: inherit; }
+.ag-code.ag-top { border-top: 1px solid var(--rule); border-radius: 8px 8px 0 0; padding-top: 12px;
+  padding-bottom: 6px; border-bottom: 2px solid var(--ink); font-size: 16px; }
+.ag-code.ag-sep { border-bottom: 1px solid var(--rule); padding-bottom: 6px; margin-bottom: 4px; }
+.ag-code.ag-bot { border-bottom: 1px solid var(--rule); border-radius: 0 0 8px 8px; padding-bottom: 12px; }
+.ag-ln { display: inline-block; width: 2em; color: var(--muted); text-align: right; margin-right: 6px; }
+.ag-code.ag-i1 .ag-ln { margin-right: 1.8em; }
+.ag-code.ag-i2 .ag-ln { margin-right: 3.4em; }
+.ag-note { font-size: 14.5px; color: var(--muted); line-height: 1.5; padding-left: 12px; }
+.ag-note:not(:empty) { border-left: 2px solid var(--rule); }
+.algo { --ink: #111418; --muted: #5d6573; --rule: #c9ced8; background: #ffffff; color: var(--ink);
+  border: 1px solid var(--rule); border-radius: 8px; padding: 14px 24px 16px; margin: 10px 0 22px;
+  line-height: 1.75; width: fit-content; max-width: 100%; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+.algo > div:first-child { border-bottom: 2px solid var(--ink) !important; padding-bottom: 6px !important;
+  margin-bottom: 4px; font-size: 16px; }
+.algo sub { color: inherit; }
+.stmt { background: var(--surface); border: 1px solid var(--rule); border-left: 3px solid var(--accent);
+  border-radius: 0 6px 6px 0; padding: 12px 16px; margin: 0 0 14px; scroll-margin-top: 16px; }
+.stmt ol { margin: 6px 0 0; padding-left: 22px; }
+/* A concept read aloud, one line per node of its tree, indented by depth. */
+.stmt .nest { margin: 2px 0; }
+.stmt .nest.n1 { padding-left: 1.6em; }
+.stmt .nest.n2 { padding-left: 3.2em; }
+.stmt .nest.n3 { padding-left: 4.8em; color: var(--muted); }
+.stmt .muted { color: var(--muted); font-size: 13px; }
+.stmt .lab, .gap .lab, .flow .lab { display: block; font: 600 11px/1.4 var(--head); letter-spacing: .08em;
+  text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
+.gist { font-size: 17px; }
+.fig { margin: 6px 0 20px; max-width: 1100px; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 16px; }
+.svg-wrap { overflow-x: auto; }
+.fig svg { width: 100%; max-width: 960px; margin-inline: auto; min-width: 560px; height: auto; display: block; }
+#map .fig { max-width: 860px; }
+#map .fig svg { max-width: 820px; }
+#notation .table-wrap, #toolkit .table-wrap, .stmt, .slides, .flow, .example,
+#motivation > *, #map > *, #notation > *, #toolkit > *,
+#lemma-3 > *, #lemma-4 > *, #lemma-5 > *, #lemma-6 > *, #lemma-2 > *, #theorem-1 > *, #sources > * {
+  max-width: 1100px;
+}
+#lemma-3 > .example-pair, .example-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 14px; max-width: 1280px; margin: 0 0 14px; align-items: start; }
+.example-pair .example { margin: 0; max-width: none; }
+.example-pair .fig { max-width: none; }
+.example-pair .fig svg { min-width: 0; }
+.sym-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px;
+  max-width: 1100px; margin: 10px 0 18px; }
+.sym-card { background: var(--surface); border-left: 2px solid var(--rule); padding: 10px 14px;
+  border-radius: 0 5px 5px 0; }
+.sym-op { font: 600 17px/1.3 var(--mono); color: var(--accent); margin-bottom: 4px; }
+.sym-desc { font-size: 14.5px; color: var(--ink); line-height: 1.45; }
+.sym-ex { font: 13px/1.4 var(--mono); color: var(--muted); margin-top: 5px; }
+.contrast-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px;
+  max-width: 1100px; margin: 10px 0 18px; }
+.contrast-card { background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--muted);
+  border-radius: 6px; padding: 12px 16px; }
+.contrast-card.claim { border-top-color: var(--accent); }
+.contrast-head { font: 600 12px/1.3 var(--head); letter-spacing: .07em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 6px; }
+.contrast-card.claim .contrast-head { color: var(--accent); }
+.contrast-card p { font-size: 14.5px; color: var(--muted); margin: 0 0 10px; }
+.contrast-ex { margin-top: 8px; font-size: 14.5px; line-height: 1.5; }
+.contrast-ex span { color: var(--muted); font-size: 13.5px; }
+.dir-step { margin: 2px 0; }
+.dir-weak { font: 13px/1.45 var(--mono); color: var(--muted); }
+.dir-arrow { font: 600 11.5px/1.3 var(--head); letter-spacing: .05em; text-transform: uppercase;
+  color: var(--accent); margin: 4px 0; }
+.dir-strong { font-weight: 600; color: var(--ink); }
+.term-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px;
+  max-width: 1100px; margin: 10px 0 16px; }
+.term-card { background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--ok);
+  border-radius: 6px; padding: 12px 14px; }
+.term-card.no { border-top-color: var(--warn); background: color-mix(in srgb, var(--warn) 4%, var(--surface)); }
+.term-badge { font: 600 11.5px/1.2 var(--head); letter-spacing: .07em; text-transform: uppercase;
+  color: var(--ok); margin-bottom: 6px; }
+.term-card.no .term-badge { color: var(--warn); }
+.term-shape { font: 600 15px/1.3 var(--mono); color: var(--ink); margin-bottom: 6px; }
+.term-ex { font: 13px/1.45 var(--mono); color: var(--muted); }
+.term-note { font-size: 13.5px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+.fig figcaption { color: var(--muted); font-size: 14px; margin-top: 10px; }
+/* A caption that leads: above the drawing, in body text, read before it. */
+.fig figcaption.lead { color: var(--ink); font-size: inherit; margin: 0 0 12px; }
+.fig .n { fill: var(--surface); stroke: var(--ink); stroke-width: 1.5; }
+.fig .n.hit { fill: color-mix(in srgb, var(--accent) 18%, var(--surface)); stroke: var(--accent); }
+.fig .n.miss, .fig .tri.miss { fill: color-mix(in srgb, var(--warn) 14%, var(--surface)); stroke: var(--warn); stroke-dasharray: 3 2; }
+.fig .e { stroke: var(--muted); stroke-width: 1.5; }
+.fig .e.hl { stroke: var(--accent); stroke-width: 3; }
+.fig .e.ghost { stroke: var(--warn); stroke-dasharray: 4 3; }
+.fig .t { fill: var(--ink); font: 13px var(--mono); }
+.fig .t.lt { font-size: 11.5px; text-anchor: middle; }
+.fig .t.mut { fill: var(--muted); font: 12px var(--body); }
+.fig .hl, .fig .t.hl { fill: var(--accent); }
+.fig .t.warn { fill: var(--warn); font: 12px var(--body); }
+.fig .t.warn.lt { font: 600 12px var(--mono); }
+.fig .r { fill: var(--muted); font: italic 12px var(--body); }
+.fig .ptitle { fill: var(--muted); font: 600 11px var(--head); letter-spacing: .08em; text-transform: uppercase; }
+.fig .region { fill: none; stroke: var(--rule); stroke-width: 1.5; }
+.fig .grown { fill: color-mix(in srgb, var(--accent) 5%, transparent); stroke: var(--muted); stroke-dasharray: 5 4; }
+.fig .tri { fill: var(--code-bg); stroke: var(--muted); }
+.fig .tri.hl { fill: color-mix(in srgb, var(--accent) 14%, var(--surface)); stroke: var(--accent); }
+.fig .map { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; marker-end: url(#ah); }
+.ah { fill: var(--accent); } .ahm { fill: var(--muted); }
+/* Toolkit: C (orange) and D (accent) mapping into the canonical model. */
+.ahc { fill: var(--university); }
+.fig .map.cmap { stroke: var(--university); marker-end: url(#ahc); }
+.fig .n.cnode { fill: color-mix(in srgb, var(--university) 22%, var(--surface)); stroke: var(--university); }
+.fig .n.dnode { fill: color-mix(in srgb, var(--accent) 18%, var(--surface)); stroke: var(--accent); }
+.fig .t.cl, .fig tspan.cl, .fig .r.cl { fill: var(--university); font-weight: 600; } .fig .t.dl, .fig tspan.dl, .fig .r.dl { fill: var(--accent); font-weight: 600; }
+.fig .e.ce { stroke: var(--university); stroke-width: 3; } .fig .tri.c { fill: color-mix(in srgb, var(--university) 14%, var(--surface)); stroke: var(--university); } .fig .brk.c { stroke: var(--university); }
+.cc { color: var(--university); font-weight: 600; } .dd { color: var(--accent); font-weight: 600; }
+.fig .dep { stroke: var(--muted); stroke-width: 1.5; marker-end: url(#ahm); }
+/* "How the lemmas fit": one entry per lemma, its question and answer. */
+dl.why { margin: 6px 0 0; }
+dl.why dt { font-weight: 600; margin-top: 14px; }
+dl.why dt .line { font: 500 12px var(--mono); color: var(--muted); }
+dl.why dd { margin: 4px 0 0 0; padding-left: 14px; border-left: 2px solid var(--rule); }
+dl.why dd em { font-style: normal; font-weight: 600; color: var(--accent); }
+.fig .box rect { fill: var(--surface); stroke: var(--rule); stroke-width: 1.5; }
+.fig .box text { fill: var(--ink); font: 600 13px var(--head); }
+.fig .box text.sub { fill: var(--muted); font: 11.5px var(--body); }
+.fig .box:hover rect, .fig .box:focus-visible rect { stroke: var(--accent); }
+.fig .dbox rect { fill: var(--surface); stroke: var(--ink); stroke-width: 1.4; }
+.fig .dbox.start rect { fill: var(--code-bg); stroke: var(--rule); stroke-width: 1.4; }
+.fig .dbox.note rect { fill: color-mix(in srgb, var(--accent) 7%, var(--surface)); stroke: var(--accent); stroke-width: 1.4; }
+.fig .dbox.exit rect { fill: color-mix(in srgb, var(--ok) 11%, var(--surface)); stroke: var(--ok); stroke-width: 1.5; }
+.fig .dbox.rec rect { fill: color-mix(in srgb, var(--university) 10%, var(--surface)); stroke: var(--university); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.fig .dbox text { fill: var(--ink); font: 600 13px var(--body); }
+.fig .dbox.exit text.hd { fill: var(--ok); }
+.fig .dbox.rec text.hd { fill: var(--university); }
+.fig .dbox.note text.hd { fill: var(--accent); }
+.fig .dbox text.sub { fill: var(--muted); font: 400 11.5px var(--body); }
+.fig .dbox text.sub.mono { font-family: var(--mono); font-size: 11px; }
+.fig .darr { stroke: var(--muted); stroke-width: 1.5; fill: none; marker-end: url(#ahm); }
+.fig .darr.yes { stroke: var(--ok); marker-end: url(#ahm); }
+.fig .darr.rec { stroke: var(--university); stroke-dasharray: 5 3; marker-end: url(#ahc); }
+.fig .dlbl { font: 600 11.5px var(--mono); fill: var(--muted); }
+.fig .dlbl.yes { fill: var(--ok); }
+.fig .dlbl.rec { fill: var(--university); }
+.proof-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px;
+  max-width: 1100px; margin: 10px 0 18px; }
+.pcard { background: var(--surface); border: 1px solid var(--rule); border-top: 3px solid var(--rule);
+  border-radius: 6px; padding: 12px 14px; font-size: 14.5px; line-height: 1.5; }
+.pcard.exit { border-top-color: var(--ok); }
+.pcard.note { border-top-color: var(--accent); }
+.pcard.rec { border-top-color: var(--university); border-style: dashed; border-top-style: dashed; }
+.pcard.wide { grid-column: 1 / -1; }
+.pcard .phead { font: 600 12px/1.3 var(--head); letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 6px; }
+.pcard.exit .phead { color: var(--ok); }
+.pcard.note .phead { color: var(--accent); }
+.pcard.rec .phead { color: var(--university); }
+.pcard p { margin: 0; }
+.flow { list-style: none; padding: 0; margin: 4px 0 18px; display: grid; gap: 10px; position: relative; }
+.flow::before { content: ""; position: absolute; left: 14px; top: 8px; bottom: 8px; border-left: 2px solid var(--rule); }
+.flow li { position: relative; margin: 0 0 0 30px; background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 6px; padding: 8px 12px; }
+.flow li::before { content: ""; position: absolute; left: -21px; top: 15px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--bg); border: 2px solid var(--muted); }
+.flow li.q::before { border-color: var(--accent); }
+.flow .yes, .flow .no { display: inline-block; margin: 4px 8px 0 0; font: 500 12.5px/1.5 var(--mono); padding: 1px 7px;
+  border-radius: 4px; }
+.flow .yes { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.flow .no { color: var(--muted); background: var(--code-bg); }
+ol.steps { padding-left: 22px; margin: 0 0 14px; }
+ol.steps > li { margin-bottom: 8px; }
+/* A collapsible section (proofs page: the sentence-by-sentence readings); closed by default. */
+details.reading > summary { list-style: none; cursor: pointer; }
+details.reading > summary::-webkit-details-marker { display: none; }
+details.reading > summary > h4::before { content: "▸ "; color: var(--accent); }
+details.reading[open] > summary > h4::before { content: "▾ "; }
+details.reading > summary > h4:hover { color: var(--accent); }
+/* A sentence quoted from the paper, picked apart below it (proofs page). */
+.paper-q { display: block; margin: 2px 0 6px; padding: 1px 0 1px 10px; border-left: 3px solid var(--rule); color: var(--muted); font-style: italic; }
+.paper-q ol, .paper-q ul { margin: 4px 0 4px 20px; padding: 0; }
+.paper-q li { margin: 2px 0; }
+.gap { border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--rule)); background: color-mix(in srgb, var(--warn) 6%, transparent);
+  border-radius: 6px; padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
+.gap .lab { color: var(--warn); }
+/* Inline paper-text diffs on the ExactLearner Corrections tab. */
+.pcard.corr-orig { border-top-color: var(--warn); }
+.pcard.corr-orig .phead { color: var(--warn); }
+.chg-del { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent);
+  text-decoration: line-through; padding: 0 3px; border-radius: 3px; font-weight: 500; }
+.chg-ins { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent);
+  padding: 0 3px; border-radius: 3px; font-weight: 600; }
+.code-ref { color: var(--muted); font-size: 13.5px; }
+.example { background: var(--surface); border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--rule)); border-radius: 6px;
+  padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
+.example .lab { display: block; font: 600 11px/1.4 var(--head); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--accent); margin-bottom: 4px; }
+.example ol, .example ul { margin: 6px 0 0; padding-left: 22px; }
+.example li { margin-bottom: 3px; }
+.example .plain { font-size: 15px; color: var(--ink); margin: 2px 0 8px; }
+.example ul.plain, .example ol.plain { margin: 0 0 8px; }
+.example .formal { color: var(--muted); font-size: 13px; margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--rule); }
+.example .fig.inline { margin: 8px 0 4px; background: transparent; border: 0; padding: 0; }
+.fig .set { fill: color-mix(in srgb, var(--muted) 8%, transparent); stroke: var(--muted); stroke-width: 1.5; }
+.fig .set.hl { fill: color-mix(in srgb, var(--accent) 16%, transparent); stroke: var(--accent); }
+.fig .dot { fill: var(--accent); }
+.fig .brk { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.fig .brk.hl { stroke: var(--accent); }
+.example .fig-note { color: var(--muted); font-size: 13px; margin: 2px 0 6px; }
+.example .flab { font: 600 10.5px/1 var(--head); letter-spacing: .08em; text-transform: uppercase; margin-right: 8px; }
+/* Slideshow: a group of examples side by side, one at a time (scroll, swipe, ‹ › or the chips). */
+.slides { margin: 0 0 18px; }
+.slides-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;
+  padding: 6px 8px; background: var(--code-bg); border: 1px solid var(--rule); border-radius: 6px; font-size: 13.5px; }
+.slides-bar button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 5px; padding: 5px 12px; cursor: pointer; transition: background .12s, border-color .12s; }
+.slides-bar button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.slides-bar button:disabled { opacity: .4; cursor: default; }
+.slides-bar .chip[aria-current="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.slides-bar .chip[aria-current="true"]:hover { color: #fff; }
+.slides-bar .nav-group { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.slides-bar .count { color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 0 2px; }
+.slides-track { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain;
+  align-items: flex-start; scrollbar-width: thin; }
+.slides-track > * { flex: 0 0 100%; scroll-snap-align: start; min-width: 0; margin-bottom: 0; box-sizing: border-box; }
+.slides-track:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 900px) {
+  .page { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-block: 12px 60px; }
+  .tabs { margin-top: -12px; overflow-x: auto; }
+  aside { position: static; max-height: none; border: 1px solid var(--rule); border-radius: 6px;
+    padding: 6px 12px; background: var(--surface); }
+  h1 { font-size: 27px; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+
+<script>try { var t = localStorage.getItem("eq-site-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+</head>
+<body>
+<div class="nav-wrap"><nav class="tabs" aria-label="Pages"><a href="index.html">The learning loop</a><a href="overview.html">Experiments</a><a href="exactlearner.html" aria-current="page">ExactLearner</a><a href="exploration-wrong.html">Exploration</a><button class="theme-toggle" type="button"></button></nav>
+<nav class="subnav" aria-label="Sub-pages"><a href="exactlearner.html">Overview</a><a href="exactlearner-toolkit.html">Notation &amp; toolkit</a><a href="exactlearner-proofs.html">Proofs</a><a href="exactlearner-corrections.html" aria-current="page">Corrections</a></nav></div>
+<div class="page">
+<aside><div class="rail-title">Contents</div><ol><li><a href="#corr-left">1. Left decomposition &amp; Lemma 6</a></li><li><a href="#corr-l5">2. Right decomposition &amp; Lemma 5</a></li><li><a href="#corr-downstream">3. Lemma 2 &amp; Theorem 1</a></li><li><a href="#clean-text">Clean corrected excerpts</a></li></ol></aside>
+<main>
+<section id="corr-left" data-toc="1. Left decomposition &amp; Lemma 6">
+  <h2>1. Decomposition on the left (p. 3) &amp; Lemma 6 (p. 6–7)</h2>
+  <p>Three discrepancies interact between page 3 and page 6: <strong>(1)</strong> a typo in the replacement expression on page 3 (<code>C<sub>d</sub></code> for <code>C|<sup>−</sup><sub>d↓</sub></code>), <strong>(2)</strong> an omitted <code>H ⊭</code> guard on page 3, and <strong>(3)</strong> a narrower fixed-<code>A</code> phrasing in Lemma 6’s proof on page 6 (in tension with both page 3 and Claim 1 on page 7, where the firing head <code>E</code> need not equal <code>A</code>).</p>
+
+  <h4 id="corr-left-def">Page 3 · Decomposition on the left for O</h4>
+  <div class="proof-grid">
+    <div class="pcard corr-orig">
+      <div class="phead">Original text (KR 2018, p. 3)</div>
+      <p><em>Decomposition on the left for O:</em> If d is a non-root node such that O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′, for some A′ ∈ Σ<sub>O</sub>, then replace C ⊑ A by <span class="chg-del">C<sub>d</sub></span> ⊑ A′, otherwise, if O ⊨ C<sub>d</sub> ⊑ A′ and H ⊭ C<sub>d</sub> ⊑ A′, for some A′ ∈ Σ<sub>O</sub>, then replace C ⊑ A by C<sub>d</sub> ⊑ A′.</p>
+    </div>
+    <div class="pcard exit corr-fix">
+      <div class="phead">Corrected text</div>
+      <p><em>Decomposition on the left for O:</em> If d is a non-root node such that O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′ <span class="chg-ins">and H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′</span>, for some A′ ∈ Σ<sub>O</sub>, then replace C ⊑ A by <span class="chg-ins">C|<sup>−</sup><sub>d↓</sub></span> ⊑ A′, otherwise, if O ⊨ C<sub>d</sub> ⊑ A′ and H ⊭ C<sub>d</sub> ⊑ A′, for some A′ ∈ Σ<sub>O</sub>, then replace C ⊑ A by C<sub>d</sub> ⊑ A′.</p>
+    </div>
+  </div>
+  <ul>
+    <li><strong>(1) Why <code>C<sub>d</sub> → C|<sup>−</sup><sub>d↓</sub></code>:</strong> checking the pruned tree <code>C|<sup>−</sup><sub>d↓</sub></code> and outputting the removed subtree <code>C<sub>d</sub></code> can produce an inclusion false in O (e.g. <code>City ⊑ Parent</code> in Iteration 1 of the <a href="#lemma6technicalnote">example below</a>).</li>
+    <li><strong>(2) Why <code>H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′</code>:</strong> with an arbitrary <code>A′ ∈ Σ<sub>O</sub></code>, bare <code>O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′</code> matches names H already entails (including any name already in the root label of C — see Iteration 2 of the <a href="#lemma6technicalnote">example below</a>). Adding <code>H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′</code> is a local reasoner check with zero extra MQs. Equivalently, since concept saturation for H runs first, restricting A′ to concept names <em>not in the root of C</em> already gives <code>H ⊭ C ⊑ A′</code>, and <code>⊨ C ⊑ C|<sup>−</sup><sub>d↓</sub></code> then yields <code>H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′</code>.</li>
+    <li><strong>Relation to JMLR 2018 (Lemma 53, p. 38):</strong> Section 5 of Konev et al. (JMLR 2018) is restricted to EL<sub>lhs</sub> (only <code>Complex ⊑ Name</code>) and works with finite tree countermodels (<code>I ⊨ H</code>, <code>I ⊭ T</code>). Its Point 3 cuts whenever <code>I|<sup>−</sup><sub>d↓</sub> ⊭ T</code> (tested via <code>T ⊨ C<sub>I|<sup>−</sup><sub>d↓</sub></sub> ⊑ B</code> for a concept name <code>B</code>): cutting preserves <code>I|<sup>−</sup><sub>d↓</sub> ⊨ H</code> automatically in EL<sub>lhs</sub>, and <code>I|<sup>−</sup><sub>d↓</sub> ⊭ T</code> implicitly excludes names already on the root. Full EL terminologies allow right-hand axioms like <code>Human ⊑ ∃hasParent.Human</code> that no finite tree interpretation can satisfy, forcing KR 2018 to use inclusion queries where <code>H ⊭</code> must be checked explicitly.</li>
+  </ul>
+
+  <h4 id="corr-l6-proof">Page 6 · Proof of Lemma 6 · change (3)</h4>
+  <div class="proof-grid">
+    <div class="pcard corr-orig">
+      <div class="phead">Original text (KR 2018, p. 6)</div>
+      <p>Regarding decomposition on the left for O, either we take C|<sup>−</sup><sub>d↓</sub> ⊑ <span class="chg-del">A, which means that ⊨ C ⊑ C|<sup>−</sup><sub>d↓</sub></span>, or we take C<sub>d</sub> ⊑ A′ such that O ⊨ C<sub>d</sub> ⊑ A′ and H ⊭ C<sub>d</sub> ⊑ A′. In all cases, the resulting concept inclusion is a positive counterexample.</p>
+    </div>
+    <div class="pcard exit corr-fix">
+      <div class="phead">Corrected text</div>
+      <p>Regarding decomposition on the left for O, either we take C|<sup>−</sup><sub>d↓</sub> ⊑ <span class="chg-ins">A′ such that O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′ and H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′</span>, or we take C<sub>d</sub> ⊑ A′ such that O ⊨ C<sub>d</sub> ⊑ A′ and H ⊭ C<sub>d</sub> ⊑ A′. In all cases, the resulting concept inclusion is a positive counterexample.</p>
+    </div>
+  </div>
+  <p>Unlike <strong>(1)</strong>, the proof’s use of <code>A</code> here appears to be a narrower simplification rather than a typographical slip, and the rest of Lemma 6’s proof suggests that <code>A′</code> is what is needed:</p>
+  <ul>
+    <li><strong>Why the proof seems to write <code>A</code> — and why Claim 1 needs arbitrary <code>A′</code>:</strong> the clause <em>“which means that <code>⊨ C ⊑ C|<sup>−</sup><sub>d↓</sub></code>”</em> appears to be aimed at getting <code>H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A</code> directly from <code>H ⊭ C ⊑ A</code>, without an extra <code>H ⊭</code> check. Yet two sentences later, the proof moves from <code>A</code> to <em>any</em> <code>E ∈ Σ<sub>O</sub></code> (<em>“If there is <code>E ∈ Σ<sub>O</sub></code> such that <code>O ⊨ C ⊑ E</code> (and <code>C ⊑ E</code> is not a tautology)…”</em>). Because <code>A</code> may only follow from <code>C</code> through a chain of rules in <code>O</code>, the <strong>first</strong> rule <code>D′ ⊑ E ∈ O</code> that fires directly from raw <code>C</code> (before <code>O</code> adds any new root concept name) can have a head <code>E ≠ A</code> (like <code>Parent</code> vs. <code>CityParent</code> in Iteration 1 below).</li>
+    <li><strong>Claim 1 (p. 7) already seems to assume both <code>(2)</code> and <code>(3)</code>:</strong> to prove <code>#nodes(C) ≤ #nodes(D′)</code>, Claim 1 cuts an unused node <code>d′</code> from raw <code>C</code> to form <code>G = C|<sup>−</sup><sub>d′↓</sub></code> and states: <em>“Since <code>C</code> is concept saturated for <code>H</code>, if <code>ρ<sub>G</sub> ∈ D′<sup>I<sub>G,O</sub></sup></code> and <code>ρ<sub>G</sub> ∉ E<sup>I<sub>G</sub></sup></code> then this contradicts the fact that decomposition on the left for <code>O</code> was exhaustively applied.”</em> Here <code>ρ<sub>G</sub> ∈ D′<sup>I<sub>G,O</sub></sup></code> gives <code>O ⊨ G ⊑ E</code> (arbitrary head <code>A′ = E</code>), and <code>H</code>-saturation plus <code>ρ<sub>G</sub> ∉ E<sup>I<sub>G</sub></sup></code> gives <code>H ⊭ G ⊑ E</code> (the <code>H ⊭</code> guard from <strong>(2)</strong>).</li>
+    <li><strong>Minimal impact on the proof:</strong> replacing the fixed-<code>A</code> clause with <code>O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′ and H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′</code> aligns page 3, page 6, and Claim 1 on page 7. Termination, polynomial time, Claim 1, and the node bound <code>|Δ<sup>I<sub>C′</sub></sup>| ≤ |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|</code> all go through unchanged (see the <a href="exactlearner-proofs.html#lemma-6">Lemma 6 walkthrough</a>).</li>
+  </ul>
+  <details id="lemma6technicalnote" class="reading" style="scroll-margin-top: 16px;">
+    <summary><h4>Example · CityParent across two iterations (changes (1), (2) and (3))</h4></summary>
+    <figure class="fig">
+      <figcaption class="lead">Two consecutive rounds of Algorithm 1 on the same target <code>O</code> and counterexample <code>C ⊑ A</code>. <strong>Iteration 1</strong> (<code>H = ∅</code>) shows why changes <strong>(1)</strong> and <strong>(3)</strong> are needed to learn <code>∃hasChild.Human ⊑ Parent</code>. <strong>Iteration 2</strong> (<code>H = {∃hasChild.Human ⊑ Parent}</code>) then saturates <code>Parent</code> onto the root and shows why change <strong>(2)</strong> is needed so cutting <code>City</code> does not collapse back to an already-known tautology.</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 860 1072" role="img" aria-label="Two sequential iterations on O = {∃hasChild.Human ⊑ Parent, Parent ⊓ ∃livesIn.City ⊑ CityParent} with counterexample ∃hasChild.Human ⊓ ∃livesIn.City ⊑ CityParent. Iteration 1 (H = ∅) trying d = City: Without (1) C_d typo outputs false City ⊑ Parent; Without (3) A only gets stuck at 3 nodes > 2; With (1) and (3) fixed outputs ∃hasChild.Human ⊑ Parent and adds it to H. Iteration 2 (H = {∃hasChild.Human ⊑ Parent}): H-saturation adds Parent to the root of C. Without (2) missing H ⊭ guard, cutting d1 = City checks O ⊨ Parent ⊓ ∃hasChild.Human ⊑ Parent (yes) and outputs a tautology already entailed by H (counterexample lost, loop stalls). With (2) H ⊭ C|⁻_{d↓} ⊑ A′, d1 = City is skipped and cutting d2 = Human outputs Parent ⊓ ∃livesIn.City ⊑ CityParent (new to H, 2 nodes ≤ 2, completing H ≡ O).">
+        <!-- Counterexample axiom with C / A brackets -->
+        <text class="t" font-size="16" x="210" y="34" text-anchor="middle">∃hasChild.Human ⊓ ∃livesIn.City</text>
+        <text class="t" font-size="16" x="392" y="34" text-anchor="middle">⊑</text>
+        <text class="t cl" font-size="16" x="462" y="34" text-anchor="middle">CityParent</text>
+        <text class="t mut" x="842" y="34" text-anchor="end">starts with H = ∅</text>
+        <path class="brk" d="M40,44 v8 h340 v-8"/><text class="t mut" x="210" y="70" text-anchor="middle">C: “someone with a human child who lives in a city”</text>
+        <path class="brk" d="M412,44 v8 h100 v-8"/><text class="t mut" x="462" y="70" text-anchor="middle">A: “a city parent”</text>
+
+        <!-- Middle left: O containing the two actual axioms side by side -->
+        <rect x="18" y="92" width="506" height="214" rx="10" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+        <text class="t" x="30" y="112" style="font-size:12.5px;font-weight:600">O <tspan class="mut" font-weight="400" font-size="11.5">· target ontology (largest concept: 2 nodes)</tspan></text>
+
+        <!-- First axiom inside O -->
+        <rect x="30" y="122" width="230" height="172" rx="8" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.3" stroke-dasharray="5 3"/>
+        <text class="t" x="145" y="144" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:12px">∃hasChild.Human ⊑ Parent</text>
+        <text class="t mut" x="145" y="160" text-anchor="middle" style="font-size:11px">learned in Iteration 1</text>
+        <line class="e" x1="145" y1="204" x2="145" y2="250" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="153" y="231">hasChild</text>
+        <circle class="n" cx="145" cy="196" r="8"/><text class="t mut" x="159" y="200">someone</text>
+        <circle class="n" cx="145" cy="258" r="8"/><text class="t" x="159" y="262">Human</text>
+        <text class="t" x="145" y="284" text-anchor="middle" style="font-weight:600;font-size:11.5px">2 nodes</text>
+
+        <!-- Second axiom inside O -->
+        <rect x="274" y="122" width="238" height="172" rx="8" fill="color-mix(in srgb, var(--university) 6%, transparent)" stroke="var(--university)" stroke-width="1.3" stroke-dasharray="5 3"/>
+        <text class="t" x="393" y="144" text-anchor="middle" style="fill:var(--university);font-weight:600;font-size:11.5px">Parent ⊓ ∃livesIn.City ⊑ CityParent</text>
+        <text class="t mut" x="393" y="160" text-anchor="middle" style="font-size:11px">learned in Iteration 2</text>
+        <line class="e" x1="393" y1="204" x2="393" y2="250" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="401" y="231">livesIn</text>
+        <circle class="n" cx="393" cy="196" r="8"/><text class="t" x="407" y="200" style="fill:var(--university);font-weight:600">Parent</text>
+        <circle class="n" cx="393" cy="258" r="8"/><text class="t" x="407" y="262">City</text>
+        <text class="t" x="393" y="284" text-anchor="middle" style="font-weight:600;font-size:11.5px">2 nodes</text>
+
+        <!-- Middle right: Tree of C -->
+        <rect x="542" y="92" width="300" height="214" rx="10" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="4 3"/>
+        <text class="t" x="692" y="114" text-anchor="middle" style="font-weight:600;font-size:12.5px">Initial Tree of C</text>
+        <text class="t mut" x="692" y="131" text-anchor="middle" style="font-size:11px">root has no Parent (H = ∅)</text>
+        <text class="t mut" x="692" y="158" text-anchor="middle" style="font-size:11px">root</text>
+        <line class="e" x1="685" y1="181" x2="631" y2="233" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="648" y="204" text-anchor="end">hasChild</text>
+        <line class="e" x1="699" y1="181" x2="753" y2="233" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="736" y="204">livesIn</text>
+        <circle class="n hit" cx="692" cy="174" r="9"/>
+        <circle class="n hit" cx="624" cy="240" r="9"/><text class="t" x="624" y="263" text-anchor="middle">Human</text>
+        <circle class="n hit" cx="760" cy="240" r="9"/><text class="t" x="760" y="263" text-anchor="middle">City</text><text class="t hl" x="776" y="244" style="font-weight:600">d</text>
+        <text class="t" x="692" y="290" text-anchor="middle" style="font-weight:600;font-size:12px">3 nodes</text>
+
+        <!-- ITERATION 1 -->
+        <line class="e" x1="18" y1="322" x2="842" y2="322" stroke-dasharray="2 4"/>
+        <text class="ptitle" x="18" y="342">Iteration 1 (H = ∅) · why changes (1) and (3) are needed</text>
+        <text class="t mut" x="842" y="342" text-anchor="end" style="font-size:11px">Try d = City: C|<tspan dy="-3" font-size="8">−</tspan><tspan dy="5" font-size="8">d↓</tspan><tspan dy="-2"> = ∃hasChild.Human · C</tspan><tspan dy="2" font-size="8">d</tspan><tspan dy="-2"> = City</tspan></text>
+
+        <!-- Panel 1: Without (1) C_d typo -->
+        <rect x="18" y="354" width="262" height="212" rx="8" fill="color-mix(in srgb, var(--warn) 5%, transparent)" stroke="var(--warn)" stroke-width="1.2" stroke-dasharray="4 3"/>
+        <text class="t warn" x="149" y="376" text-anchor="middle" style="font-weight:600;font-size:12.5px">Without (1): C<tspan dy="2" font-size="9">d</tspan><tspan dy="-2"> typo (p. 3)</tspan></text>
+        <text class="t mut" x="149" y="394" text-anchor="middle" style="font-size:10.5px">if C|<tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A′, output C</tspan><tspan dy="2" font-size="7.5">d</tspan><tspan dy="-2"> ⊑ A′</tspan></text>
+        <circle class="n miss" cx="149" cy="434" r="8"/><text class="t hl" x="163" y="438" style="font-size:11px;font-weight:600">d</text><text class="t" x="149" y="457" text-anchor="middle">City</text>
+        <text class="t mut" x="149" y="486" text-anchor="middle" style="font-size:11px">Check: ∃hasChild.Human ⊑ Parent? yes</text>
+        <text class="t warn" x="149" y="506" text-anchor="middle" style="font-weight:600;font-size:12px">Output: City ⊑ Parent</text>
+        <text class="t warn" x="149" y="524" text-anchor="middle" style="font-size:11px">false in O (not entailed)</text>
+        <text class="t" x="149" y="552" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:10.5px">Fix (1): ∃hasChild.Human ⊑ Parent</text>
+
+        <!-- Panel 2: Without (3) A only -->
+        <rect x="299" y="354" width="262" height="212" rx="8" fill="color-mix(in srgb, var(--warn) 6%, transparent)" stroke="var(--warn)" stroke-width="1.4"/>
+        <text class="t warn" x="430" y="376" text-anchor="middle" style="font-weight:600;font-size:12.5px">Without (3): A only (p. 6)</text>
+        <text class="t mut" x="430" y="394" text-anchor="middle" style="font-size:10.5px">if C|<tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A, output C|</tspan><tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A</tspan></text>
+        <line class="e" x1="424" y1="421" x2="388" y2="450" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="396" y="432" text-anchor="end">hasChild</text>
+        <line class="e" x1="436" y1="421" x2="472" y2="450" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="464" y="432">livesIn</text>
+        <circle class="n hit" cx="430" cy="416" r="7"/>
+        <circle class="n hit" cx="382" cy="456" r="7"/><text class="t" x="382" y="474" text-anchor="middle">Human</text>
+        <circle class="n hit" cx="478" cy="456" r="7"/><text class="t" x="478" y="474" text-anchor="middle">City</text><text class="t hl" x="491" y="460" style="font-size:11px;font-weight:600">d</text>
+        <text class="t warn" x="430" y="494" text-anchor="middle" style="font-size:11px">Check: ∃hasChild.Human ⊑ CityParent? no</text>
+        <text class="t warn" x="430" y="513" text-anchor="middle" style="font-weight:600;font-size:11.5px">Result: no rule fires (3 nodes &gt; 2)</text>
+        <text class="t mut" x="430" y="529" text-anchor="middle" style="font-size:10px">(cutting Human or zooming also fails)</text>
+        <text class="t" x="430" y="552" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:10.5px">Fix (3): ∃hasChild.Human ⊑ Parent</text>
+
+        <!-- Panel 3: With (1) & (3) fixed -->
+        <rect x="580" y="354" width="262" height="212" rx="8" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.4"/>
+        <text class="t" x="711" y="376" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:12.5px">With (1) &amp; (3) fixed</text>
+        <text class="t mut" x="711" y="394" text-anchor="middle" style="font-size:10.5px">if C|<tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A′ (H ⊭), output C|</tspan><tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A′</tspan></text>
+        <line class="e" x1="705" y1="421" x2="669" y2="450" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="677" y="432" text-anchor="end">hasChild</text>
+        <line class="e ghost" x1="717" y1="421" x2="753" y2="450"/>
+        <circle class="n hit" cx="711" cy="416" r="7"/>
+        <circle class="n hit" cx="663" cy="456" r="7"/><text class="t" x="663" y="474" text-anchor="middle">Human</text>
+        <circle class="n miss" cx="759" cy="456" r="7"/><text class="t mut" x="759" y="474" text-anchor="middle">City</text><text class="t mut" x="772" y="460" style="font-size:11px">d</text>
+        <text class="t" x="711" y="500" text-anchor="middle" style="fill:var(--ok);font-size:11px">Check: ∃hasChild.Human ⊑ Parent? yes</text>
+        <text class="t" x="711" y="523" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:11px">Output: ∃hasChild.Human ⊑ Parent</text>
+        <text class="t" x="711" y="546" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:11px">2 nodes ≤ 2 → added to H ✓</text>
+
+        <!-- SEQUENTIAL CONNECTOR -->
+        <rect x="18" y="580" width="824" height="28" rx="14" fill="color-mix(in srgb, var(--accent) 10%, transparent)" stroke="var(--accent)" stroke-width="1.1"/>
+        <text class="t hl" x="430" y="598" text-anchor="middle" style="font-weight:600;font-size:11.5px">↓  H = {∃hasChild.Human ⊑ Parent} — EQ returns the same counterexample in Iteration 2  ↓</text>
+
+        <!-- ITERATION 2 -->
+        <line class="e" x1="18" y1="622" x2="842" y2="622" stroke-dasharray="2 4"/>
+        <text class="ptitle" x="18" y="642">Iteration 2 · why change (2) is needed</text>
+
+        <!-- Counterexample axiom with C / A brackets (matches Iteration 1) -->
+        <text class="t" font-size="16" x="210" y="674" text-anchor="middle">∃hasChild.Human ⊓ ∃livesIn.City</text>
+        <text class="t" font-size="16" x="392" y="674" text-anchor="middle">⊑</text>
+        <text class="t cl" font-size="16" x="462" y="674" text-anchor="middle">CityParent</text>
+        <text class="t hl" font-size="12" x="842" y="674" text-anchor="end" style="font-weight:600">H = {∃hasChild.Human ⊑ Parent}</text>
+        <path class="brk" d="M40,684 v8 h340 v-8"/><text class="t mut" x="210" y="710" text-anchor="middle">C: “someone with a human child who lives in a city”</text>
+        <path class="brk" d="M412,684 v8 h100 v-8"/><text class="t mut" x="462" y="710" text-anchor="middle">A: “a city parent”</text>
+
+        <!-- Saturation step (compact row) -->
+        <rect x="18" y="732" width="382" height="140" rx="10" fill="none" stroke="var(--rule)" stroke-width="1.3"/>
+        <text class="t" x="209" y="752" text-anchor="middle" style="font-weight:600;font-size:12px">Before H-saturation</text>
+        <text class="t mut" x="209" y="774" text-anchor="middle" style="font-size:11px">root</text>
+        <line class="e" x1="202" y1="795" x2="152" y2="831" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="168" y="812" text-anchor="end">hasChild</text>
+        <line class="e" x1="216" y1="795" x2="266" y2="831" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="250" y="812">livesIn</text>
+        <circle class="n hit" cx="209" cy="788" r="7.5"/>
+        <circle class="n hit" cx="145" cy="838" r="7.5"/><text class="t" x="145" y="860" text-anchor="middle" style="font-size:11.5px">Human</text>
+        <circle class="n hit" cx="273" cy="838" r="7.5"/><text class="t" x="273" y="860" text-anchor="middle" style="font-size:11.5px">City</text>
+
+        <text class="t mut" x="430" y="788" text-anchor="middle" style="font-size:10.5px;font-weight:600">saturate</text>
+        <text class="t mut" x="430" y="810" text-anchor="middle" style="font-size:20px">⇒</text>
+        <text class="t mut" x="430" y="828" text-anchor="middle" style="font-size:10.5px">for H</text>
+
+        <rect x="460" y="732" width="382" height="140" rx="10" fill="none" stroke="var(--accent)" stroke-width="1.3" stroke-dasharray="4 3"/>
+        <text class="t" x="651" y="752" text-anchor="middle" style="font-weight:600;font-size:12px">After H-saturation (Parent added to root)</text>
+        <text class="t" x="651" y="774" text-anchor="middle" style="fill:var(--university);font-weight:600;font-size:12px">Parent</text>
+        <line class="e" x1="644" y1="795" x2="594" y2="831" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="610" y="812" text-anchor="end">hasChild</text>
+        <line class="e" x1="658" y1="795" x2="708" y2="831" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="692" y="812">livesIn</text>
+        <circle class="n hit" cx="651" cy="788" r="7.5"/>
+        <circle class="n hit" cx="587" cy="838" r="7.5"/><text class="t" x="587" y="860" text-anchor="middle" style="font-size:11.5px">Human</text><text class="t hl" x="568" y="842" text-anchor="end" style="font-size:11px;font-weight:600">d₂</text>
+        <circle class="n hit" cx="715" cy="838" r="7.5"/><text class="t" x="715" y="860" text-anchor="middle" style="font-size:11.5px">City</text><text class="t hl" x="731" y="842" style="font-size:11px;font-weight:600">d₁</text>
+
+        <!-- Bottom left: Without (2) -->
+        <rect x="18" y="888" width="404" height="172" rx="8" fill="color-mix(in srgb, var(--warn) 6%, transparent)" stroke="var(--warn)" stroke-width="1.4"/>
+        <text class="t warn" x="220" y="910" text-anchor="middle" style="font-weight:600;font-size:12.5px">Without (2): missing H ⊭ C|<tspan dy="-3" font-size="8">−</tspan><tspan dy="5" font-size="8">d↓</tspan><tspan dy="-2"> ⊑ A′ guard</tspan></text>
+        <text class="t mut" x="220" y="928" text-anchor="middle" style="font-size:10.5px">Try cutting d₁ = City → C|<tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d₁↓</tspan><tspan dy="-2"> = Parent ⊓ ∃hasChild.Human</tspan></text>
+        <text class="t" x="220" y="948" text-anchor="middle" style="fill:var(--university);font-weight:600;font-size:10.5px">Parent</text>
+        <line class="e" x1="214" y1="960" x2="178" y2="984" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="188" y="970" text-anchor="end">hasChild</text>
+        <line class="e ghost" x1="226" y1="960" x2="262" y2="984"/>
+        <circle class="n hit" cx="220" cy="956" r="6.5"/>
+        <circle class="n hit" cx="172" cy="988" r="6.5"/><text class="t" x="148" y="992" text-anchor="end" style="font-size:11px">Human</text>
+        <circle class="n miss" cx="268" cy="988" r="6.5"/><text class="t mut" x="281" y="992" style="font-size:11px">City</text>
+        <text class="t mut" x="220" y="1012" text-anchor="middle" style="font-size:10.5px">Check: O ⊨ Parent ⊓ ∃hasChild.Human ⊑ Parent? yes</text>
+        <text class="t warn" x="220" y="1031" text-anchor="middle" style="font-weight:600;font-size:11.5px">Output: Parent ⊓ ∃hasChild.Human ⊑ Parent</text>
+        <text class="t warn" x="220" y="1049" text-anchor="middle" style="font-size:10.5px">Already entailed by H → counterexample lost (loop stalls)</text>
+
+        <!-- Bottom right: With (2) -->
+        <rect x="438" y="888" width="404" height="172" rx="8" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.4"/>
+        <text class="t" x="640" y="910" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:12.5px">With (2): H ⊭ C|<tspan dy="-3" font-size="8">−</tspan><tspan dy="5" font-size="8">d↓</tspan><tspan dy="-2"> ⊑ A′ (fixed)</tspan></text>
+        <text class="t mut" x="640" y="928" text-anchor="middle" style="font-size:10.5px">d₁ = City skipped (H ⊨); cut d₂ = Human instead</text>
+        <text class="t" x="640" y="948" text-anchor="middle" style="fill:var(--university);font-weight:600;font-size:10.5px">Parent</text>
+        <line class="e ghost" x1="634" y1="960" x2="598" y2="984"/>
+        <line class="e" x1="646" y1="960" x2="682" y2="984" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="672" y="970">livesIn</text>
+        <circle class="n hit" cx="640" cy="956" r="6.5"/>
+        <circle class="n miss" cx="592" cy="988" r="6.5"/><text class="t mut" x="579" y="992" text-anchor="end" style="font-size:11px">Human</text>
+        <circle class="n hit" cx="688" cy="988" r="6.5"/><text class="t" x="701" y="992" style="font-size:11px">City</text>
+        <text class="t" x="640" y="1012" text-anchor="middle" style="fill:var(--ok);font-size:10.5px">Check: O ⊨ Parent ⊓ ∃livesIn.City ⊑ CityParent, H ⊭? yes</text>
+        <text class="t" x="640" y="1031" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:11.5px">Added to H: Parent ⊓ ∃livesIn.City ⊑ CityParent</text>
+        <text class="t" x="640" y="1049" text-anchor="middle" style="fill:var(--ok);font-size:10.5px">New to H (2 nodes ≤ 2) → H ≡ O ✓</text>
+      </svg></div>
+    </figure>
+  </details>
+</section>
+
+<section id="corr-l5" data-toc="2. Right decomposition &amp; Lemma 5">
+  <h2>2. Right O-essential size bound · Lemma 5 (p. 6)</h2>
+  <p>Page 3’s <em>Decomposition on the right for O</em> requires <code>A′ ≢<sub>O</sub> A if d is the root of C</code> — and must keep it, because without it two equivalent names <code>A ≡<sub>O</sub> A′</code> can swap endlessly as the left-hand side. Because root decomposition cannot split off branches belonging to a synonym of <code>A</code>, a right O-essential inclusion can combine branches from every synonym of <code>A</code> (see the <code>PhDStudent</code> / <code>DoctoralStudent</code> <a href="#lemma5technicalnote">example below</a>). The bound therefore needs the synonym sum from KR 2014 Lemma 4 (p. 5 / appendix pp. 11–12; also JMLR 2018 Lemma 32, p. 24).</p>
+
+  <h4 id="corr-l5-stmt">Page 6 · Statement of Lemma 5</h4>
+  <div class="proof-grid">
+    <div class="pcard corr-orig">
+      <div class="phead">Original text (KR 2018, p. 6)</div>
+      <p><strong>Lemma 5.</strong> Given a positive counterexample A ⊑ C for O relative to H, one can construct a positive counterexample A′ ⊑ C′ such that <span class="chg-del">|Δ<sup>I<sub>C′</sub></sup>| ≤ |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|</span>, where C<sub>O</sub> is the largest concept expression in O, in polynomial time in |H|, |C| and |Σ<sub>O</sub>|.</p>
+    </div>
+    <div class="pcard exit corr-fix">
+      <div class="phead">Corrected text</div>
+      <p><strong>Lemma 5.</strong> Given a positive counterexample A ⊑ C for O relative to H, one can construct a positive counterexample A′ ⊑ C′ such that <span class="chg-ins">|Δ<sup>I<sub>C′</sub></sup>| ≤ Σ<sub>A′ ≡<sub>O</sub> B, B ⊑ D ∈ O</sub> |Δ<sup>I<sub>D</sub></sup>| ≤ |Σ<sub>O</sub>| · |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|</span>, where C<sub>O</sub> is the largest concept expression in O, in polynomial time in |H|, |C| and |Σ<sub>O</sub>|.</p>
+    </div>
+  </div>
+
+  <h4 id="corr-l5-proof">Page 6 · Proof of Lemma 5</h4>
+  <div class="proof-grid">
+    <div class="pcard corr-orig">
+      <div class="phead">Original text (KR 2018, p. 6)</div>
+      <p>Then, one can show that there is an injective homomorphism h from the labeled tree T<sub>C</sub> of C into the restriction J of I<sub>D<sub>0</sub>,O</sub> to <span class="chg-del">Δ<sup>I<sub>0</sub></sup></span> which maps a<sub>C</sub> to ρ<sub>D<sub>0</sub></sub>. <span class="chg-del">By definition of A<sup>O</sup>, there is B ⊑ D ∈ O such that |Δ<sup>I<sub>C</sub></sup>| ≤ |Δ<sup>I<sub>D</sub></sup>|, which means that |Δ<sup>I<sub>C</sub></sup>| ≤ |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|</span>, where C<sub>O</sub> is the largest concept expression in O.</p>
+    </div>
+    <div class="pcard exit corr-fix">
+      <div class="phead">Corrected text</div>
+      <p>Then, one can show that there is an injective homomorphism h from the labeled tree T<sub>C</sub> of C into the restriction J of I<sub>D<sub>0</sub>,O</sub> to <span class="chg-ins">Δ<sup>I<sub>D<sub>0</sub></sub></sup></span> which maps a<sub>C</sub> to ρ<sub>D<sub>0</sub></sub>. <span class="chg-ins">If any root branch of C mapped into the right-hand side D of some B ⊑ D ∈ O with B ≢<sub>O</sub> A, then decomposition on the right would apply at the root (since B is in the root label of C by concept saturation). Hence every root branch of C maps into the right-hand side D of some B ⊑ D ∈ O with A ≡<sub>O</sub> B. By injectivity of h, |Δ<sup>I<sub>C</sub></sup>| ≤ Σ<sub>A ≡<sub>O</sub> B, B ⊑ D ∈ O</sub> |Δ<sup>I<sub>D</sub></sup>| ≤ |Σ<sub>O</sub>| · |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|</span>, where C<sub>O</sub> is the largest concept expression in O.</p>
+    </div>
+  </div>
+  <p>Note that if we let <code>k ≤ |Σ<sub>O</sub>|</code> be the size of the largest equivalence class of concept names in O (<code>k = 1</code> when O has no synonyms), the bound sharpens to <code>|Δ<sup>I<sub>C′</sub></sup>| ≤ k · |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|</code> (and recovers the paper’s original <code>|Δ<sup>I<sub>C<sub>O</sub></sub></sup>|</code> whenever <code>k = 1</code>). Also note the minor subscript typo <code>Δ<sup>I<sub>0</sub></sup> → Δ<sup>I<sub>D<sub>0</sub></sub></sup></code> fixed in the preceding sentence.</p>
+  <details id="lemma5technicalnote" class="reading" style="scroll-margin-top: 16px;">
+    <summary><h4>Example · PhDStudent / DoctoralStudent (synonyms of A)</h4></summary>
+    <figure class="fig">
+      <figcaption class="lead">O’s two 2-node axioms make <code>PhDStudent ≡<sub>O</sub> DoctoralStudent</code>; C keeps both branches (3 nodes &gt; 2).</figcaption>
+      <div class="svg-wrap"><svg viewBox="0 0 860 416" role="img" aria-label="Top: counterexample PhDStudent ⊑ DoctoralStudent ⊓ ∃writes.Thesis ⊓ ∃hasAdvisor.Professor with brackets naming A and C, and H = ∅. Middle left: target ontology O (largest concept: 2 nodes) containing PhDStudent ⊑ DoctoralStudent ⊓ ∃writes.Thesis (green) and DoctoralStudent ⊑ PhDStudent ⊓ ∃hasAdvisor.Professor (orange). Middle right: Tree of C (3 nodes > 2, with green writes edge to Thesis and orange hasAdvisor edge to Professor). Bottom: Rule 3 at root blocked because A′ = DoctoralStudent ≡_O PhDStudent (3 > 2); KR 2014 sum bound holds (2 + 2 = 4, 3 ≤ 4).">
+        <!-- Counterexample axiom with A / C brackets -->
+        <text class="t cl" font-size="16" x="74" y="34" text-anchor="middle">PhDStudent</text>
+        <text class="t" font-size="16" x="144" y="34" text-anchor="middle">⊑</text>
+        <text class="t" font-size="14.5" x="434" y="34" text-anchor="middle">DoctoralStudent ⊓ ∃writes.Thesis ⊓ ∃hasAdvisor.Professor</text>
+        <text class="t mut" x="842" y="34" text-anchor="end">H = ∅</text>
+        <path class="brk" d="M20,44 v8 h108 v-8"/><text class="t mut" x="74" y="70" text-anchor="middle">A: “a PhD student”</text>
+        <path class="brk" d="M172,44 v8 h524 v-8"/><text class="t mut" x="434" y="70" text-anchor="middle">C: “a doctoral student who writes a thesis and has a professor advisor”</text>
+
+        <!-- Middle left: O containing the two synonym axioms -->
+        <rect x="18" y="92" width="506" height="214" rx="10" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
+        <text class="t" x="30" y="112" style="font-size:12.5px;font-weight:600">O <tspan class="mut" font-weight="400" font-size="11.5">· largest concept: 2 nodes</tspan></text>
+
+        <!-- First axiom inside O -->
+        <rect x="30" y="122" width="234" height="172" rx="8" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.3" stroke-dasharray="5 3"/>
+        <text class="t" x="147" y="140" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:11.5px">PhDStudent ⊑</text>
+        <text class="t" x="147" y="156" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:11px">DoctoralStudent ⊓ ∃writes.Thesis</text>
+        <line class="e" x1="147" y1="206" x2="147" y2="250" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="155" y="232">writes</text>
+        <circle class="n" cx="147" cy="198" r="8"/><text class="t" x="161" y="202" style="font-size:11px">DoctoralStudent</text>
+        <circle class="n" cx="147" cy="258" r="8"/><text class="t" x="161" y="262">Thesis</text>
+        <text class="t" x="147" y="284" text-anchor="middle" style="font-weight:600;font-size:11.5px">2 nodes</text>
+
+        <!-- Second axiom inside O -->
+        <rect x="278" y="122" width="234" height="172" rx="8" fill="color-mix(in srgb, var(--university) 6%, transparent)" stroke="var(--university)" stroke-width="1.3" stroke-dasharray="5 3"/>
+        <text class="t" x="395" y="140" text-anchor="middle" style="fill:var(--university);font-weight:600;font-size:11.5px">DoctoralStudent ⊑</text>
+        <text class="t" x="395" y="156" text-anchor="middle" style="fill:var(--university);font-weight:600;font-size:10.5px">PhDStudent ⊓ ∃hasAdvisor.Professor</text>
+        <line class="e" x1="395" y1="206" x2="395" y2="250" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="403" y="232">hasAdvisor</text>
+        <circle class="n" cx="395" cy="198" r="8"/><text class="t" x="409" y="202" style="font-size:11px">PhDStudent</text>
+        <circle class="n" cx="395" cy="258" r="8"/><text class="t" x="409" y="262">Professor</text>
+        <text class="t" x="395" y="284" text-anchor="middle" style="font-weight:600;font-size:11.5px">2 nodes</text>
+
+        <!-- Middle right: Tree of C -->
+        <rect x="542" y="92" width="300" height="214" rx="10" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="4 3"/>
+        <text class="t" x="692" y="116" text-anchor="middle" style="font-weight:600;font-size:12.5px">Tree of C (after Rules 1–3)</text>
+        <text class="t mut" x="692" y="154" text-anchor="middle" style="font-size:11px">PhDStudent, DoctoralStudent</text>
+        <line class="e" x1="685" y1="177" x2="631" y2="229" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="648" y="200" text-anchor="end">writes</text>
+        <line class="e" x1="699" y1="177" x2="753" y2="229" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="734" y="200">hasAdvisor</text>
+        <circle class="n hit" cx="692" cy="170" r="9"/>
+        <circle class="n hit" cx="624" cy="236" r="9"/><text class="t" x="624" y="259" text-anchor="middle">Thesis</text>
+        <circle class="n hit" cx="760" cy="236" r="9"/><text class="t" x="760" y="259" text-anchor="middle">Professor</text>
+        <text class="t warn" x="692" y="288" text-anchor="middle" style="font-weight:600;font-size:12px">3 nodes (&gt; 2)</text>
+
+        <!-- Divider -->
+        <line class="e" x1="18" y1="322" x2="842" y2="322" stroke-dasharray="2 4"/>
+
+        <!-- Left card: blocked by A' ≢_O A -->
+        <rect x="18" y="338" width="404" height="66" rx="8" fill="color-mix(in srgb, var(--warn) 6%, transparent)" stroke="var(--warn)" stroke-width="1.4"/>
+        <text class="t warn" x="220" y="362" text-anchor="middle" style="font-weight:600;font-size:12px">Rule 3 at root blocked (A′ ≢<tspan dy="2" font-size="8.5">O</tspan><tspan dy="-2"> A)</tspan></text>
+        <text class="t warn" x="220" y="386" text-anchor="middle" style="font-size:11.5px">A′ = DoctoralStudent ≡<tspan dy="2" font-size="8">O</tspan><tspan dy="-2"> PhDStudent → 3 &gt; 2</tspan></text>
+
+        <!-- Right card: KR 2014 sum bound holds -->
+        <rect x="438" y="338" width="404" height="66" rx="8" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.4"/>
+        <text class="t" x="640" y="362" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:12px">KR 2014 sum bound holds</text>
+        <text class="t" x="640" y="386" text-anchor="middle" style="fill:var(--ok);font-size:11.5px">2 + 2 = 4 (3 sharing root) → 3 ≤ 4 ✓</text>
+      </svg></div>
+    </figure>
+  </details>
+</section>
+
+<section id="corr-downstream" data-toc="3. Lemma 2 &amp; Theorem 1">
+  <h2>3. Downstream bounds · Lemma 2 &amp; Theorem 1 (p. 3)</h2>
+  <p>Lemma 2 converts the node bound of Lemmas 5 and 6 into a syntactic size bound <code>♯O</code> by multiplying by at most <code>|Σ<sub>O</sub>|</code> symbols per node (the incoming role plus the concept names in its label) and adding 1 for the concept name on the opposite side. Because Lemma 5’s node bound picks up a factor of at most <code>|Σ<sub>O</sub>|</code> when synonyms are present, <code>♯O</code> and Theorem 1’s exponent pick up one extra factor of <code>|Σ<sub>O</sub>|</code>.</p>
+
+  <h4 id="corr-l2">Page 3 · Definition of ♯O and Lemma 2</h4>
+  <div class="proof-grid">
+    <div class="pcard corr-orig">
+      <div class="phead">Original text (KR 2018, p. 3)</div>
+      <p>To simplify the presentation we use ♯O to denote <span class="chg-del">|C<sub>O</sub>| · |Σ<sub>O</sub>| + 1</span>.</p>
+      <p style="margin-top:8px"><strong>Lemma 2.</strong> Given a positive counterexample C ⊑ D for O relative to H, one can construct a positive counterexample C′ ⊑ D′ such that |C′ ⊑ D′| ≤ ♯O in polynomial time in |C ⊑ D|, |Σ<sub>O</sub>| and |H|.</p>
+    </div>
+    <div class="pcard exit corr-fix">
+      <div class="phead">Corrected text</div>
+      <p>To simplify the presentation we use ♯O to denote <span class="chg-ins">|C<sub>O</sub>| · |Σ<sub>O</sub>|<sup>2</sup> + 1</span>.</p>
+      <p style="margin-top:8px"><strong>Lemma 2.</strong> Given a positive counterexample C ⊑ D for O relative to H, one can construct a positive counterexample C′ ⊑ D′ such that |C′ ⊑ D′| ≤ ♯O in polynomial time in |C ⊑ D|, |Σ<sub>O</sub>| and |H|.</p>
+    </div>
+  </div>
+
+  <h4 id="corr-t1">Page 3 · Theorem 1 (and Theorem 2)</h4>
+  <div class="proof-grid">
+    <div class="pcard corr-orig">
+      <div class="phead">Original text (KR 2018, p. 3)</div>
+      <p><strong>Theorem 1.</strong> The class of EL terminologies is exactly learnable by Algorithm 1 in O(|Σ<sub>O</sub>|<sup><span class="chg-del">2|C<sub>O</sub>|·|Σ<sub>O</sub>|+2</span></sup> · (|C ⊑ D|)<sup>2</sup>) time, where Σ<sub>O</sub> is the vocabulary of the target terminology O, C<sub>O</sub> is largest concept expression in O and C ⊑ D is the largest counterexample seen so far by the algorithm.</p>
+    </div>
+    <div class="pcard exit corr-fix">
+      <div class="phead">Corrected text</div>
+      <p><strong>Theorem 1.</strong> The class of EL terminologies is exactly learnable by Algorithm 1 in O(|Σ<sub>O</sub>|<sup><span class="chg-ins">2|C<sub>O</sub>|·|Σ<sub>O</sub>|<sup>2</sup>+2</span></sup> · (|C ⊑ D|)<sup>2</sup>) time, where Σ<sub>O</sub> is the vocabulary of the target terminology O, C<sub>O</sub> is the largest concept expression in O and C ⊑ D is the largest counterexample seen so far by the algorithm.</p>
+    </div>
+  </div>
+  <ul>
+    <li><strong>Qualitative guarantee unchanged:</strong> Theorem 1 remains independent of <code>|O|</code>, polynomial in <code>|C ⊑ D|</code>, and exponential only in <code>|C<sub>O</sub>|</code> and <code>|Σ<sub>O</sub>|</code>. Parameterized by the max synonym-class size <code>k ≤ |Σ<sub>O</sub>|</code>, <code>♯O = k·|C<sub>O</sub>|·|Σ<sub>O</sub>| + 1</code> and the exponent is <code>2k·|C<sub>O</sub>|·|Σ<sub>O</sub>| + 2</code>.</li>
+    <li><strong>Theorem 2 (EL<sub>rhs</sub>) unaffected:</strong> the extra factor of <code>|Σ<sub>O</sub>|</code> in Lemma 5’s tree size is polynomial, and JMLR 2018 Lemma 32 already proves polynomial learnability using the synonym sum bound.</li>
+  </ul>
+</section>
+
+<section id="clean-text" data-toc="Clean corrected excerpts">
+  <h2>Clean corrected excerpts</h2>
+  <p>The four updated passages without diff markup, ready to read straight through or copy.</p>
+  <div class="stmt"><span class="lab">Page 3 · Decomposition on the left for O</span>
+    If d is a non-root node such that O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′ and H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′, for some A′ ∈ Σ<sub>O</sub>, then replace C ⊑ A by C|<sup>−</sup><sub>d↓</sub> ⊑ A′, otherwise, if O ⊨ C<sub>d</sub> ⊑ A′ and H ⊭ C<sub>d</sub> ⊑ A′, for some A′ ∈ Σ<sub>O</sub>, then replace C ⊑ A by C<sub>d</sub> ⊑ A′.
+  </div>
+  <div class="stmt"><span class="lab">Page 6 · Proof of Lemma 6 (counterexample preservation)</span>
+    Regarding decomposition on the left for O, either we take C|<sup>−</sup><sub>d↓</sub> ⊑ A′ such that O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′ and H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′, or we take C<sub>d</sub> ⊑ A′ such that O ⊨ C<sub>d</sub> ⊑ A′ and H ⊭ C<sub>d</sub> ⊑ A′. In all cases, the resulting concept inclusion is a positive counterexample.
+  </div>
+  <div class="stmt"><span class="lab">Page 6 · Lemma 5 (statement &amp; size-bound step)</span>
+    <strong>Lemma 5.</strong> Given a positive counterexample A ⊑ C for O relative to H, one can construct a positive counterexample A′ ⊑ C′ such that |Δ<sup>I<sub>C′</sub></sup>| ≤ Σ<sub>A′ ≡<sub>O</sub> B, B ⊑ D ∈ O</sub> |Δ<sup>I<sub>D</sub></sup>| ≤ |Σ<sub>O</sub>| · |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|, where C<sub>O</sub> is the largest concept expression in O, in polynomial time in |H|, |C| and |Σ<sub>O</sub>|.<br><br>
+    <em>Proof (size-bound step):</em> Then, one can show that there is an injective homomorphism h from the labeled tree T<sub>C</sub> of C into the restriction J of I<sub>D<sub>0</sub>,O</sub> to Δ<sup>I<sub>D<sub>0</sub></sub></sup> which maps a<sub>C</sub> to ρ<sub>D<sub>0</sub></sub>. If any root branch of C mapped into the right-hand side D of some B ⊑ D ∈ O with B ≢<sub>O</sub> A, then decomposition on the right would apply at the root (since B is in the root label of C by concept saturation). Hence every root branch of C maps into the right-hand side D of some B ⊑ D ∈ O with A ≡<sub>O</sub> B. By injectivity of h, |Δ<sup>I<sub>C</sub></sup>| ≤ Σ<sub>A ≡<sub>O</sub> B, B ⊑ D ∈ O</sub> |Δ<sup>I<sub>D</sub></sup>| ≤ |Σ<sub>O</sub>| · |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|, where C<sub>O</sub> is the largest concept expression in O.
+  </div>
+  <div class="stmt"><span class="lab">Page 3 · Lemma 2 &amp; Theorem 1</span>
+    To simplify the presentation we use ♯O to denote |C<sub>O</sub>| · |Σ<sub>O</sub>|<sup>2</sup> + 1. … <strong>Theorem 1.</strong> The class of EL terminologies is exactly learnable by Algorithm 1 in O(|Σ<sub>O</sub>|<sup>2|C<sub>O</sub>|·|Σ<sub>O</sub>|<sup>2</sup>+2</sup> · (|C ⊑ D|)<sup>2</sup>) time, where Σ<sub>O</sub> is the vocabulary of the target terminology O, C<sub>O</sub> is the largest concept expression in O and C ⊑ D is the largest counterexample seen so far by the algorithm.
+  </div>
+</section>
+<script>
+(function () {
+  function openTarget() {
+    const el = location.hash && document.getElementById(location.hash.slice(1));
+    if (el && el.tagName === "DETAILS") { el.open = true; el.scrollIntoView(); }
+  }
+  window.addEventListener("hashchange", openTarget);
+  openTarget();
+})();
+</script>
+
+</main>
+</div>
+
+<script>
+(function () {
+  const links = new Map([...document.querySelectorAll("aside a")].map((a) => [a.hash.slice(1), a]));
+  const targets = [...links.keys()].map((id) => document.getElementById(id)).filter(Boolean);
+  const seen = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) {
+      for (const a of links.values()) a.classList.remove("active");
+      const a = links.get(e.target.id); if (a) a.classList.add("active");
+    }
+  }, { rootMargin: "0px 0px -80% 0px" });
+  targets.forEach((t) => seen.observe(t));
+})();
+(function () {
+  const alignSubnav = () => {
+    const sub = document.querySelector(".subnav");
+    const active = document.querySelector('.tabs a[aria-current="page"]');
+    if (!sub || !active) return;
+    sub.style.paddingLeft = "";
+    const left = Math.round(active.getBoundingClientRect().left);
+    const itemsW = [...sub.children].reduce((s, el) => s + el.getBoundingClientRect().width + 4, 0);
+    const pad = Math.max(16, Math.min(left, window.innerWidth - itemsW - 24));
+    sub.style.paddingLeft = pad + "px";
+  };
+  alignSubnav();
+  window.addEventListener("resize", alignSubnav);
+})();
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-toggle-cx-ref]");
+  if (!btn) return;
+  const raw = document.body.classList.toggle("cx-use-raw");
+  document.querySelectorAll("[data-toggle-cx-ref]").forEach((b) => {
+    b.setAttribute("aria-checked", String(raw));
+  });
+  document.querySelectorAll(".chart-scroll[data-scroll-end]").forEach((el) => {
+    if (el.scrollWidth > el.clientWidth) el.scrollLeft = el.scrollWidth;
+  });
+});
+(function () {
+  // Instant hover tooltip for cexXX labels on the F1 chart.
+  const links = document.querySelectorAll(".chart a.exp-link");
+  if (!links.length) return;
+  const tip = document.createElement("div");
+  tip.className = "chart-tip";
+  tip.setAttribute("role", "tooltip");
+  document.body.appendChild(tip);
+  function show(el) {
+    const id = el.dataset.exp || "";
+    const title = el.dataset.tipTitle || "";
+    const change = el.dataset.tipChange || "";
+    tip.textContent = "";
+    const head = document.createElement("div"); head.className = "tip-head";
+    const idEl = document.createElement("span"); idEl.className = "tip-id"; idEl.textContent = id;
+    head.appendChild(idEl);
+    if (title) {
+      const tEl = document.createElement("span"); tEl.className = "tip-title"; tEl.textContent = title;
+      head.appendChild(tEl);
+    }
+    tip.appendChild(head);
+    if (change && change !== title) {
+      const cEl = document.createElement("div"); cEl.className = "tip-change"; cEl.textContent = change;
+      tip.appendChild(cEl);
+    }
+    tip.classList.add("show");
+    const r = el.getBoundingClientRect();
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let left = r.left + r.width / 2 - tw / 2;
+    left = Math.max(10, Math.min(window.innerWidth - tw - 10, left));
+    let top = r.top - th - 8;
+    if (top < 10) top = r.bottom + 8;
+    tip.style.left = left + "px";
+    tip.style.top = top + "px";
+  }
+  function hide() { tip.classList.remove("show"); }
+  links.forEach((el) => {
+    el.addEventListener("mouseenter", () => show(el));
+    el.addEventListener("mouseleave", hide);
+    el.addEventListener("focus", () => show(el));
+    el.addEventListener("blur", hide);
+  });
+  document.querySelectorAll(".chart-scroll").forEach((s) => s.addEventListener("scroll", hide, { passive: true }));
+})();
+(function () {
+  // Slideshows: wrap the children of each .slides in a snapping track, with ‹ ›, a counter and a chip per slide.
+  for (const box of document.querySelectorAll(".slides")) {
+    const slides = [...box.children];
+    if (slides.length < 2) continue;
+    const track = document.createElement("div");
+    track.className = "slides-track"; track.tabIndex = 0;
+    track.setAttribute("role", "region");
+    track.setAttribute("aria-label", box.getAttribute("aria-label") || "Examples");
+    slides.forEach((s) => track.appendChild(s));
+    const bar = document.createElement("div"); bar.className = "slides-bar";
+    const button = (text, label) => { const b = document.createElement("button"); b.type = "button";
+      b.textContent = text; if (label) b.setAttribute("aria-label", label); return b; };
+    const prev = button("← Prev", "Previous example"), next = button("Next →", "Next example");
+    const count = document.createElement("span"); count.className = "count";
+    const chips = slides.map((s, i) => { const lab = s.querySelector(".lab");
+      const title = lab ? lab.textContent.replace(/^Example\s*·\s*/i, "") : "Example " + (i + 1);
+      const b = button((i + 1) + " · " + title);
+      b.className = "chip"; b.addEventListener("click", () => go(i)); return b; });
+    const nav = document.createElement("span"); nav.className = "nav-group";
+    nav.append(prev, count, next);
+    bar.append(...chips, nav);
+    box.append(bar, track);
+    const step = () => slides.length > 1 ? slides[1].offsetLeft - slides[0].offsetLeft : track.clientWidth;
+    const index = () => Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / step())));
+    const go = (i) => track.scrollTo({ left: i * step(), behavior: "smooth" });
+    const show = () => { const i = index();
+      count.textContent = (i + 1) + " / " + slides.length;
+      prev.disabled = i === 0; next.disabled = i === slides.length - 1;
+      chips.forEach((c, k) => c.setAttribute("aria-current", k === i ? "true" : "false")); };
+    prev.addEventListener("click", () => go(index() - 1));
+    next.addEventListener("click", () => go(index() + 1));
+    track.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") { e.preventDefault(); go(index() - 1); }
+      if (e.key === "ArrowRight") { e.preventDefault(); go(index() + 1); } });
+    let pending = false;
+    track.addEventListener("scroll", () => { if (!pending) { pending = true;
+      requestAnimationFrame(() => { pending = false; show(); }); } });
+    show();
+  }
+})();
+</script>
+
+<script>
+(function () {
+  const b = document.querySelector(".theme-toggle"), root = document.documentElement;
+  if (!b) return;
+  const system = matchMedia("(prefers-color-scheme: dark)");
+  const dark = () => root.dataset.theme ? root.dataset.theme === "dark" : system.matches;
+  const show = () => { const d = dark(); b.textContent = d ? "☀ Light" : "☾ Dark";
+    b.title = d ? "Switch to light mode" : "Switch to dark mode"; b.setAttribute("aria-pressed", d ? "true" : "false"); };
+  b.addEventListener("click", () => { const t = dark() ? "light" : "dark"; root.dataset.theme = t;
+    try { localStorage.setItem("eq-site-theme", t); } catch (e) {} show(); });
+  system.addEventListener("change", show);
+  show();
+})();
+</script>
+
+</body>
+</html>

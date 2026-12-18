@@ -691,9 +691,18 @@ details.reading[open] > summary > h4::before { content: "▾ "; }
 details.reading > summary > h4:hover { color: var(--accent); }
 /* A sentence quoted from the paper, picked apart below it (proofs page). */
 .paper-q { display: block; margin: 2px 0 6px; padding: 1px 0 1px 10px; border-left: 3px solid var(--rule); color: var(--muted); font-style: italic; }
+.paper-q ol, .paper-q ul { margin: 4px 0 4px 20px; padding: 0; }
+.paper-q li { margin: 2px 0; }
 .gap { border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--rule)); background: color-mix(in srgb, var(--warn) 6%, transparent);
   border-radius: 6px; padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
 .gap .lab { color: var(--warn); }
+/* Inline paper-text diffs on the ExactLearner Corrections tab. */
+.pcard.corr-orig { border-top-color: var(--warn); }
+.pcard.corr-orig .phead { color: var(--warn); }
+.chg-del { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent);
+  text-decoration: line-through; padding: 0 3px; border-radius: 3px; font-weight: 500; }
+.chg-ins { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent);
+  padding: 0 3px; border-radius: 3px; font-weight: 600; }
 .code-ref { color: var(--muted); font-size: 13.5px; }
 .example { background: var(--surface); border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--rule)); border-radius: 6px;
   padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
@@ -744,7 +753,7 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
 </head>
 <body>
 <div class="nav-wrap"><nav class="tabs" aria-label="Pages"><a href="index.html">The learning loop</a><a href="overview.html">Experiments</a><a href="exactlearner.html" aria-current="page">ExactLearner</a><a href="exploration-wrong.html">Exploration</a><button class="theme-toggle" type="button"></button></nav>
-<nav class="subnav" aria-label="Sub-pages"><a href="exactlearner.html">Overview</a><a href="exactlearner-toolkit.html">Notation &amp; toolkit</a><a href="exactlearner-proofs.html" aria-current="page">Proofs</a></nav></div>
+<nav class="subnav" aria-label="Sub-pages"><a href="exactlearner.html">Overview</a><a href="exactlearner-toolkit.html">Notation &amp; toolkit</a><a href="exactlearner-proofs.html" aria-current="page">Proofs</a><a href="exactlearner-corrections.html">Corrections</a></nav></div>
 <div class="page">
 <aside><div class="rail-title">Contents</div><ol><li><a href="#lemma-3">Lemma 3 · where ∃r.F comes from</a></li><li><a href="#lemma-4">Lemma 4 (= Lemma 1) · a name on one side</a></li><li><a href="#lemma-5">Lemma 5 · the right side</a></li><li><a href="#lemma-6">Lemma 6 · the left side</a></li><li><a href="#lemma-2">Lemma 2 · small counterexamples</a></li><li><a href="#theorem-1">Theorems 1 and 2 · termination</a></li><li><a href="#sources">Sources</a></li></ol></aside>
 <main>
@@ -1438,7 +1447,7 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
     </div>
     <div class="pcard exit wide">
       <div class="phead">Size bound · C fits 1-to-1 into the top layer</div>
-      <p><code>O ⊨ A ⊑ C</code> maps <code>C</code> into <code>I<sub>A,O</sub></code>: a finite top layer <code>D₀</code> plus a grown part below. Once Rules 1–3 stop, <strong>Rule 3</strong> keeps <code>C</code> out of the grown part and splits off strict superclasses at the root, <strong>Rule 2</strong> makes the map 1-to-1, and <strong>Rule 1</strong> exposes every implied name. Without synonyms of <code>A</code>, <code>C</code> fits into <code>A</code>’s own definition (<code>≤ #nodes(C<sub>O</sub>)</code>); with synonyms, into their combined right sides (see the technical note below).</p>
+      <p><code>O ⊨ A ⊑ C</code> maps <code>C</code> into <code>I<sub>A,O</sub></code>: a finite top layer <code>D₀</code> plus a grown part below. Once Rules 1–3 stop, <strong>Rule 3</strong> keeps <code>C</code> out of the grown part and splits off strict superclasses at the root, <strong>Rule 2</strong> makes the map 1-to-1, and <strong>Rule 1</strong> exposes every implied name. Without synonyms of <code>A</code>, <code>C</code> fits into <code>A</code>’s own definition (<code>≤ #nodes(C<sub>O</sub>)</code>); with synonyms, into their combined right sides (see <a href="exactlearner-corrections.html#lemma5technicalnote">Corrections</a>).</p>
     </div>
   </div>
   <figure class="fig">
@@ -1520,7 +1529,7 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
       <span class="paper-q">“for any d ∈ Δ<sup>I<sub>D₀</sub></sup> and EL concept expression of the form F = ∃r.F′: if there exists a homomorphism h from the labeled tree corresponding to F into I<sub>D₀,O</sub> such that h(a<sub>F</sub>) = d and all nodes in the labeled tree corresponding to F′ are mapped to Δ<sup>I<sub>D₀,O</sub></sup> \ Δ<sup>I<sub>D₀</sub></sup>, then there exists a concept name E with d ∈ E<sup>I<sub>D₀</sub></sup> such that O ⊨ E ⊑ F.”</span>
       If a branch <code>∃r.F′</code> starts at a top-layer node d and F′ lies entirely in the grown part, then a name E at d already implies it: <code>O ⊨ E ⊑ ∃r.F′</code>. For example, <code>∃has_part.Shell</code> at the egg node is explained by E = Egg. The reason: the grown part only appears where a name’s axiom was attached. <em>Used for:</em> it hands Rule 3 its A′ in the next step.</li>
     <li><strong>C fits one-to-one into the top layer.</strong>
-      <span class="paper-q">“Then, one can show that there is an injective homomorphism h from the labeled tree T<sub>C</sub> of C into the restriction J of I<sub>D₀,O</sub> to Δ<sup>I₀</sup> which maps a<sub>C</sub> to ρ<sub>D₀</sub>.”</span>
+      <span class="paper-q">“Then, one can show that there is an injective homomorphism h from the labeled tree T<sub>C</sub> of C into the restriction J of I<sub>D₀,O</sub> to Δ<sup>I<sub>D₀</sub></sup> which maps a<sub>C</sub> to ρ<sub>D₀</sub>.”</span>
       J is the model with the grown part cut away. So: C’s tree lays onto the top layer, root on root, with no two nodes of C on the same node. Each part of this comes from a rule that has stopped:
       <ul>
         <li><em>It lays on:</em> by property 1.</li>
@@ -1528,80 +1537,15 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
         <li><em>It is one-to-one (Rule 2).</em> If two siblings of C landed on one node, merging them would give a C′ that still lays on. By property 1, read the other way, O ⊨ A ⊑ C′, so sibling merging would still apply. For example, <code>∃lays.Egg ⊓ ∃lays.∃has_part.Shell</code> would merge to <code>∃lays.(Egg ⊓ ∃has_part.Shell)</code>.</li>
       </ul>
       So C has no more nodes than the top layer: in the example, 3 ≤ 5.</li>
-    <li><strong>From the top layer down to one right side.</strong>
-      <span class="paper-q">“By definition of A<sub>O</sub>, there is B ⊑ D ∈ O such that |Δ<sup>I<sub>C</sub></sup>| ≤ |Δ<sup>I<sub>D</sub></sup>|, which means that |Δ<sup>I<sub>C</sub></sup>| ≤ |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|”</span>
-      |Δ<sup>I<sub>C</sub></sup>| is the number of nodes of C. So: C fits into a single right side, A’s own, and so has no more nodes than the largest concept in O. The argument behind “by definition” goes like this. Each root branch of C lands in one right side, by the previous step. If that right side belongs to a name B strictly above A, Rule 3 applies at the root with A′ = B: B is in C’s root label by saturation, B’s axiom implies the branch, and B ≢ A. For example, a <code>∃has_part.Backbone</code> branch gives A′ = Vertebrate; that is how C₀’s Backbone was cut. So every root branch lies in A’s own right side: 3 ≤ 4 ≤ #nodes(C<sub>O</sub>). <em>This is the step that can fail:</em> Rule 3 may not use a B equivalent to A (see the technical note below).</li>
+    <li><strong>From the top layer down to A and its synonyms.</strong>
+      <span class="paper-q">“If any root branch of C mapped into the right-hand side D of some B ⊑ D ∈ O with B ≢<sub>O</sub> A, then decomposition on the right would apply at the root (since B is in the root label of C by concept saturation). Hence every root branch of C maps into the right-hand side D of some B ⊑ D ∈ O with A ≡<sub>O</sub> B. By injectivity of h, |Δ<sup>I<sub>C</sub></sup>| ≤ Σ<sub>A ≡<sub>O</sub> B, B ⊑ D ∈ O</sub> |Δ<sup>I<sub>D</sub></sup>| ≤ |Σ<sub>O</sub>| · |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|.” (page 6, corrected — see <a href="exactlearner-corrections.html#lemma5technicalnote">Corrections</a>)</span>
+      Each root branch of C lands in some right side D of D₀. If that right side belongs to a name B strictly above A (<code>B ≢<sub>O</sub> A</code>), Rule 3 applies at the root with A′ = B: B is in C’s root label by saturation and B’s axiom implies the branch (for example, Vertebrate’s <code>∃has_part.Backbone</code> is cut away). Only branches belonging to A or a synonym equivalent to A in O can remain — giving the synonym sum bound above (and collapsing to A’s own right side, <code>3 ≤ 4 ≤ #nodes(C<sub>O</sub>)</code> for Bird, whenever A has no synonyms).</li>
     <li><strong>Inclusions with a name on the right.</strong>
       <span class="paper-q">“The main observation here is that the argument holds for EL terminologies, that is, in the presence of concept inclusions of the form C ⊑ A. Such inclusions do not interfere in the argument since concept saturation ensures that nodes have all concept names implied by O in their labels.”</span>
-      The 2014 lemma had only <code>A ⊑ C</code>. Inclusions <code>C ⊑ A</code> add names to nodes, never edges, so the grown part is still attached only by names’ axioms and property 2 still holds. Saturation writes the names they add into C’s labels, so “E is in C’s label” in step 4 still works. They are, however, one way to make two names equivalent, which is what breaks step 5.</li>
+      The 2014 lemma had only <code>A ⊑ C</code>. Inclusions <code>C ⊑ A</code> add names to nodes, never edges, so the grown part is still attached only by names’ axioms and property 2 still holds. Saturation writes the names they add into C’s labels, so “E is in C’s label” in step 4 still works. They are, however, one way to make two names equivalent, which is why step 5 sums over A and its synonyms.</li>
   </ol>
-  <p><strong>In short:</strong> saturation and merging make C say as much as it can with as few nodes as possible. Rule 3 removes every part that another name explains: it learns that part instead if H does not know it yet (a), or cuts it if H does (b). What survives fits within one statement of O, unless a synonym of A contributes branches of its own.</p>
+  <p><strong>In short:</strong> saturation and merging make C say as much as it can with as few nodes as possible. Rule 3 removes every part explained by a non-equivalent name: it learns that part instead if H does not know it yet (a), or cuts it if H does (b). What survives fits within the combined right sides of A and its synonyms in O (a single right side when A has no synonyms).</p>
   </details>
-  <div id="lemma5technicalnote" class="gap" style="scroll-margin-top: 16px;"><span class="lab">Technical note · a gap in the size bound: synonyms of A</span>
-    <p>Page 3 forbids root decomposition from using a name equivalent to A (needed for termination):</p>
-    <span class="paper-q">“If d′ is an r-successor of d in C, A′ is in the node label of d, and O ⊨ A′ ⊑ ∃r.C<sub>d′</sub> plus <span style="color:var(--warn);font-weight:600;font-style:normal;background:color-mix(in srgb, var(--warn) 14%, transparent);padding:0 2px;border-radius:3px">A′ ≢<sub>O</sub> A if d is the root of C</span>, then replace A ⊑ C by …”</span>
-    <p>Lemma 5’s proof (page 6) cites KR 2014 Lemma 4, but tightens the bound to a <em>single</em> right-hand side in O:</p>
-    <span class="paper-q">“… there is an injective homomorphism h from the labeled tree T<sub>C</sub> of C into the restriction J of I<sub>D₀,O</sub> to Δ<sup>I₀</sup> which maps a<sub>C</sub> to ρ<sub>D₀</sub>. <span style="color:var(--warn);font-weight:600;font-style:normal;background:color-mix(in srgb, var(--warn) 14%, transparent);padding:0 2px;border-radius:3px">By definition of A<sup>O</sup>, there is B ⊑ D ∈ O such that |Δ<sup>I<sub>C</sub></sup>| ≤ |Δ<sup>I<sub>D</sub></sup>|</span>, which means that |Δ<sup>I<sub>C</sub></sup>| ≤ |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|, …”</span>
-    <p>Because <code>A′ ≢<sub>O</sub> A</code> blocks splitting off branches from a synonym of A, C can keep branches from every name equivalent to A and fit into no single right side. KR 2014 Lemma 4 (p. 5) bounds C by the <em>sum</em> over A and its synonyms (<code>Σ<sub>A ≡ B, B ⊑ D ∈ O</sub> |Δ<sup>I<sub>D</sub></sup>|</code>); the 2018 tightening to one <code>D</code> holds only when A has no synonym with its own branches.</p>
-    <figure class="fig">
-      <figcaption class="lead"><strong>Example.</strong> O’s two 2-node axioms make <code>PhDStudent ≡<sub>O</sub> DoctoralStudent</code>; C keeps both branches (3 nodes &gt; 2).</figcaption>
-      <div class="svg-wrap"><svg viewBox="0 0 860 416" role="img" aria-label="Top: counterexample PhDStudent ⊑ DoctoralStudent ⊓ ∃writes.Thesis ⊓ ∃hasAdvisor.Professor with brackets naming A and C, and H = ∅. Middle left: target ontology O (largest concept: 2 nodes) containing PhDStudent ⊑ DoctoralStudent ⊓ ∃writes.Thesis (green) and DoctoralStudent ⊑ PhDStudent ⊓ ∃hasAdvisor.Professor (orange). Middle right: Tree of C (3 nodes > 2, with green writes edge to Thesis and orange hasAdvisor edge to Professor). Bottom: Rule 3 at root blocked because A′ = DoctoralStudent ≡_O PhDStudent (3 > 2); KR 2014 sum bound holds (2 + 2 = 4, 3 ≤ 4).">
-        <!-- Counterexample axiom with A / C brackets -->
-        <text class="t cl" font-size="16" x="74" y="34" text-anchor="middle">PhDStudent</text>
-        <text class="t" font-size="16" x="144" y="34" text-anchor="middle">⊑</text>
-        <text class="t" font-size="14.5" x="434" y="34" text-anchor="middle">DoctoralStudent ⊓ ∃writes.Thesis ⊓ ∃hasAdvisor.Professor</text>
-        <text class="t mut" x="842" y="34" text-anchor="end">H = ∅</text>
-        <path class="brk" d="M20,44 v8 h108 v-8"/><text class="t mut" x="74" y="70" text-anchor="middle">A: “a PhD student”</text>
-        <path class="brk" d="M172,44 v8 h524 v-8"/><text class="t mut" x="434" y="70" text-anchor="middle">C: “a doctoral student who writes a thesis and has a professor advisor”</text>
-
-        <!-- Middle left: O containing the two synonym axioms -->
-        <rect x="18" y="92" width="506" height="214" rx="10" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
-        <text class="t" x="30" y="112" style="font-size:12.5px;font-weight:600">O <tspan class="mut" font-weight="400" font-size="11.5">· largest concept: 2 nodes</tspan></text>
-
-        <!-- First axiom inside O -->
-        <rect x="30" y="122" width="234" height="172" rx="8" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.3" stroke-dasharray="5 3"/>
-        <text class="t" x="147" y="140" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:11.5px">PhDStudent ⊑</text>
-        <text class="t" x="147" y="156" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:11px">DoctoralStudent ⊓ ∃writes.Thesis</text>
-        <line class="e" x1="147" y1="206" x2="147" y2="250" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="155" y="232">writes</text>
-        <circle class="n" cx="147" cy="198" r="8"/><text class="t" x="161" y="202" style="font-size:11px">DoctoralStudent</text>
-        <circle class="n" cx="147" cy="258" r="8"/><text class="t" x="161" y="262">Thesis</text>
-        <text class="t" x="147" y="284" text-anchor="middle" style="font-weight:600;font-size:11.5px">2 nodes</text>
-
-        <!-- Second axiom inside O -->
-        <rect x="278" y="122" width="234" height="172" rx="8" fill="color-mix(in srgb, var(--university) 6%, transparent)" stroke="var(--university)" stroke-width="1.3" stroke-dasharray="5 3"/>
-        <text class="t" x="395" y="140" text-anchor="middle" style="fill:var(--university);font-weight:600;font-size:11.5px">DoctoralStudent ⊑</text>
-        <text class="t" x="395" y="156" text-anchor="middle" style="fill:var(--university);font-weight:600;font-size:10.5px">PhDStudent ⊓ ∃hasAdvisor.Professor</text>
-        <line class="e" x1="395" y1="206" x2="395" y2="250" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="403" y="232">hasAdvisor</text>
-        <circle class="n" cx="395" cy="198" r="8"/><text class="t" x="409" y="202" style="font-size:11px">PhDStudent</text>
-        <circle class="n" cx="395" cy="258" r="8"/><text class="t" x="409" y="262">Professor</text>
-        <text class="t" x="395" y="284" text-anchor="middle" style="font-weight:600;font-size:11.5px">2 nodes</text>
-
-        <!-- Middle right: Tree of C -->
-        <rect x="542" y="92" width="300" height="214" rx="10" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="4 3"/>
-        <text class="t" x="692" y="116" text-anchor="middle" style="font-weight:600;font-size:12.5px">Tree of C (after Rules 1–3)</text>
-        <text class="t mut" x="692" y="154" text-anchor="middle" style="font-size:11px">PhDStudent, DoctoralStudent</text>
-        <line class="e" x1="685" y1="177" x2="631" y2="229" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="648" y="200" text-anchor="end">writes</text>
-        <line class="e" x1="699" y1="177" x2="753" y2="229" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="734" y="200">hasAdvisor</text>
-        <circle class="n hit" cx="692" cy="170" r="9"/>
-        <circle class="n hit" cx="624" cy="236" r="9"/><text class="t" x="624" y="259" text-anchor="middle">Thesis</text>
-        <circle class="n hit" cx="760" cy="236" r="9"/><text class="t" x="760" y="259" text-anchor="middle">Professor</text>
-        <text class="t warn" x="692" y="288" text-anchor="middle" style="font-weight:600;font-size:12px">3 nodes (&gt; 2)</text>
-
-        <!-- Divider -->
-        <line class="e" x1="18" y1="322" x2="842" y2="322" stroke-dasharray="2 4"/>
-
-        <!-- Left card: blocked by A' ≢_O A -->
-        <rect x="18" y="338" width="404" height="66" rx="8" fill="color-mix(in srgb, var(--warn) 6%, transparent)" stroke="var(--warn)" stroke-width="1.4"/>
-        <text class="t warn" x="220" y="362" text-anchor="middle" style="font-weight:600;font-size:12px">Rule 3 at root blocked (A′ ≢<tspan dy="2" font-size="8.5">O</tspan><tspan dy="-2"> A)</tspan></text>
-        <text class="t warn" x="220" y="386" text-anchor="middle" style="font-size:11.5px">A′ = DoctoralStudent ≡<tspan dy="2" font-size="8">O</tspan><tspan dy="-2"> PhDStudent → 3 &gt; 2</tspan></text>
-
-        <!-- Right card: KR 2014 sum bound holds -->
-        <rect x="438" y="338" width="404" height="66" rx="8" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.4"/>
-        <text class="t" x="640" y="362" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:12px">KR 2014 sum bound holds</text>
-        <text class="t" x="640" y="386" text-anchor="middle" style="fill:var(--ok);font-size:11.5px">2 + 2 = 4 (3 sharing root) → 3 ≤ 4 ✓</text>
-      </svg></div>
-    </figure>
-  </div>
   <p class="code-ref">In the code: <code>compute_right_essential</code>, built from <code>saturate_concept_rhs</code>, <code>sibling_merge</code> and <code>decompose_rhs</code>.</p>
 </section>
 
@@ -1669,7 +1613,7 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
         <li>(a) <em>Cut:</em> the learner asks O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′ for A first, then for each other name not already at the root. At the first yes, drop d and everything below it and continue with C|<sup>−</sup><sub>d↓</sub> ⊑ A′. The left side says less, so it is more general (⊨ C ⊑ C|<sup>−</sup><sub>d↓</sub>).</li>
         <li>(b) <em>Zoom:</em> otherwise, if O ⊨ C<sub>d</sub> ⊑ A′ but H ⊭ C<sub>d</sub> ⊑ A′ for some name A′, continue with C<sub>d</sub> ⊑ A′ instead: a smaller counterexample, about what lies below d.</li>
       </ul>
-      The rule as printed on page 3 gives "C<sub>d</sub> ⊑ A′" for both cases; for the cut that is a typo for C|<sup>−</sup><sub>d↓</sub> ⊑ A′. (The proof's "⊑ A" is a second typo, see the technical note below.)</li>
+      The rule as printed on page 3 gives "C<sub>d</sub> ⊑ A′" for both cases; for the cut that is a typo for C|<sup>−</sup><sub>d↓</sub> ⊑ A′. (The proof's narrower "⊑ A" reading is addressed in <a href="exactlearner-corrections.html#lemma6technicalnote">Corrections</a>.)</li>
   </ul>
   <div class="slides" aria-label="Lemma 6 examples">
   <div class="example"><span class="lab">Example · cutting the padding</span>
@@ -1855,149 +1799,68 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
   </details>
   <details class="reading">
     <summary><h4>Reading the paper’s proof, sentence by sentence</h4></summary>
-  <p>Each sentence of the proof is quoted in grey, then picked apart on the woman example of the figure above: O = {<code>∃hasChild.Human ⊑ Parent</code>}, H = ∅. Notation: I<sub>C</sub> is C’s own tree, read as a small world; I<sub>C,O</sub> is that tree grown by O (its canonical model); ρ<sub>C</sub> is its root; Δ<sup>I<sub>C</sub></sup> is its set of nodes.</p>
+  <p>Each sentence of the proof is quoted in grey, then unpacked. Notation: <strong>I<sub>C</sub></strong> is <em>raw C</em> (C’s own tree); <strong>I<sub>C,O</sub></strong> is <em>grown C</em> (C’s tree grown by O); ρ<sub>C</sub> is its root; Δ<sup>I<sub>C</sub></sup> is the nodes of raw C.</p>
   <ol class="steps">
     <li><strong>The rules.</strong>
-      <span class="paper-q">“Decomposition on the left for O: If d is a non-root node such that O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′, for some A′ ∈ Σ<sub>O</sub>, then replace C ⊑ A by C<sub>d</sub> ⊑ A′, otherwise, if O ⊨ C<sub>d</sub> ⊑ A′ and H ⊭ C<sub>d</sub> ⊑ A′, for some A′ ∈ Σ<sub>O</sub>, then replace C ⊑ A by C<sub>d</sub> ⊑ A′.” (page 3)</span>
-      Two cases at a node d below the root. The <em>cut</em>: if the left side without d’s subtree still entails a name, drop the subtree (the printed “C<sub>d</sub> ⊑ A′” there is a typo for C|<sup>−</sup><sub>d↓</sub> ⊑ A′). The <em>zoom</em>: otherwise, if d’s subtree alone entails a name H doesn’t know, move to that smaller fact. Mind the wording of the cut: <strong>“for some A′ ∈ Σ<sub>O</sub>”</strong>, any name, not only the target A. This matters in step 9.</li>
-    <li><strong>Each rule keeps a positive counterexample.</strong>
-      <span class="paper-q">“Regarding decomposition on the left for O, either we take C|<sup>−</sup><sub>d↓</sub> ⊑ A, which means that ⊨ C ⊑ C|<sup>−</sup><sub>d↓</sub>, or we take C<sub>d</sub> ⊑ A′ such that O ⊨ C<sub>d</sub> ⊑ A′ and H ⊭ C<sub>d</sub> ⊑ A′.”</span>
-      A cut makes the left side say less: every C is also a C|<sup>−</sup><sub>d↓</sub>. So if H knew C|<sup>−</sup><sub>d↓</sub> ⊑ A, it would know C ⊑ A, and it doesn’t. The zoom is checked directly. Note that here the cut keeps the <strong>target A</strong> (“we take C|<sup>−</sup><sub>d↓</sub> ⊑ A”), narrower than step 1’s “some A′”. Our <code>decompose_left</code> followed this narrower wording until 2026-12-15; it now uses step 1’s (tests 95–96).</li>
-    <li><strong>Which inclusions fire at the root.</strong>
+      <span class="paper-q">“Decomposition on the left for O: If d is a non-root node such that O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′ and H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′, for some A′ ∈ Σ<sub>O</sub>, then replace C ⊑ A by C|<sup>−</sup><sub>d↓</sub> ⊑ A′, otherwise, if O ⊨ C<sub>d</sub> ⊑ A′ and H ⊭ C<sub>d</sub> ⊑ A′, for some A′ ∈ Σ<sub>O</sub>, then replace C ⊑ A by C<sub>d</sub> ⊑ A′.” (page 3, corrected — see <a href="exactlearner-corrections.html#lemma6technicalnote">Corrections</a>)</span>
+      Two cases at a non-root node d: <em>cut</em> drops d’s subtree when <code>C|<sup>−</sup><sub>d↓</sub> ⊑ A′</code> is still a positive counterexample for some name A′ ∈ Σ<sub>O</sub>; <em>zoom</em> replaces <code>C ⊑ A</code> by <code>C<sub>d</sub> ⊑ A′</code> when d’s subtree alone gives a smaller counterexample. Note <strong>“for some A′ ∈ Σ<sub>O</sub>”</strong>: any name, not just A.</li>
+    <li><strong>Counterexample preservation.</strong>
+      <span class="paper-q">“Regarding decomposition on the left for O, either we take C|<sup>−</sup><sub>d↓</sub> ⊑ A′ such that O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′ and H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′, or we take C<sub>d</sub> ⊑ A′ such that O ⊨ C<sub>d</sub> ⊑ A′ and H ⊭ C<sub>d</sub> ⊑ A′. In all cases, the resulting concept inclusion is a positive counterexample.” (page 6, corrected — see <a href="exactlearner-corrections.html#lemma6technicalnote">Corrections</a>)</span>
+      Both branches explicitly check <code>O ⊨</code> and <code>H ⊭</code> (for the cut, checking <code>A′ ∉ root(C)</code> after H-saturation is equivalent, since <code>H ⊭ C ⊑ A′</code> and <code>⊨ C ⊑ C|<sup>−</sup><sub>d↓</sub></code> give <code>H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′</code>). Thus every step preserves a positive counterexample while allowing arbitrary A′ ∈ Σ<sub>O</sub>.</li>
+    <li><strong>Step 1 · every rule that fires at the root.</strong>
       <span class="paper-q">“If there is E ∈ Σ<sub>O</sub> such that O ⊨ C ⊑ E (and C ⊑ E is not a tautology) then there is D ⊑ E ∈ O such that ρ<sub>C</sub> ∈ D<sup>I<sub>C,O</sub></sup>. Let (C,O)<sup>I<sub>C</sub></sup> = {D | ∃E ∈ Σ<sub>O</sub> : ρ<sub>C</sub> ∈ D<sup>I<sub>C,O</sub></sup>, ρ<sub>C</sub> ∉ E<sup>I<sub>C</sub></sup>, D ⊑ E ∈ O}.”</span>
-      Read it as: if O says every C is an E, some inclusion D ⊑ E of O is the reason. D’s tree lays onto C’s grown model at the root; ρ<sub>C</sub> ∈ D<sup>I<sub>C,O</sub></sup> says “C’s root, grown by O, is a D”. The aside “(and C ⊑ E is not a tautology)” excludes the trivial case where E is already written at C’s root, like E = Woman for C = <code>Woman ⊓ …</code>. Then no inclusion needs to fire. It is the same condition as “ρ<sub>C</sub> ∉ E<sup>I<sub>C</sub></sup>” in the set. So (C,O)<sup>I<sub>C</sub></sup> is the set of left sides D of O’s inclusions D ⊑ E such that C’s grown root is a D and E is not already written at C’s own root: the inclusions that <em>fire</em> at the root and add a new name. In the example, C = <code>Woman ⊓ ∃hasChild.Human</code>: D = <code>∃hasChild.Human</code> fires and adds E = Parent. Here E happens to be the target A; in general it need not be.</li>
-    <li><strong>The match h (Points 1 and 2).</strong>
-      <span class="paper-q">“Then, for all D ∈ (C,O)<sup>I<sub>C</sub></sup> there is a homomorphism h : I<sub>D</sub> → I<sub>C,O</sub> mapping the root of I<sub>D</sub> to the root of I<sub>C,O</sub>. Also, there is D′ ∈ (C,O)<sup>I<sub>C</sub></sup> such that: 1. there is a partial homomorphism h : I<sub>D′</sub> → I<sub>C</sub> mapping the root of I<sub>D′</sub> to the root of I<sub>C</sub>, for e ∈ Δ<sup>I<sub>D′</sub></sup> with h(e) ∈ Δ<sup>I<sub>C</sub></sup>; 2. if D′ has a conjunct ∃r.F, with e<sub>1</sub> ∈ F<sup>I<sub>D′</sub></sup> as the corresponding r-successor of ρ<sub>D</sub>, and h(e<sub>1</sub>) ∉ Δ<sup>I<sub>C</sub></sup> then there is A ∈ N<sub>C</sub> such that ρ<sub>C</sub> ∈ A<sup>I<sub>C</sub></sup> and O ⊨ A ⊑ ∃r.F.”</span>
-      The first sentence is immediate: every D in the set holds at C’s grown root, so its tree lays onto C’s grown model, root on root. That is h. Point 1 only restricts h: the part of D′ that lands in C’s own tree is a map into C’s tree. The content is in Point 2, and that is why the proof picks a particular D′: Point 2 can fail for a D whose branch is grown from a name that O itself adds at the root.
-      <br><em>Point 2’s notation.</em> D′ has a conjunct ∃r.F at its root. In D′’s tree, the root has an r-edge to a node e<sub>1</sub>, and “e<sub>1</sub> ∈ F<sup>I<sub>D′</sub></sup>” only says that the subtree at e<sub>1</sub> is F’s tree. Point 2: if h sends e<sub>1</sub> outside C’s own tree, into what O grew, then a name A already written at C’s root explains it: O ⊨ A ⊑ ∃r.F. For example, take O = {<code>Bird ⊑ ∃has_part.Wing</code>, <code>∃has_part.Wing ⊑ Winged</code>} and C = <code>Bird ⊓ ∃eats.Seed</code>. O grows a Wing under C’s root. D′ = <code>∃has_part.Wing</code> fires (E = Winged). Its e<sub>1</sub> lands on the grown Wing, and A = Bird at C’s root explains it. In the woman example nothing is grown: D′ = <code>∃hasChild.Human</code> lands entirely in C’s own tree.</li>
-    <li><strong>Claim 1: h hits every node of C.</strong>
-      <span class="paper-q">“The fact that |Δ<sup>I<sub>C</sub></sup>| ≤ |Δ<sup>I<sub>D′</sub></sup>| for some D′ ⊑ E ∈ O is a result of the following claim. Claim 1. For all d ∈ Δ<sup>I<sub>C</sub></sup>, there is e ∈ Δ<sup>I<sub>D′</sub></sup> such that d = h(e).”</span>
-      If every node of C is the image of a node of D′, C cannot have more nodes than D′, which is at most the largest concept in O. In the example: C’s two nodes are hit by D′’s two.</li>
-    <li><strong>Suppose a node is missed.</strong>
-      <span class="paper-q">“Suppose to the contrary that there is d′ ∈ Δ<sup>I<sub>C</sub></sup> such that d′ is outside the image of h : I<sub>D′</sub> → I<sub>C,O</sub>. Let G = C|<sup>−</sup><sub>d′↓</sub> be the concept corresponding to the result of removing the subtree rooted in d′. Since C is concept saturated for H, if ρ<sub>G</sub> ∈ D′<sup>I<sub>G,O</sub></sup> and ρ<sub>G</sub> ∉ E<sup>I<sub>G</sub></sup> then this contradicts the fact that decomposition on the left for O was exhaustively applied.”</span>
-      In short: if h missed a node, the cut could still remove it, but the rules have stopped.
+      In plain words: <code>(C,O)<sup>I<sub>C</sub></sup></code> collects the left sides <code>D</code> of all rules <code>D ⊑ E ∈ O</code> where <strong>every C is a D in the real world</strong> (<code>ρ<sub>C</sub> ∈ D<sup>I<sub>C,O</sub></sup></code>, i.e. <code>O ⊨ C ⊑ D</code> — C is more specific, D more general) and <strong>we do not yet know that C is an E</strong> (<code>ρ<sub>C</sub> ∉ E<sup>I<sub>C</sub></sup></code>, which after H-saturation means <code>H ⊭ C ⊑ E</code>). Mind the two trees: D is checked in <strong>grown C</strong> (<code>I<sub>C,O</sub></code>), while E is checked in <strong>raw C</strong> (<code>I<sub>C</sub></code>) — and because EL has no negation or ⊥, “<code>C ⊑ E</code> is not a tautology” says the exact same thing as <code>ρ<sub>C</sub> ∉ E<sup>I<sub>C</sub></sup></code>. Notice E is <em>any</em> name in Σ<sub>O</sub> — the first trace of arbitrary A′.</li>
+    <li><strong>Step 2 · picking the first firing rule D′ (Points 1 and 2).</strong>
+      <div class="paper-q">“Then, for all D ∈ (C,O)<sup>I<sub>C</sub></sup> there is a homomorphism h : I<sub>D</sub> → I<sub>C,O</sub> mapping the root of I<sub>D</sub> to the root of I<sub>C,O</sub>. Also, there is D′ ∈ (C,O)<sup>I<sub>C</sub></sup> such that:
+        <ol>
+          <li>there is a partial homomorphism h : I<sub>D′</sub> → I<sub>C</sub> mapping the root of I<sub>D′</sub> to the root of I<sub>C</sub>, for e ∈ Δ<sup>I<sub>D′</sub></sup> with h(e) ∈ Δ<sup>I<sub>C</sub></sup>;</li>
+          <li>if D′ has a conjunct ∃r.F, with e<sub>1</sub> ∈ F<sup>I<sub>D′</sub></sup> as the corresponding r-successor of ρ<sub>D</sub>, and h(e<sub>1</sub>) ∉ Δ<sup>I<sub>C</sub></sup> then there is A ∈ N<sub>C</sub> such that ρ<sub>C</sub> ∈ A<sup>I<sub>C</sub></sup> and O ⊨ A ⊑ ∃r.F.”</li>
+        </ol>
+      </div>
+      Not every <code>D ∈ (C,O)<sup>I<sub>C</sub></sup></code> fits into raw C — a later rule like <code>Parent ⊓ ∃livesIn.City</code> needs a root name O had to derive first. There must, however, be a first rule <code>D′ ⊑ E ∈ O</code> that fires <em>before</em> O adds any new concept name to the root of C (once learned into H, H-saturation adds E to C’s root in the next round, unlocking the next rule in the chain):
       <ul>
-        <li><em>Assume:</em> h misses a node d′ of C, like the City in the figure before it was cut. G is C without d′’s subtree.</li>
-        <li><em>To show (steps 7–9):</em> G’s root, grown by O, is still a D′, so O ⊨ G ⊑ E; and E is not written at G’s root.</li>
-        <li><em>Why that is a contradiction:</em> G ⊑ E is then exactly what the cut in step 1 looks for, with A′ = E. O entails it, and H does not: saturation for H would otherwise have written E at the root. So the cut would still apply at d′, but the rules have run to the end.</li>
-      </ul>
-      The contradiction comes from the rules (step 1), not from Claim 1 (step 5). Claim 1 is what this argument proves.</li>
-    <li><strong>Two facts the argument needs (Points 3 and 4).</strong>
-      <span class="paper-q">“3. for e ∈ Δ<sup>I<sub>D′</sub></sup> with h(e) ∈ Δ<sup>I<sub>C</sub></sup>, h(e) ∈ Δ<sup>I<sub>G</sub></sup>; 4. for all d ∈ Δ<sup>I<sub>C</sub></sup> \ {ρ<sub>C</sub>}, d ∈ A<sup>I<sub>C</sub></sup> iff d ∈ A<sup>I<sub>C,O</sub></sup>, for all A ∈ N<sub>C</sub>. We obtain Point (3) by the fact that since d′ is outside the image of h, all descendants of d′ are outside the image of h as well. Point (4) follows from decomposition of the left for O and concept saturation for H.”</span>
-      <ul>
-        <li><em>Point 3:</em> the parts of D′ that land in C’s tree land in G’s tree too. They avoid d′, and also everything below it: h follows edges, so reaching a node below d′ would mean passing through d′.</li>
-        <li><em>Point 4:</em> below the root, a node has a name in C’s grown model exactly when the name is written there in C. One direction is free, because the grown model contains C. The other is the real claim: a name that O implies at such a node d is already written there. If it were missing, then either H knows it, and saturation would have written it in, or H does not, and the zoom would have moved to C<sub>d</sub> ⊑ A. (O ⊨ C<sub>d</sub> ⊑ A holds because in EL what holds at d depends only on the subtree below d.)</li>
+        <li><em>Point 1 (inside raw C):</em> “partial homomorphism … for <code>e ∈ Δ<sup>I<sub>D′</sub></sup></code> with <code>h(e) ∈ Δ<sup>I<sub>C</sub></sup></code>” restricts h to the nodes of D′ landing inside raw C. D′ needs no extra concept names there — raw C already has them (at the root because no new root name has been added yet; below the root by zooming and H-saturation, Point 4). Because E ∉ root(raw C), <code>D′ ⊑ E</code> can never be a tautology.</li>
+        <li><em>Point 2 (growth from the root):</em> if D′ extends outside raw C from the root via <code>∃r.F</code>, then because no new concept name has been added to ρ<sub>C</sub> yet, the concept name it grows from is already written at the root of raw C (even across multiple axioms, e.g. <code>Bird ⊑ ∃lays.Egg</code> and <code>Egg ⊑ ∃has_part.Shell</code> give <code>O ⊨ Bird ⊑ ∃lays.(Egg ⊓ ∃has_part.Shell)</code>). Point 2 covers root growth because zooming never runs at the root; Point 4 covers growth off non-root nodes.</li>
       </ul></li>
-    <li><strong>The parts of D′ that land in grown regions.</strong>
-      <span class="paper-q">“For e ∈ Δ<sup>I<sub>D′</sub></sup> with h(e) ∉ Δ<sup>I<sub>C</sub></sup>, there is e<sub>1</sub> ∈ Δ<sup>I<sub>D′</sub></sup> such that: (i) h(e<sub>1</sub>) ∉ Δ<sup>I<sub>C</sub></sup>; (ii) e is in the subtree rooted in e<sub>1</sub>; and (iii) e<sub>1</sub> has minimal distance from ρ<sub>D′</sub>. This means that the parent e<sub>2</sub> of e<sub>1</sub> is such that h(e<sub>2</sub>) ∈ Δ<sup>I<sub>C</sub></sup>. Let F be the concept corresponding to the subtree rooted in e<sub>1</sub> and let s be the role between e<sub>2</sub> and e<sub>1</sub>. … one can show that there is a A′ ∈ N<sub>C</sub> such that h(e<sub>2</sub>) ∈ A′<sup>I<sub>C,O</sub></sup> and O ⊨ A′ ⊑ ∃s.F. So it remains to show that h(e<sub>2</sub>) ∈ A′<sup>I<sub>G,O</sub></sup>, for some A′ ∈ N<sub>C</sub> such that O ⊨ A′ ⊑ ∃s.F.”</span>
-      <em>The goal:</em> h still maps all of D′ into G’s grown model. (h goes from D′ into C’s grown model.) Nodes of D′ that land in C’s own tree land in G’s tree too (Point 3, step 7). This step handles the rest: a node e of D′ that lands outside C’s own tree, in a region O grew.
+    <li><strong>Step 3 · Claim 1: D′ hits every node of raw C.</strong>
+      <span class="paper-q">“The fact that |Δ<sup>I<sub>C</sub></sup>| ≤ |Δ<sup>I<sub>D′</sub></sup>| for some D′ ⊑ E ∈ O is a result of the following claim.<br><strong>Claim 1.</strong> For all d ∈ Δ<sup>I<sub>C</sub></sup>, there is e ∈ Δ<sup>I<sub>D′</sub></sup> such that d = h(e).”</span>
+      Before decomposition, raw C could have many extra branches D′ does not need; Claim 1 proves that once decomposition stops, <em>no</em> unused node remains. Because each node of D′ shoots at most one arrow h(e), hitting every node of raw C forces <code>#nodes(C) ≤ #nodes(D′)</code> (D′ can still be larger via grown branches or two-to-one collapse, and raw C can still keep extra concept names in labels — which Lemma 2 accounts for with <code>· |Σ<sub>O</sub>|</code> and the code trims heuristically via desaturation). Since D′ is written directly in O, <code>#nodes(D′) ≤ #nodes(C<sub>O</sub>)</code> is immediate.</li>
+    <li><strong>Step 4 · assume a node d′ in raw C is missed.</strong>
+      <span class="paper-q">“Suppose to the contrary that there is d′ ∈ Δ<sup>I<sub>C</sub></sup> such that d′ is outside the image of h : I<sub>D′</sub> → I<sub>C,O</sub>. Let G = C|<sup>−</sup><sub>d′↓</sub> be the concept corresponding to the result of removing the subtree rooted in d′. Since C is concept saturated for H, if ρ<sub>G</sub> ∈ D′<sup>I<sub>G,O</sub></sup> and ρ<sub>G</sub> ∉ E<sup>I<sub>G</sub></sup> then this contradicts the fact that decomposition on the left for O was exhaustively applied.”</span>
+      Keep <strong>d′</strong> and <strong>e</strong> separate: <strong>d′</strong> is a node <em>inside raw C</em> that h misses (necessarily non-root, since h always sends D′’s root to ρ<sub>C</sub>). Cut d′ off to form the hypothetical tree <code>G = C|<sup>−</sup><sub>d′↓</sub></code> (called G purely to keep subscripts like I<sub>G,O</sub> readable). If the <em>if</em>-condition holds — <code>ρ<sub>G</sub> ∈ D′<sup>I<sub>G,O</sub></sup></code> (so <code>O ⊨ G ⊑ E</code>) and <code>ρ<sub>G</sub> ∉ E<sup>I<sub>G</sub></sup></code> (which, since C is H-saturated, gives <code>H ⊭ C ⊑ E</code> and hence <code>H ⊭ G ⊑ E</code>) — then the cut rule fires on d′ with <strong>A′ = E</strong>, contradicting that decomposition stopped. Steps 5a–5b now prove that this <em>if</em>-condition actually holds.</li>
+    <li><strong>Step 5a · proving Step 4’s <em>if</em>-condition: nodes e of D′ inside raw C (Points 3 and 4).</strong>
+      <div class="paper-q">“Our construction has the following properties:
+        <ol start="3">
+          <li>for e ∈ Δ<sup>I<sub>D′</sub></sup> with h(e) ∈ Δ<sup>I<sub>C</sub></sup>, h(e) ∈ Δ<sup>I<sub>G</sub></sup>;</li>
+          <li>for all d ∈ Δ<sup>I<sub>C</sub></sup> \ {ρ<sub>C</sub>}, d ∈ A<sup>I<sub>C</sub></sup> iff d ∈ A<sup>I<sub>C,O</sub></sup>, for all A ∈ N<sub>C</sub>.</li>
+        </ol>
+        We obtain Point (3) by the fact that since d′ is outside the image of h, all descendants of d′ are outside the image of h as well. Point (4) follows from decomposition of the left for O and concept saturation for H.”
+      </div>
+      <em>What needs to be shown:</em> the second half of Step 4’s <em>if</em>-condition (<code>ρ<sub>G</sub> ∉ E<sup>I<sub>G</sub></sup></code>) is immediate — cutting the non-root node d′ leaves the root label unchanged, and Step 1 already had <code>ρ<sub>C</sub> ∉ E<sup>I<sub>C</sub></sup></code>. What remains is the first half, <strong><code>ρ<sub>G</sub> ∈ D′<sup>I<sub>G,O</sub></sup></code></strong>: proving that h still maps <em>every</em> node e of D′ into grown G (I<sub>G,O</sub>).
       <ul>
-        <li><em>e<sub>1</sub> and e<sub>2</sub>.</em> Walk down D′ from its root to e. e<sub>1</sub> is the <em>first</em> node on the way that lands outside C’s own tree (conditions i–iii), and e<sub>2</sub> is its parent, the last node that still lands inside. So the grown region where e lies hangs off h(e<sub>2</sub>), a node of C, through an s-edge, and D′’s subtree F at e<sub>1</sub> lies entirely in it.</li>
-        <li><em>Who grew it.</em> A name A′ at h(e<sub>2</sub>) made O grow that region: O ⊨ A′ ⊑ ∃s.F.</li>
-        <li><em>Why G grows it too.</em> A′ is <em>written in C itself</em> at h(e<sub>2</sub>), not just added by O: below the root by Point 4, at the root by Point 2. That node is still in G with the same name (Point 3), so G grows the same region, and e lands there as before.</li>
-      </ul>
-      Example: O = {<code>Bird ⊑ ∃has_part.Wing</code>, <code>∃has_part.Wing ⊑ Winged</code>}, C = <code>Bird ⊓ ∃eats.Seed</code>, D′ = <code>∃has_part.Wing</code>. e<sub>2</sub> is D′’s root (on C’s root), and e<sub>1</sub> is D′’s Wing, which lands on the Wing that O grew from Bird. Cutting the Seed leaves G = <code>Bird</code>: Bird is still written at the root, so G grows the same Wing and D′ still lands. (In the woman example nothing of D′ is grown.)</li>
-    <li><strong>The conclusion.</strong>
+        <li><em>Point 3 (nodes e landing inside raw C):</em> any node e of D′ that landed inside raw C survives in G — in a tree, h cannot enter the subtree below d′ without stepping through d′ itself.</li>
+        <li><em>Point 4 (non-root labels, needed in Step 5b):</em> every non-root node of raw C already carries every concept name O implies there — otherwise either H-saturation would have added it or <em>zooming</em> (<code>C<sub>d</sub> ⊑ A′</code>) would have fired.</li>
+      </ul></li>
+    <li><strong>Step 5b · proving Step 4’s <em>if</em>-condition: nodes e of D′ in grown regions.</strong>
+      <div class="paper-q">“For e ∈ Δ<sup>I<sub>D′</sub></sup> with h(e) ∉ Δ<sup>I<sub>C</sub></sup>, there is e<sub>1</sub> ∈ Δ<sup>I<sub>D′</sub></sup> such that:
+        <ol type="i">
+          <li>h(e<sub>1</sub>) ∉ Δ<sup>I<sub>C</sub></sup>;</li>
+          <li>e is in the subtree rooted in e<sub>1</sub>; and</li>
+          <li>e<sub>1</sub> has minimal distance from ρ<sub>D′</sub>.</li>
+        </ol>
+        This means that the parent e<sub>2</sub> of e<sub>1</sub> is such that h(e<sub>2</sub>) ∈ Δ<sup>I<sub>C</sub></sup>. Let F be the concept corresponding to the subtree rooted in e<sub>1</sub> and let s be the role between e<sub>2</sub> and e<sub>1</sub>. … one can show that there is a A′ ∈ N<sub>C</sub> such that h(e<sub>2</sub>) ∈ A′<sup>I<sub>C,O</sub></sup> and O ⊨ A′ ⊑ ∃s.F. So it remains to show that h(e<sub>2</sub>) ∈ A′<sup>I<sub>G,O</sub></sup>, for some A′ ∈ N<sub>C</sub> such that O ⊨ A′ ⊑ ∃s.F. We make a case distinction:
+        <ul>
+          <li>for h(e<sub>2</sub>) ≠ ρ<sub>C</sub>: by Point (4), h(e<sub>2</sub>) ∈ A′<sup>I<sub>C,O</sub></sup> implies h(e<sub>2</sub>) ∈ A′<sup>I<sub>C</sub></sup>; by Point (3), h(e<sub>2</sub>) ∈ Δ<sup>I<sub>G</sub></sup>, so h(e<sub>2</sub>) ∈ A′<sup>I<sub>G,O</sub></sup>.</li>
+          <li>for h(e<sub>2</sub>) = ρ<sub>C</sub>: by Point (2), there is a concept name A′ with ρ<sub>C</sub> ∈ A′<sup>I<sub>C</sub></sup> and O ⊨ A′ ⊑ ∃s.F, so ρ<sub>G</sub> ∈ A′<sup>I<sub>G</sub></sup> and thus ρ<sub>G</sub> = h(e<sub>2</sub>) ∈ A′<sup>I<sub>G,O</sub></sup>.”</li>
+        </ul>
+      </div>
+      Now finish proving <strong><code>ρ<sub>G</sub> ∈ D′<sup>I<sub>G,O</sub></sup></code></strong> for the remaining nodes e of D′ — those that landed outside raw C in a grown region. Walk down D′ to e and find the border crossing: <strong>e<sub>2</sub></strong> is the last node landing inside raw C, and its s-child <strong>e<sub>1</sub></strong> (subtree F) is the first node stepping into the grown part. Some concept name A′ at h(e<sub>2</sub>) grew that subtree (<code>O ⊨ A′ ⊑ ∃s.F</code>; note this is a fresh local A′, not the cut rule’s head). That name A′ is <em>written on raw C itself</em> at h(e<sub>2</sub>) — below the root by <strong>Point 4</strong>, at the root by <strong>Point 2</strong>. Since h(e<sub>2</sub>) survives in G (<strong>Point 3</strong>), G grows the exact same region (e.g. cutting <code>Seed</code> from <code>Bird ⊓ ∃eats.Seed</code> leaves <code>Bird</code> at the root, which still grows <code>lays → Egg → Shell</code>).</li>
+    <li><strong>Step 6 · the contradiction.</strong>
       <span class="paper-q">“Since we showed for arbitrary e ∈ Δ<sup>I<sub>D′</sub></sup> with h(e) ∈ Δ<sup>I<sub>C</sub></sup> and h(e) ∉ Δ<sup>I<sub>C</sub></sup> that there is d ∈ Δ<sup>I<sub>G,O</sub></sup> such that d = h(e), we have that h : I<sub>D′</sub> → I<sub>G,O</sub> is a homomorphism. Thus, there is D′ ∈ (C,O)<sup>I<sub>G</sub></sup> such that ρ<sub>G</sub> ∈ D′<sup>I<sub>G,O</sub></sup> and ρ<sub>G</sub> ∉ E<sup>I<sub>G</sub></sup> for some D′ ⊑ E ∈ O, which contradicts the fact that decomposition on the left for O was exhaustively applied, so our claim follows.”</span>
-      D′ still matches G, so O ⊨ G ⊑ E, and E is not in G’s label, so H ⊭ G ⊑ E. In the example, E = Parent = A: cutting the City leaves a left side that still entails Parent, so the cut applies, and that is how the City was cut. But the contradiction needs the cut to fire for <strong>E</strong>, the name of the inclusion that fires. That is the page-3 wording (“some A′ ∈ Σ<sub>O</sub>”). With step 2’s wording (only the target A), a missed node stays whenever E ≠ A. <em>This is the step that can fail</em> (see the note below).</li>
+      Both cases (nodes e inside raw C and in grown regions) still land in I<sub>G,O</sub>, so D′ still matches G: <code>O ⊨ C|<sup>−</sup><sub>d′↓</sub> ⊑ E</code> and <code>H ⊭ C|<sup>−</sup><sub>d′↓</sub> ⊑ E</code>. Cutting d′ with <strong>A′ = E</strong> is therefore a valid decomposition step under the rule above — contradicting that decomposition ran to exhaustion, so Claim 1 holds and <code>|Δ<sup>I<sub>C</sub></sup>| ≤ |Δ<sup>I<sub>D′</sub></sup>| ≤ |Δ<sup>I<sub>C<sub>O</sub></sub></sup>|</code>.</li>
   </ol>
-  <p><strong>In short:</strong> O ⊨ C ⊑ A because some left side D′ of O matches inside C. Every node of C that D′ does not use is padding, and the cut removes it, provided the cut may use the name E of D′’s inclusion. Then C ends up no bigger than D′.</p>
+  <p><strong>In short:</strong> the algorithm never sees O or D′; the first firing rule <code>D′ ⊑ E ∈ O</code> is an invisible yardstick in the proof. As long as raw C has any node d′ missed by D′, cutting d′ off still lets D′ match, so MQs force the cut <code>C|<sup>−</sup><sub>d′↓</sub> ⊑ E</code> to fire. Once decomposition stops, no unused node can remain, guaranteeing <code>#nodes(C) ≤ #nodes(D′) ≤ #nodes(C<sub>O</sub>)</code>.</p>
   </details>
-<div id="lemma6technicalnote" class="gap" style="scroll-margin-top: 16px;"><span class="lab">Technical note · typos in the cut rule and its proof</span>
-    <p>Page 3 lets the cut use any name A′, but prints <code>C<sub>d</sub></code> for <code>C|<sup>−</sup><sub>d↓</sub></code> and omits the guard that excludes names H already entails:</p>
-    <span class="paper-q">“If d is a non-root node such that O ⊨ C|<sup>−</sup><sub>d↓</sub> ⊑ A′, for some A′ ∈ Σ<sub>O</sub>, then replace C ⊑ A by <span style="color:var(--warn);font-weight:600;font-style:normal;background:color-mix(in srgb, var(--warn) 14%, transparent);padding:0 2px;border-radius:3px">C<sub>d</sub></span> ⊑ A′, …”</span>
-    <p>Lemma 6’s proof (page 6) fixes <code>C|<sup>−</sup><sub>d↓</sub></code>, but states a different cut from page 3 — keeping only the target A instead of any A′ ∈ Σ<sub>O</sub>, which breaks the size bound (Step 9 needs the cut for the firing head E ≠ A):</p>
-    <span class="paper-q">“Regarding decomposition on the left for O, either we take C|<sup>−</sup><sub>d↓</sub> ⊑ <span style="color:var(--warn);font-weight:600;font-style:normal;background:color-mix(in srgb, var(--warn) 14%, transparent);padding:0 2px;border-radius:3px">A</span>, which means that ⊨ C ⊑ C|<sup>−</sup><sub>d↓</sub>, …”</span>
-    <p>To keep the result a counterexample with any A′, either check <code>H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′</code> directly, or limit A′ to names not in the root of C: since C is saturated for H first, <code>H ⊭ C ⊑ A′</code>, and <code>⊨ C ⊑ C|<sup>−</sup><sub>d↓</sub></code> then gives <code>H ⊭ C|<sup>−</sup><sub>d↓</sub> ⊑ A′</code>.</p>
-    <figure class="fig">
-      <figcaption class="lead"><strong>Example.</strong> Top: counterexample <code>C ⊑ A</code> with H = ∅. Middle: O’s two 2-node axioms (<span style="color:var(--ok);font-weight:600">green</span>: <code>∃hasChild.Human ⊑ Parent</code>; <span style="color:var(--university);font-weight:600">orange</span>: <code>Parent ⊓ ∃livesIn.City ⊑ CityParent</code>) beside the 3-node tree of C. Bottom: trying to cut <code>d = City</code> under all three readings.</figcaption>
-      <div class="svg-wrap"><svg viewBox="0 0 860 576" role="img" aria-label="Top: counterexample ∃hasChild.Human ⊓ ∃livesIn.City ⊑ CityParent with brackets naming C and A, and H = ∅. Middle left: target ontology O containing ∃hasChild.Human ⊑ Parent (2 nodes, green) and Parent ⊓ ∃livesIn.City ⊑ CityParent (2 nodes, orange) side by side. Middle right: tree of C (3 nodes, root with green hasChild edge to Human and orange livesIn edge to non-root node d = City). Bottom row, trying non-root node d = City (C|⁻_{d↓} = ∃hasChild.Human, C_d = City): 1. Page 3 literal (C_d typo): checks ∃hasChild.Human ⊑ Parent (yes), outputs false City ⊑ Parent; fixing C_d to C|⁻_{d↓} gives ∃hasChild.Human ⊑ Parent; 2. Proof's reading (A only): checks ∃hasChild.Human ⊑ CityParent (no), no rule fires, stuck at 3 nodes > 2; fixing A to A′ gives ∃hasChild.Human ⊑ Parent; 3. Both fixed (C|⁻_{d↓} and A′): checks ∃hasChild.Human ⊑ Parent (yes), outputs ∃hasChild.Human ⊑ Parent, 2 nodes ≤ 2.">
-        <!-- Counterexample axiom with C / A brackets (matches Lemma 6 worked examples) -->
-        <text class="t" font-size="16" x="210" y="34" text-anchor="middle">∃hasChild.Human ⊓ ∃livesIn.City</text>
-        <text class="t" font-size="16" x="392" y="34" text-anchor="middle">⊑</text>
-        <text class="t cl" font-size="16" x="462" y="34" text-anchor="middle">CityParent</text>
-        <text class="t mut" x="842" y="34" text-anchor="end">H = ∅</text>
-        <path class="brk" d="M40,44 v8 h340 v-8"/><text class="t mut" x="210" y="70" text-anchor="middle">C: “someone with a human child who lives in a city”</text>
-        <path class="brk" d="M412,44 v8 h100 v-8"/><text class="t mut" x="462" y="70" text-anchor="middle">A: “a city parent”</text>
-
-        <!-- Middle left: O containing the two actual axioms side by side -->
-        <rect x="18" y="92" width="506" height="214" rx="10" fill="none" stroke="var(--rule)" stroke-width="1.5"/>
-        <text class="t" x="30" y="112" style="font-size:12.5px;font-weight:600">O <tspan class="mut" font-weight="400" font-size="11.5">· target ontology (largest concept: 2 nodes)</tspan></text>
-
-        <!-- First axiom inside O -->
-        <rect x="30" y="122" width="230" height="172" rx="8" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.3" stroke-dasharray="5 3"/>
-        <text class="t" x="145" y="144" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:12px">∃hasChild.Human ⊑ Parent</text>
-        <text class="t mut" x="145" y="160" text-anchor="middle" style="font-size:11px">fires first (D′ ⊑ E)</text>
-        <line class="e" x1="145" y1="204" x2="145" y2="250" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="153" y="231">hasChild</text>
-        <circle class="n" cx="145" cy="196" r="8"/><text class="t mut" x="159" y="200">someone</text>
-        <circle class="n" cx="145" cy="258" r="8"/><text class="t" x="159" y="262">Human</text>
-        <text class="t" x="145" y="284" text-anchor="middle" style="font-weight:600;font-size:11.5px">2 nodes</text>
-
-        <!-- Second axiom inside O -->
-        <rect x="274" y="122" width="238" height="172" rx="8" fill="color-mix(in srgb, var(--university) 6%, transparent)" stroke="var(--university)" stroke-width="1.3" stroke-dasharray="5 3"/>
-        <text class="t" x="393" y="144" text-anchor="middle" style="fill:var(--university);font-weight:600;font-size:11.5px">Parent ⊓ ∃livesIn.City ⊑ CityParent</text>
-        <text class="t mut" x="393" y="160" text-anchor="middle" style="font-size:11px">needs Parent at the root</text>
-        <line class="e" x1="393" y1="204" x2="393" y2="250" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="401" y="231">livesIn</text>
-        <circle class="n" cx="393" cy="196" r="8"/><text class="t" x="407" y="200" style="fill:var(--university);font-weight:600">Parent</text>
-        <circle class="n" cx="393" cy="258" r="8"/><text class="t" x="407" y="262">City</text>
-        <text class="t" x="393" y="284" text-anchor="middle" style="font-weight:600;font-size:11.5px">2 nodes</text>
-
-        <!-- Middle right: Tree of C -->
-        <rect x="542" y="92" width="300" height="214" rx="10" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="4 3"/>
-        <text class="t" x="692" y="114" text-anchor="middle" style="font-weight:600;font-size:12.5px">Tree of C</text>
-        <text class="t mut" x="692" y="131" text-anchor="middle" style="font-size:11px">root has no Parent (H = ∅)</text>
-        <text class="t mut" x="692" y="158" text-anchor="middle" style="font-size:11px">root</text>
-        <line class="e" x1="685" y1="181" x2="631" y2="233" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="648" y="204" text-anchor="end">hasChild</text>
-        <line class="e" x1="699" y1="181" x2="753" y2="233" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="736" y="204">livesIn</text>
-        <circle class="n hit" cx="692" cy="174" r="9"/>
-        <circle class="n hit" cx="624" cy="240" r="9"/><text class="t" x="624" y="263" text-anchor="middle">Human</text>
-        <circle class="n hit" cx="760" cy="240" r="9"/><text class="t" x="760" y="263" text-anchor="middle">City</text><text class="t hl" x="776" y="244" style="font-weight:600">d</text>
-        <text class="t" x="692" y="290" text-anchor="middle" style="font-weight:600;font-size:12px">3 nodes</text>
-
-        <!-- Divider -->
-        <line class="e" x1="18" y1="322" x2="842" y2="322" stroke-dasharray="2 4"/>
-        <text class="ptitle" x="18" y="342">Trying non-root node d = City</text>
-        <text class="t mut" x="842" y="342" text-anchor="end" style="font-size:11.5px">C|<tspan dy="-4" font-size="8">−</tspan><tspan dy="6" font-size="8">d↓</tspan><tspan dy="-2"> = ∃hasChild.Human   ·   C</tspan><tspan dy="2" font-size="8">d</tspan><tspan dy="-2"> = City</tspan></text>
-
-        <!-- Panel 1: Page 3 literal C_d typo -->
-        <rect x="18" y="354" width="262" height="212" rx="8" fill="color-mix(in srgb, var(--warn) 5%, transparent)" stroke="var(--warn)" stroke-width="1.2" stroke-dasharray="4 3"/>
-        <text class="t warn" x="149" y="376" text-anchor="middle" style="font-weight:600;font-size:12.5px">1. Page 3 literal (C<tspan dy="2" font-size="9">d</tspan><tspan dy="-2"> typo)</tspan></text>
-        <text class="t mut" x="149" y="394" text-anchor="middle" style="font-size:10.5px">if C|<tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A′, output C</tspan><tspan dy="2" font-size="7.5">d</tspan><tspan dy="-2"> ⊑ A′</tspan></text>
-        <circle class="n miss" cx="149" cy="434" r="8"/><text class="t hl" x="163" y="438" style="font-size:11px;font-weight:600">d</text><text class="t" x="149" y="457" text-anchor="middle">City</text>
-        <text class="t mut" x="149" y="486" text-anchor="middle" style="font-size:11px">Check: ∃hasChild.Human ⊑ Parent? yes</text>
-        <text class="t warn" x="149" y="506" text-anchor="middle" style="font-weight:600;font-size:12px">Output: City ⊑ Parent</text>
-        <text class="t warn" x="149" y="524" text-anchor="middle" style="font-size:11px">false in O (not entailed)</text>
-        <text class="t" x="149" y="552" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:10.5px">Fix C<tspan dy="2" font-size="7.5">d</tspan><tspan dy="-2"> → C|</tspan><tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2">: ∃hasChild.Human ⊑ Parent</tspan></text>
-
-        <!-- Panel 2: Proof's reading (A only) -->
-        <rect x="299" y="354" width="262" height="212" rx="8" fill="color-mix(in srgb, var(--warn) 6%, transparent)" stroke="var(--warn)" stroke-width="1.4"/>
-        <text class="t warn" x="430" y="376" text-anchor="middle" style="font-weight:600;font-size:12.5px">2. Proof’s reading (A only)</text>
-        <text class="t mut" x="430" y="394" text-anchor="middle" style="font-size:10.5px">if C|<tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A, output C|</tspan><tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A</tspan></text>
-        <line class="e" x1="424" y1="421" x2="388" y2="450" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="396" y="432" text-anchor="end">hasChild</text>
-        <line class="e" x1="436" y1="421" x2="472" y2="450" style="stroke:var(--university);stroke-width:2.5"/><text class="r" x="464" y="432">livesIn</text>
-        <circle class="n hit" cx="430" cy="416" r="7"/>
-        <circle class="n hit" cx="382" cy="456" r="7"/><text class="t" x="382" y="474" text-anchor="middle">Human</text>
-        <circle class="n hit" cx="478" cy="456" r="7"/><text class="t" x="478" y="474" text-anchor="middle">City</text><text class="t hl" x="491" y="460" style="font-size:11px;font-weight:600">d</text>
-        <text class="t warn" x="430" y="494" text-anchor="middle" style="font-size:11px">Check: ∃hasChild.Human ⊑ CityParent? no</text>
-        <text class="t warn" x="430" y="513" text-anchor="middle" style="font-weight:600;font-size:11.5px">Result: no rule fires (3 nodes &gt; 2)</text>
-        <text class="t mut" x="430" y="529" text-anchor="middle" style="font-size:10px">(cutting Human or zooming also fails)</text>
-        <text class="t" x="430" y="552" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:10.5px">Fix A → A′: ∃hasChild.Human ⊑ Parent</text>
-
-        <!-- Panel 3: Both fixed (C|⁻_{d↓} and A') -->
-        <rect x="580" y="354" width="262" height="212" rx="8" fill="color-mix(in srgb, var(--ok) 6%, transparent)" stroke="var(--ok)" stroke-width="1.4"/>
-        <text class="t" x="711" y="376" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:12.5px">3. Both fixed (C|<tspan dy="-3" font-size="8">−</tspan><tspan dy="5" font-size="8">d↓</tspan><tspan dy="-2"> and A′)</tspan></text>
-        <text class="t mut" x="711" y="394" text-anchor="middle" style="font-size:10.5px">if C|<tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A′ (∉ root), output C|</tspan><tspan dy="-3" font-size="7.5">−</tspan><tspan dy="5" font-size="7.5">d↓</tspan><tspan dy="-2"> ⊑ A′</tspan></text>
-        <line class="e" x1="705" y1="421" x2="669" y2="450" style="stroke:var(--ok);stroke-width:2.5"/><text class="r" x="677" y="432" text-anchor="end">hasChild</text>
-        <line class="e ghost" x1="717" y1="421" x2="753" y2="450"/>
-        <circle class="n hit" cx="711" cy="416" r="7"/>
-        <circle class="n hit" cx="663" cy="456" r="7"/><text class="t" x="663" y="474" text-anchor="middle">Human</text>
-        <circle class="n miss" cx="759" cy="456" r="7"/><text class="t mut" x="759" y="474" text-anchor="middle">City</text><text class="t mut" x="772" y="460" style="font-size:11px">d</text>
-        <text class="t" x="711" y="500" text-anchor="middle" style="fill:var(--ok);font-size:11px">Check: ∃hasChild.Human ⊑ Parent? yes</text>
-        <text class="t" x="711" y="523" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:11.5px">Output: ∃hasChild.Human ⊑ Parent</text>
-        <text class="t" x="711" y="546" text-anchor="middle" style="fill:var(--ok);font-weight:600;font-size:11.5px">2 nodes ≤ 2 ✓</text>
-      </svg></div>
-    </figure>
-  </div>
   <p class="code-ref">In the code: <code>compute_left_essential</code>, alternating <code>saturate_left</code> (saturation for H) with <code>decompose_left</code>, whose docstring records the typo. Our implementation also runs the paper's two extra heuristics, desaturation and sibling branching (<code>desaturate_left</code>), which the size argument does not need.</p>
 </section>
 
@@ -2078,8 +1941,9 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
     <li>R. Duarte, B. Konev, A. Ozaki. <em>ExactLearner: a Tool for Exact Learning of EL Ontologies.</em> KR 2018. In the repo as <code>krpaper.pdf</code>. The proofs are in its appendix, "Proofs for Section".</li>
     <li>B. Konev, C. Lutz, A. Ozaki, F. Wolter. <em>Exact learning of lightweight description logic ontologies.</em> KR 2014, in the repo as <code>papers/Kr14learning.pdf</code>; journal version JMLR 18(201), 2018 (arXiv 1709.07314). Lemmas 5 and 7 follow its Lemmas 2, 4 and 30 (KR 2014 numbering). The size bound behind Lemma 5 is Claim 2 in the proof of Lemma 4 (KR 2014 appendix, pp. 11–12); in the JMLR version it is Lemma 32 (p. 23).</li>
   </ul>
-  <p class="note">The figures are sketches of the proofs' ideas, not formal objects. The two boxes headed "A step the sketch skips" and "Worth checking in the full version" are my own reading of where the short proofs leave gaps; they are not claims from the paper.</p>
+  <p class="note">The figures are sketches of the proofs' ideas, not formal objects. The technical notes and proposed text fixes for Lemmas 5 and 6 live on the <a href="exactlearner-corrections.html#corr-left">Corrections</a> tab.</p>
 </section>
+<script>if(location.hash==="#lemma5technicalnote"||location.hash==="#lemma6technicalnote")location.replace("exactlearner-corrections.html"+location.hash);</script>
 
 </main>
 </div>

@@ -691,9 +691,18 @@ details.reading[open] > summary > h4::before { content: "▾ "; }
 details.reading > summary > h4:hover { color: var(--accent); }
 /* A sentence quoted from the paper, picked apart below it (proofs page). */
 .paper-q { display: block; margin: 2px 0 6px; padding: 1px 0 1px 10px; border-left: 3px solid var(--rule); color: var(--muted); font-style: italic; }
+.paper-q ol, .paper-q ul { margin: 4px 0 4px 20px; padding: 0; }
+.paper-q li { margin: 2px 0; }
 .gap { border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--rule)); background: color-mix(in srgb, var(--warn) 6%, transparent);
   border-radius: 6px; padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
 .gap .lab { color: var(--warn); }
+/* Inline paper-text diffs on the ExactLearner Corrections tab. */
+.pcard.corr-orig { border-top-color: var(--warn); }
+.pcard.corr-orig .phead { color: var(--warn); }
+.chg-del { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent);
+  text-decoration: line-through; padding: 0 3px; border-radius: 3px; font-weight: 500; }
+.chg-ins { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent);
+  padding: 0 3px; border-radius: 3px; font-weight: 600; }
 .code-ref { color: var(--muted); font-size: 13.5px; }
 .example { background: var(--surface); border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--rule)); border-radius: 6px;
   padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
@@ -747,7 +756,7 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
 <nav class="subnav" aria-label="Sub-pages"><a href="exploration-wrong.html" aria-current="page">Wrong answers</a><a href="exploration-mistakes.html">Finding mistakes</a><a href="exploration-beliefs.html">What is learned</a><a href="exactlearner-repair.html">Repair</a></nav></div>
 <div class="page no-rail">
 <main>
-<header class="top"><h1>Exploration: wrong answers</h1><span class="meta">Not in the paper; built on Algorithm 1 (see ExactLearner) · built 2026-12-16 19:51</span><p>How one wrong answer of the teacher enters H, spreads, and stays. Simulated with ELK as the teacher, on animals.</p></header>
+<header class="top"><h1>Exploration: wrong answers</h1><span class="meta">Not in the paper; built on Algorithm 1 (see ExactLearner) · built 2026-12-18 17:10</span><p>How one wrong answer of the teacher enters H, spreads, and stays. Simulated with ELK as the teacher, on animals.</p></header>
 <div class="stmt"><span class="lab">In short</span>One wrong yes from the teacher is permanent. Simulated on animals with one wrong answer and an otherwise perfect teacher and EQ: the wrong axiom enters H, spreads only through the oracle's H layer, and holds back 1–3 correct axioms; in 49 of 49 affected runs H ends ≡ O ∪ {the wrong answer}. With only positive counterexamples, nothing can take it out again.</div>
 
 <section id="wrong-axiom" data-toc="A wrong axiom enters H">

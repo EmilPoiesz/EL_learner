@@ -691,9 +691,18 @@ details.reading[open] > summary > h4::before { content: "▾ "; }
 details.reading > summary > h4:hover { color: var(--accent); }
 /* A sentence quoted from the paper, picked apart below it (proofs page). */
 .paper-q { display: block; margin: 2px 0 6px; padding: 1px 0 1px 10px; border-left: 3px solid var(--rule); color: var(--muted); font-style: italic; }
+.paper-q ol, .paper-q ul { margin: 4px 0 4px 20px; padding: 0; }
+.paper-q li { margin: 2px 0; }
 .gap { border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--rule)); background: color-mix(in srgb, var(--warn) 6%, transparent);
   border-radius: 6px; padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
 .gap .lab { color: var(--warn); }
+/* Inline paper-text diffs on the ExactLearner Corrections tab. */
+.pcard.corr-orig { border-top-color: var(--warn); }
+.pcard.corr-orig .phead { color: var(--warn); }
+.chg-del { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent);
+  text-decoration: line-through; padding: 0 3px; border-radius: 3px; font-weight: 500; }
+.chg-ins { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent);
+  padding: 0 3px; border-radius: 3px; font-weight: 600; }
 .code-ref { color: var(--muted); font-size: 13.5px; }
 .example { background: var(--surface); border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--rule)); border-radius: 6px;
   padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
